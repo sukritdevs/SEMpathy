@@ -709,3 +709,294 @@ run_simple_slopes <- function(fit_obj, x_var, z_var, y_var) {
     b_x = b_x, b_xz = b_xz, x_var = x_var, z_var = z_var, y_var = y_var
   )
 }
+
+# Difference test: H0: slope_high == slope_low (equivalently H0: beta_XZ == 0)
+run_difference_test <- function(slopes) {
+  b_xz  <- slopes$b_xz
+  delta <- slopes$slope_high - slopes$slope_low  # always = 2 * b_xz
+
+  se_delta <- NA_real_; t_delta <- NA_real_; p_delta <- NA_real_
+
+  if (!is.na(slopes$se_high) && !is.na(slopes$se_low) && !is.na(slopes$se_mean)) {
+    vx    <- slopes$se_mean^2
+    vxz   <- (slopes$se_high^2 + slopes$se_low^2) / 2 - vx
+    se_xz <- sqrt(max(0, vxz))
+    se_delta <- 2 * se_xz
+    if (se_delta > 0) {
+      t_delta <- delta / se_delta
+      p_delta <- 2 * pnorm(-abs(t_delta))
+    }
+  }
+
+  list(b_xz = b_xz, delta = delta, se_delta = se_delta,
+       t_delta = t_delta, p_delta = p_delta)
+}
+
+# Johnson-Neyman: solve for Z values where the slope of X on Y crosses +/-z_crit
+run_johnson_neyman <- function(slopes, alpha = 0.05) {
+  if (is.na(slopes$se_high) || is.na(slopes$se_low) || is.na(slopes$se_mean))
+    return(list(error = paste(
+      "Johnson-Neyman requires standard errors.",
+      "SEs are unavailable for DA methods (LMS/QML) without vcov() access.",
+      "Try a PI method (e.g., dblcent) for J-N analysis."
+    )))
+
+  b_x  <- slopes$b_x;  b_xz <- slopes$b_xz
+  vx   <- slopes$se_mean^2
+  vxz  <- (slopes$se_high^2 + slopes$se_low^2) / 2 - vx
+  cov  <- (slopes$se_high^2 - slopes$se_low^2) / 4
+
+  z_crit <- qnorm(1 - alpha / 2)
+
+  A <- b_xz^2 - z_crit^2 * vxz
+  B <- 2 * (b_x * b_xz - z_crit^2 * cov)
+  C <- b_x^2 - z_crit^2 * vx
+
+  jn_points <- NULL
+  if (abs(A) < 1e-10) {
+    if (abs(B) > 1e-10) jn_points <- c(-C / B)
+  } else {
+    disc <- B^2 - 4 * A * C
+    if (disc >= 0) jn_points <- sort(c((-B - sqrt(disc)) / (2 * A), (-B + sqrt(disc)) / (2 * A)))
+  }
+
+  list(jn_points = jn_points, alpha = alpha, z_crit = z_crit,
+       A = A, B = B, C = C, b_x = b_x, b_xz = b_xz, vx = vx, vxz = vxz, cov = cov)
+}
+
+# Johnson-Neyman plot: t-statistic of slope as a function of Z
+plot_johnson_neyman <- function(jn_result, z_var, x_var, y_var, z_obs = NULL) {
+  if (!is.null(jn_result$error)) {
+    plot.new()
+    text(0.5, 0.5, jn_result$error, cex = 0.85, col = "#b71c1c")
+    return(invisible(NULL))
+  }
+
+  z_lo <- if (!is.null(z_obs)) min(quantile(z_obs, 0.01, na.rm = TRUE), -3) else -3
+  z_hi <- if (!is.null(z_obs)) max(quantile(z_obs, 0.99, na.rm = TRUE),  3) else  3
+  zr   <- seq(z_lo, z_hi, length.out = 300)
+
+  b_x  <- jn_result$b_x;  b_xz <- jn_result$b_xz
+  vx   <- jn_result$vx;   vxz  <- jn_result$vxz; cov <- jn_result$cov
+  z_c  <- jn_result$z_crit
+
+  slope_v <- b_x + b_xz * zr
+  se_v    <- sqrt(pmax(0, vx + zr^2 * vxz + 2 * zr * cov))
+  t_v     <- ifelse(se_v > 0, slope_v / se_v, NA_real_)
+
+  df_jn <- data.frame(Z = zr, t_stat = t_v, sig = abs(t_v) >= z_c)
+
+  pts_in <- if (!is.null(jn_result$jn_points))
+    jn_result$jn_points[jn_result$jn_points >= z_lo & jn_result$jn_points <= z_hi]
+  else NULL
+
+  subtitle <- if (is.null(jn_result$jn_points) || length(jn_result$jn_points) == 0) {
+    "No J-N points found — slope is non-significant throughout, or always significant."
+  } else if (length(pts_in) == 0) {
+    sprintf("J-N points (%.3f, %.3f) are outside the plotted range.",
+            jn_result$jn_points[1], jn_result$jn_points[length(jn_result$jn_points)])
+  } else {
+    paste("J-N points (significance boundaries):",
+          paste(sprintf("%.3f", pts_in), collapse = " and "))
+  }
+
+  if (!requireNamespace("ggplot2", quietly = TRUE)) {
+    plot(zr, t_v, type = "l", col = "#2171B5", lwd = 2,
+         xlab = z_var, ylab = "t-statistic of X->Y slope",
+         main = "Johnson-Neyman: Region of Significance")
+    abline(h = c(-z_c, z_c), lty = 2, col = "#c62828", lwd = 1.2)
+    abline(h = 0, col = "grey60")
+    if (!is.null(pts_in)) abline(v = pts_in, lty = 3, col = "#F57C00", lwd = 1.5)
+    return(invisible(NULL))
+  }
+
+  p <- ggplot2::ggplot(df_jn, ggplot2::aes(x = Z, y = t_stat)) +
+    ggplot2::geom_hline(yintercept = 0, color = "grey70", linewidth = 0.5) +
+    ggplot2::geom_hline(yintercept = c(-z_c, z_c), linetype = "dashed",
+                        color = "#c62828", linewidth = 0.8) +
+    ggplot2::geom_ribbon(
+      data = df_jn[df_jn$sig == TRUE, ],
+      ggplot2::aes(ymin = -Inf, ymax = Inf), fill = "#238B45", alpha = 0.10
+    ) +
+    ggplot2::geom_line(color = "#2171B5", linewidth = 1.3)
+
+  if (!is.null(pts_in) && length(pts_in) > 0) {
+    for (pt in pts_in)
+      p <- p + ggplot2::geom_vline(xintercept = pt, linetype = "longdash",
+                                    color = "#F57C00", linewidth = 1.0) +
+               ggplot2::annotate("text", x = pt, y = max(t_v, na.rm = TRUE) * 0.9,
+                                  label = sprintf("%.3f", pt), color = "#F57C00",
+                                  hjust = -0.15, size = 3.5)
+  }
+
+  if (!is.null(z_obs))
+    p <- p + ggplot2::geom_rug(data = data.frame(Z = z_obs), ggplot2::aes(x = Z, y = NULL),
+                                color = "grey40", alpha = 0.35, sides = "b")
+
+  p + ggplot2::annotate("text", x = z_lo + (z_hi - z_lo) * 0.02,
+                          y = z_c + max(abs(t_v), na.rm = TRUE) * 0.06,
+                          label = sprintf("+/-%.2f (alpha = %.2f)", z_c, jn_result$alpha),
+                          color = "#c62828", size = 3, hjust = 0) +
+    ggplot2::labs(
+      x        = sprintf("%s (standardized)", z_var),
+      y        = sprintf("t-statistic: effect of %s on %s", x_var, y_var),
+      title    = "Johnson-Neyman: Region of Significance",
+      subtitle = subtitle
+    ) +
+    ggplot2::theme_classic(base_size = 13) +
+    ggplot2::theme(
+      plot.title    = ggplot2::element_text(size = 12),
+      plot.subtitle = ggplot2::element_text(size = 10, color = "#555555")
+    )
+}
+
+# ── Simple slopes plot ────────────────────────────────────────────────────────
+
+SLOPE_COLORS <- c(low = "#2171B5", mean_z = "#6A51A3", high = "#238B45")
+
+plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
+                                show_mean = FALSE, show_ci = FALSE) {
+  xr <- seq(-2.5, 2.5, 0.1)
+
+  lvls <- list(
+    list(id = "low",  label = sprintf("Low %s (-1 SD)", z_var),
+         slope = slopes$slope_low,  se = slopes$se_low,  col = SLOPE_COLORS["low"]),
+    list(id = "high", label = sprintf("High %s (+1 SD)", z_var),
+         slope = slopes$slope_high, se = slopes$se_high, col = SLOPE_COLORS["high"])
+  )
+  if (show_mean)
+    lvls <- append(lvls, list(
+      list(id = "mean_z", label = sprintf("Mean %s (0 SD)", z_var),
+           slope = slopes$slope_mean, se = slopes$se_mean, col = SLOPE_COLORS["mean_z"])
+    ), after = 1)
+
+  label_order <- sapply(lvls, `[[`, "label")
+  col_map     <- setNames(sapply(lvls, `[[`, "col"), label_order)
+
+  rows <- lapply(lvls, function(ld) {
+    ci_ok <- show_ci && !is.na(ld$se) && ld$se > 0
+    data.frame(
+      X     = xr,
+      Y     = ld$slope * xr,
+      Level = ld$label,
+      Y_lo  = if (ci_ok) (ld$slope - 1.96 * ld$se) * xr else NA_real_,
+      Y_hi  = if (ci_ok) (ld$slope + 1.96 * ld$se) * xr else NA_real_,
+      stringsAsFactors = FALSE
+    )
+  })
+  df_p        <- do.call(rbind, rows)
+  df_p$Level  <- factor(df_p$Level, levels = label_order)
+
+  if (!requireNamespace("ggplot2", quietly = TRUE)) {
+    yr <- range(c(slopes$slope_low * xr, slopes$slope_high * xr,
+                  if (show_mean) slopes$slope_mean * xr else NULL), na.rm = TRUE)
+    plot(xr, slopes$slope_low * xr, type = "l", lwd = 2,
+         col = SLOPE_COLORS["low"], ylim = yr,
+         xlab = paste(x_var, "(standardized)"),
+         ylab = paste(y_var, "(standardized)"),
+         main = sprintf("Simple Slopes: %s -> %s by levels of %s", x_var, y_var, z_var))
+    if (show_mean) lines(xr, slopes$slope_mean * xr, lwd = 2, col = SLOPE_COLORS["mean_z"])
+    lines(xr, slopes$slope_high * xr, lwd = 2, col = SLOPE_COLORS["high"])
+    abline(h = 0, lty = 2, col = "grey60", lwd = 0.8)
+    leg_labs <- label_order
+    leg_cols <- unname(col_map[leg_labs])
+    legend("topleft", legend = leg_labs, col = leg_cols, lwd = 2, bty = "n")
+    return(invisible(NULL))
+  }
+
+  p <- ggplot2::ggplot(df_p, ggplot2::aes(x = X, y = Y, color = Level)) +
+    ggplot2::geom_hline(yintercept = 0, linetype = "dashed", color = "grey70", linewidth = 0.6) +
+    ggplot2::geom_line(linewidth = 1.4) +
+    ggplot2::scale_color_manual(values = col_map) +
+    ggplot2::labs(
+      x     = sprintf("%s (standardized)", x_var),
+      y     = sprintf("%s (standardized)", y_var),
+      title = sprintf("Simple Slopes: Effect of %s on %s at levels of %s", x_var, y_var, z_var),
+      color = NULL
+    ) +
+    ggplot2::theme_classic(base_size = 13) +
+    ggplot2::theme(legend.position = "bottom",
+                   plot.title = ggplot2::element_text(size = 12))
+
+  has_ci <- show_ci && any(!is.na(df_p$Y_lo))
+  if (has_ci)
+    p <- p +
+      ggplot2::geom_ribbon(ggplot2::aes(ymin = Y_lo, ymax = Y_hi, fill = Level),
+                           alpha = 0.12, color = NA) +
+      ggplot2::scale_fill_manual(values = col_map, guide = "none")
+
+  p
+}
+
+  # Bootstrap in lavaan requires plain ML — only override when bootstrapping.
+  # When use_bootstrap=FALSE the user's chosen estimator is kept unchanged.
+  estimator_note <- NULL
+  med_estimator  <- estimator
+
+  # Build labeled structural syntax for all path types
+  a_lines   <- character(0)
+  b_lines   <- character(0)
+  def_lines <- character(0)
+  def_counter <- 0L
+
+  struct <- paste(unique(c(a_lines, b_lines, def_lines)), collapse = "\n")
+  full   <- paste(c(cfa_model, struct), collapse = "\n")
+  dir.create(tmp, showWarnings = FALSE)
+
+  # ── SEM fit indices ──────────────────────────────────────────────────────────
+  fi <- get_fit_indices(sem_result$fit)
+  write.csv(fit_df, file.path(tmp, "01_sem_fit_indices.csv"), row.names = FALSE)
+
+  writeLines(sem_result$model_string %||% "", file.path(tmp, "03_lavaan_syntax.txt"))
+
+  if (length(cfa_extra) > 0)
+    writeLines(c("# Residual covariances added during CFA:", cfa_extra),
+               file.path(tmp, "05_modification_history.txt"))
+  writeLines(readme, file.path(tmp, "README.txt"))
+
+  tmp
+
+# ── R script generator ──────────────────────────────────────────────────────
+
+generate_r_script <- function(rv_state) {
+  lines <- character(0)
+  L <- function(...) { lines <<- c(lines, paste0(...)) }
+
+  L("# ============================================================")
+  L("# SEMpathy – Reproducible Analysis Script")
+  L("# Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
+  L("# ============================================================")
+  L("")
+  L("library(lavaan)")
+  L("library(semPlot)")
+  L("library(psych)")
+  L("library(semTools)")
+  if (!is.null(rv_state$modsem_result)) L("library(modsem)")
+  L("library(dplyr)")
+  L("")
+
+  # ── Data ──────────────────────────────────────────────────────────────────
+  L("# ── 1. Data ──────────────────────────────────────────────────────────")
+  L("# Replace the path below with the path to your data file.")
+  L("# df <- read.csv('your_data.csv')")
+  L("# df <- readxl::read_excel('your_data.xlsx')")
+  L("")
+
+  # ── Scale definitions ──────────────────────────────────────────────────────
+  lv <- rv_state$latent_vars
+
+  # ── SEM model ──────────────────────────────────────────────────────────────
+  sem_syntax <- rv_state$sem_syntax
+
+  # ── Mediation ──────────────────────────────────────────────────────────────
+  med <- rv_state$mediation_result
+
+  # ── Moderation ─────────────────────────────────────────────────────────────
+  mod <- rv_state$modsem_result
+
+  # ── Measurement invariance ─────────────────────────────────────────────────
+  inv <- rv_state$invariance_result
+
+  L("# ── End of script ────────────────────────────────────────────────────")
+  paste(lines, collapse = "\n")
+}
