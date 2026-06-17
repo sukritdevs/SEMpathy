@@ -830,10 +830,263 @@ server <- function(input, output, session) {
     invariance_result   = NULL
   )
 
+  # ── Tab 1 ─────────────────────────────────────────────────────────────────
+
+  observeEvent(input$file_upload, {
+    req(input$file_upload)
+    df <- tryCatch(read_data_file(input$file_upload$datapath),
+                   error = function(e) { showNotification(e$message, type = "error"); NULL })
+    if (is.null(df)) return()
+    rv$df <- df
+    rv$ordinal_cols <- detect_ordinal_candidates(df)
+    updateCheckboxGroupInput(session, "ordinal_cols",
+                             choices = names(df), selected = rv$ordinal_cols)
+    # Populate grouping variable choices for invariance testing
+    updateSelectInput(session, "cfa_inv_group_var", choices = names(df))
+    updateSelectInput(session, "sem_inv_group_var", choices = names(df))
+  })
+
+  observeEvent(input$restore_session_file, {
+    req(input$restore_session_file)
+    saved <- tryCatch(readRDS(input$restore_session_file$datapath),
+                      error = function(e) { showNotification(paste("Restore failed:", e$message),
+                                                              type = "error"); NULL })
+    if (is.null(saved)) return()
+    skip <- c("df")
+    if (isTRUE(input$restore_include_data)) skip <- character(0)
+    for (nm in setdiff(names(saved), skip)) {
+      tryCatch(rv[[nm]] <- saved[[nm]], error = function(e) NULL)
+    }
+    if (!is.null(rv$cfa_model) && nzchar(rv$cfa_model))
+      updateTextAreaInput(session, "cfa_syntax_edit", value = rv$cfa_model)
+    showNotification("Session restored.", type = "message")
+  })
+
+  output$data_summary_ui <- renderUI({
+    req(rv$df)
+    wellPanel(
+      fluidRow(
+        column(4, strong("Rows: "),               nrow(rv$df)),
+        column(4, strong("Cols: "),               ncol(rv$df)),
+        column(4, strong("Ordinal candidates: "), length(rv$ordinal_cols))
+      )
+    )
+  })
+
   output$data_preview <- renderDT(
     req(rv$df) |> (\(d) head(d, 50))(),
     options = list(scrollX = TRUE, pageLength = 10), rownames = FALSE
   )
+
+  observeEvent(input$confirm_data_btn, {
+    req(rv$df)
+    rv$ordinal_cols <- input$ordinal_cols %||% character(0)
+    updateNavbarPage(session, "main_tabs", selected = "tab_scales")
+  })
+
+  # ── Tab 2: Scales & Reliability ───────────────────────────────────────────
+
+  scale_groups_r <- reactive({
+    req(rv$df)
+    get_prefix_groups(rv$df)$scale_groups
+  })
+
+  observe({
+    sg <- scale_groups_r()
+    req(length(sg) > 0)
+    rv$reverse_flagged <- check_reverse_coding(rv$df, sg)
+  })
+
+  output$reverse_coding_ui <- renderUI({
+    flagged <- rv$reverse_flagged
+    if (is.null(flagged) || nrow(flagged) == 0) return(NULL)
+    items_by_scale <- split(flagged$Item, flagged$Scale)
+    boxes <- lapply(names(items_by_scale), function(sc) {
+      items <- items_by_scale[[sc]]
+      wellPanel(style = "background:#fff8e1; border-left:4px solid #f9a825; margin-bottom:8px;",
+        tags$b(paste("Potential reverse-coded items —", sc, ":")),
+        checkboxGroupInput(paste0("reverse_", sc), NULL,
+                           choices = items, selected = items, inline = TRUE),
+        tags$small(class = "hint",
+          "Checked items will be reversed (min + max - x) when you click Confirm Scales.")
+      )
+    })
+    tagList(
+      div(class = "alert alert-warning",
+          tags$b("Reverse coding check:"),
+          " Items flagged by R/r suffix in name or negative mean inter-item correlation."),
+      tagList(boxes), hr()
+    )
+  })
+
+  output$scales_ui <- renderUI({
+    sg <- scale_groups_r()
+    if (length(sg) == 0) return(p("Upload data first. No detectable scale prefixes found."))
+    lapply(seq_along(sg), function(i) {
+      prefix <- names(sg)[i]; items <- sg[[prefix]]
+      wellPanel(
+        fluidRow(
+          column(9, tags$b(paste0(prefix, "  —  ", length(items), " items"))),
+          column(3, checkboxInput(paste0("lv_include_", i), "Include this scale", TRUE))
+        ),
+        textInput(paste0("lv_name_", i), "Latent variable name:", value = prefix),
+        checkboxGroupInput(paste0("lv_items_", i), "Items to include:",
+                           choices = items, selected = items, inline = TRUE),
+        selectizeInput(paste0("lv_extra_items_", i), "Add extra items (optional):",
+                       choices  = setdiff(names(rv$df %||% data.frame()), items),
+                       selected = NULL, multiple = TRUE,
+                       options  = list(placeholder = "type to search columns…")),
+        hr(),
+        checkboxInput(paste0("lv_multi_", i), "This scale has multiple sub-factors", FALSE),
+        conditionalPanel(
+          condition = sprintf("input['lv_multi_%d'] == true", i),
+          helpText("One sub-factor per line:  SubfactorName: item1, item2, item3"),
+          textAreaInput(paste0("lv_subfactors_", i), NULL, rows = 3, width = "100%",
+            value = paste0(prefix, "_F1: ",
+                           paste(head(items, ceiling(length(items)/2)), collapse = ", "),
+                           "\n", prefix, "_F2: ",
+                           paste(tail(items, floor(length(items)/2)), collapse = ", "))
+          )
+        )
+      )
+    })
+  })
+
+  observeEvent(input$confirm_scales_btn, {
+    sg <- scale_groups_r()
+    if (length(sg) == 0) { showNotification("No scales detected.", type = "warning"); return() }
+
+    df <- rv$df
+    for (prefix in names(sg)) {
+      to_rev <- input[[paste0("reverse_", prefix)]]
+      for (col in to_rev) if (col %in% names(df)) df[[col]] <- reverse_item(df[[col]])
+    }
+    rv$df <- df
+
+    lv_new <- list(); lv_parents <- list()
+    for (i in seq_along(sg)) {
+      prefix   <- names(sg)[i]
+      included <- isTRUE(input[[paste0("lv_include_", i)]])
+      if (!included) next
+      items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
+      multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
+      if (multi) {
+        raw_text <- input[[paste0("lv_subfactors_", i)]] %||% ""
+        for (line in strsplit(raw_text, "\n")[[1]]) {
+          parts <- strsplit(trimws(line), "\\s*:\\s*")[[1]]
+          if (length(parts) == 2) {
+            sf_name  <- trimws(parts[1])
+            sf_items <- Filter(function(x) nchar(x) > 0,
+                               trimws(strsplit(parts[2], "\\s*,\\s*")[[1]]))
+            sf_items <- sf_items[sf_items %in% names(df)]
+            if (nchar(sf_name) > 0 && length(sf_items) >= 2) {
+              lv_new[[sf_name]]     <- sf_items
+              lv_parents[[sf_name]] <- prefix
+            }
+          }
+        }
+      } else {
+        lv_name   <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
+        if (nchar(lv_name) == 0) lv_name <- prefix
+        extra_sel <- input[[paste0("lv_extra_items_", i)]] %||% character(0)
+        all_items <- unique(c(items_sel, extra_sel))
+        if (length(all_items) >= 2) lv_new[[lv_name]] <- all_items
+      }
+    }
+
+    if (length(lv_new) == 0) {
+      showNotification("No valid scales defined.", type = "warning"); return()
+    }
+    rv$latent_vars   <- lv_new
+    rv$lv_parents    <- lv_parents
+    rv$factor_fits   <- list()
+    rv$factor_extras <- list()
+    rv$cfa_fit       <- NULL
+
+    rel_method <- input$reliability_type %||% "both"
+    rv$reliability_results <- run_reliability(df, lv_new, rel_method)
+    showNotification(sprintf("%d latent variable(s) confirmed.", length(lv_new)), type = "message")
+    updateTabsetPanel(session, "scales_tabs", selected = "② Compute Totals")
+  })
+
+  observeEvent(input$run_reliability_btn, {
+    sg <- scale_groups_r()
+    if (length(sg) == 0) { showNotification("No scales detected.", type = "warning"); return() }
+    df <- rv$df
+    if (is.null(df)) { showNotification("Upload data first.", type = "warning"); return() }
+    lv_tmp <- list()
+    for (i in seq_along(sg)) {
+      prefix    <- names(sg)[i]
+      included  <- isTRUE(input[[paste0("lv_include_", i)]])
+      if (!included) next
+      items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
+      extra_sel <- input[[paste0("lv_extra_items_", i)]] %||% character(0)
+      all_items <- unique(c(items_sel, extra_sel))
+      multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
+      if (!multi && length(all_items) >= 2) {
+        lv_name <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
+        if (nchar(lv_name) == 0) lv_name <- prefix
+        lv_tmp[[lv_name]] <- all_items
+      }
+    }
+    if (length(lv_tmp) == 0) { showNotification("No valid scales to analyse.", type = "warning"); return() }
+    rel_method <- input$reliability_type %||% "both"
+    rv$reliability_results <- run_reliability(df, lv_tmp, rel_method)
+    showNotification("Reliability analysis complete.", type = "message")
+  })
+
+  observeEvent(input$skip_to_cfa_btn, {
+    sg <- scale_groups_r()
+    if (length(sg) == 0) { showNotification("No scales detected.", type = "warning"); return() }
+    df <- rv$df
+    for (prefix in names(sg)) {
+      to_rev <- input[[paste0("reverse_", prefix)]]
+      for (col in to_rev) if (col %in% names(df)) df[[col]] <- reverse_item(df[[col]])
+    }
+    rv$df <- df
+    lv_new <- list(); lv_parents <- list()
+    for (i in seq_along(sg)) {
+      prefix   <- names(sg)[i]
+      included <- isTRUE(input[[paste0("lv_include_", i)]])
+      if (!included) next
+      items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
+      multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
+      if (multi) {
+        raw_text <- input[[paste0("lv_subfactors_", i)]] %||% ""
+        for (line in strsplit(raw_text, "\n")[[1]]) {
+          parts <- strsplit(trimws(line), "\\s*:\\s*")[[1]]
+          if (length(parts) == 2) {
+            sf_name  <- trimws(parts[1])
+            sf_items <- Filter(function(x) nchar(x) > 0,
+                               trimws(strsplit(parts[2], "\\s*,\\s*")[[1]]))
+            sf_items <- sf_items[sf_items %in% names(df)]
+            if (nchar(sf_name) > 0 && length(sf_items) >= 2) {
+              lv_new[[sf_name]]     <- sf_items
+              lv_parents[[sf_name]] <- prefix
+            }
+          }
+        }
+      } else {
+        lv_name   <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
+        if (nchar(lv_name) == 0) lv_name <- prefix
+        extra_sel <- input[[paste0("lv_extra_items_", i)]] %||% character(0)
+        all_items <- unique(c(items_sel, extra_sel))
+        if (length(all_items) >= 2) lv_new[[lv_name]] <- all_items
+      }
+    }
+    if (length(lv_new) == 0) {
+      showNotification("No valid scales defined.", type = "warning"); return()
+    }
+    rv$latent_vars   <- lv_new
+    rv$lv_parents    <- lv_parents
+    rv$factor_fits   <- list()
+    rv$factor_extras <- list()
+    rv$cfa_fit       <- NULL
+    rel_method <- input$reliability_type %||% "both"
+    rv$reliability_results <- run_reliability(df, lv_new, rel_method)
+    showNotification(sprintf("%d latent variable(s) confirmed. Skipping to CFA.", length(lv_new)), type = "message")
+    updateNavbarPage(session, "main_tabs", selected = "tab_cfa")
+  })
 
   output$reliability_results_ui <- renderUI({
     req(rv$reliability_results)
