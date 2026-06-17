@@ -1491,6 +1491,82 @@ summarise_invariance <- function(inv_fits) {
        step_errors = step_errors)
 }
 
+interpret_invariance <- function(diff_table) {
+  levels      <- c("Configural", "Metric", "Scalar", "Strict")
+  comparisons <- c("Configural vs Metric", "Metric vs Scalar", "Scalar vs Strict")
+  supported   <- "Configural"
+  failed_step <- NULL
+
+  for (i in seq_along(comparisons)) {
+    row <- diff_table[diff_table$Comparison == comparisons[i], ]
+    if (nrow(row) == 0) break
+
+    # If the diff could not be computed (step failed), flag and stop
+    if (is.na(row$DCFI) && grepl("failed", row$p_dChiSq %||% "")) {
+      failed_step <- levels[i + 1]
+      break
+    }
+
+    dcfi  <- suppressWarnings(as.numeric(row$DCFI))
+    # p_dChiSq is already APA-formatted; try to parse back for thresholding
+    p_raw <- if (grepl("< .001", row$p_dChiSq %||% "")) 0.0005
+             else suppressWarnings(as.numeric(paste0("0", row$p_dChiSq)))
+
+    # Primary decision rule: ΔCFI (robust to sample size)
+    # Secondary: chi-sq p-value (use with caution — very sensitive to N)
+    chi_sig <- !is.na(p_raw) && p_raw < .05
+    cfi_sig <- !is.na(dcfi)  && abs(dcfi) > .01
+
+    if (cfi_sig) break          # ΔCFI > .01 is the main criterion
+    # If only chi-sq is significant (ΔCFI fine), note but don't reject
+    supported <- levels[i + 1]
+  }
+
+  descs <- list(
+    Configural = "Configural invariance only: the same factor structure holds across groups, but loadings and intercepts may differ. Avoid comparing latent means or correlations across groups.",
+    Metric     = "Metric (weak) invariance: factor loadings are equal across groups. Latent correlations and regression coefficients can be meaningfully compared, but not latent means.",
+    Scalar     = "Scalar (strong) invariance: loadings and intercepts are equal. Full comparison of latent means and structural paths is justified — this is the minimum for most group comparisons.",
+    Strict     = "Strict invariance: loadings, intercepts, and residual variances are all equal. Strongest evidence for measurement equivalence across groups."
+  )
+
+  cfi_note <- "\n\nNote on chi-square sensitivity: The chi-square difference test is sensitive to sample size — with large N it may reject trivial differences. The primary decision criterion here is ΔCFI (flag if > .01). Rows where only Δχ² is significant but ΔCFI ≤ .01 are flagged in the Note column but do not disqualify the level."
+  partial_note <- if (supported %in% c("Configural","Metric"))
+    "\n\nPartial invariance note: if only a subset of loadings or intercepts are non-invariant, partial invariance testing (freeing specific parameters) may allow meaningful comparisons on the invariant portions."
+  else ""
+  failed_note <- if (!is.null(failed_step))
+    sprintf("\n\nWarning: the %s model failed to converge and could not be evaluated. Results beyond %s should be interpreted with extreme caution.", failed_step, supported)
+  else ""
+
+  paste0("Highest supported level of invariance: ", supported, ".\n\n",
+         descs[[supported]], cfi_note, partial_note, failed_note)
+}
+
+run_structural_comparison <- function(sem_model, df, group_var, ordinal_cols,
+                                       estimator, missing_method) {
+  ord <- if (length(ordinal_cols) > 0) ordinal_cols else NULL
+  fit_free <- tryCatch(
+    lavaan::sem(sem_model, data = df, group = group_var, estimator = estimator,
+                ordered = ord, missing = missing_method, group.equal = "loadings"),
+    error = function(e) list(error = e$message)
+  )
+  if (!inherits(fit_free, "lavaan")) return(list(error = fit_free$error))
+
+  fit_constrained <- tryCatch(
+    lavaan::sem(sem_model, data = df, group = group_var, estimator = estimator,
+                ordered = ord, missing = missing_method,
+                group.equal = c("loadings", "regressions")),
+    error = function(e) list(error = e$message)
+  )
+  if (!inherits(fit_constrained, "lavaan")) return(list(error = fit_constrained$error))
+
+  lrt    <- tryCatch(lavaan::lavTestLRT(fit_free, fit_constrained), error = function(e) NULL)
+  params <- tryCatch(lavaan::parameterEstimates(fit_free, standardized = TRUE),
+                     error = function(e) NULL)
+
+  list(fit_free = fit_free, fit_constrained = fit_constrained,
+       lrt = lrt, params = params, group_var = group_var)
+}
+
 # ── R script generator ──────────────────────────────────────────────────────
 
 generate_r_script <- function(rv_state) {
@@ -1519,18 +1595,126 @@ generate_r_script <- function(rv_state) {
 
   # ── Scale definitions ──────────────────────────────────────────────────────
   lv <- rv_state$latent_vars
+  if (length(lv) > 0) {
+    L("# ── 2. Scale / latent variable definitions ───────────────────────────")
+    for (nm in names(lv)) {
+      items_str <- paste(shQuote(lv[[nm]]), collapse = ", ")
+      L("lv_", make.names(nm), " <- c(", items_str, ")")
+    }
+    L("")
+
+    # ── Reliability ──────────────────────────────────────────────────────────
+    L("# ── 3. Reliability (pre-CFA) ─────────────────────────────────────────")
+    for (nm in names(lv)) {
+      vn <- make.names(nm)
+      L("psych::alpha(df[, lv_", vn, "])   # Cronbach's alpha for ", nm)
+      L("psych::omega(df[, lv_", vn, "])   # McDonald's omega for ", nm)
+    }
+    L("")
+
+    # ── CFA model ──────────────────────────────────────────────────────────
+    L("# ── 4. CFA ───────────────────────────────────────────────────────────")
+    cfa_lines <- vapply(names(lv), function(nm) {
+      paste0("  ", nm, " =~ ", paste(lv[[nm]], collapse = " + "))
+    }, character(1))
+    L("cfa_model <- '")
+    for (cl in cfa_lines) L(cl)
+    L("'")
+    L("")
+    ordinal_cols <- rv_state$ordinal_cols %||% character(0)
+    if (length(ordinal_cols) > 0) {
+      ord_str <- paste(shQuote(ordinal_cols), collapse = ", ")
+      L("cfa_fit <- lavaan::cfa(cfa_model, data = df,")
+      L("                       ordered = c(", ord_str, "),")
+      L("                       estimator = 'WLSMV', missing = 'pairwise')")
+    } else {
+      L("cfa_fit <- lavaan::cfa(cfa_model, data = df,")
+      L("                       estimator = 'ML', missing = 'pairwise')")
+    }
+    L("")
+    L("summary(cfa_fit, fit.measures = TRUE, standardized = TRUE)")
+    L("lavaan::fitMeasures(cfa_fit, c('cfi','rmsea','srmr','tli'))")
+    L("lavaan::modindices(cfa_fit, sort. = TRUE, maximum.number = 20)")
+    L("")
+    L("# Reliability (model-implied)")
+    L("semTools::reliability(cfa_fit)")
+    L("")
+  }
 
   # ── SEM model ──────────────────────────────────────────────────────────────
   sem_syntax <- rv_state$sem_syntax
+  if (!is.null(sem_syntax) && nchar(trimws(sem_syntax)) > 0) {
+    L("# ── 5. SEM ───────────────────────────────────────────────────────────")
+    L("sem_model <- '")
+    for (sl in strsplit(sem_syntax, "\n")[[1]]) L("  ", sl)
+    L("'")
+    L("")
+    if (length(ordinal_cols) > 0) {
+      ord_str <- paste(shQuote(ordinal_cols), collapse = ", ")
+      L("sem_fit <- lavaan::sem(sem_model, data = df,")
+      L("                       ordered = c(", ord_str, "),")
+      L("                       estimator = 'WLSMV', missing = 'pairwise')")
+    } else {
+      L("sem_fit <- lavaan::sem(sem_model, data = df,")
+      L("                       estimator = 'ML', missing = 'pairwise')")
+    }
+    L("")
+    L("summary(sem_fit, fit.measures = TRUE, standardized = TRUE)")
+    L("lavaan::fitMeasures(sem_fit, c('cfi','rmsea','srmr','tli'))")
+    L("")
+    L("semPlot::semPaths(sem_fit, what = 'std', layout = 'tree',")
+    L("                  edge.label.cex = 0.8, residuals = FALSE)")
+    L("")
+  }
 
   # ── Mediation ──────────────────────────────────────────────────────────────
   med <- rv_state$mediation_result
+  if (!is.null(med) && !is.null(med$model_syntax)) {
+    L("# ── 6. Mediation ────────────────────────────────────────────────────")
+    L("med_model <- '")
+    for (ml in strsplit(med$model_syntax, "\n")[[1]]) L("  ", ml)
+    L("'")
+    L("med_fit <- lavaan::sem(med_model, data = df,")
+    L("                       se = 'bootstrap', bootstrap = 1000,")
+    L("                       estimator = 'ML', missing = 'pairwise')")
+    L("lavaan::parameterEstimates(med_fit, boot.ci.type = 'bca.simple',")
+    L("                           standardized = TRUE)")
+    L("")
+  }
 
   # ── Moderation ─────────────────────────────────────────────────────────────
   mod <- rv_state$modsem_result
+  if (!is.null(mod)) {
+    method <- rv_state$modsem_method %||% "qml"
+    L("# ── 7. Moderation (modsem) ──────────────────────────────────────────")
+    if (!is.null(mod$model_syntax)) {
+      L("mod_model <- '")
+      for (ml in strsplit(mod$model_syntax, "\n")[[1]]) L("  ", ml)
+      L("'")
+    }
+    L("mod_fit <- modsem::modsem(mod_model, data = df, method = '", method, "')")
+    L("summary(mod_fit)")
+    L("")
+  }
 
   # ── Measurement invariance ─────────────────────────────────────────────────
   inv <- rv_state$invariance_result
+  if (!is.null(inv) && !is.null(inv$group_var) && length(lv) > 0) {
+    L("# ── 8. Measurement invariance ───────────────────────────────────────")
+    L("inv_configural <- lavaan::cfa(cfa_model, data = df,")
+    L("                              group = '", inv$group_var, "',")
+    L("                              estimator = 'ML', missing = 'pairwise')")
+    L("inv_metric <- lavaan::cfa(cfa_model, data = df,")
+    L("                          group = '", inv$group_var, "',")
+    L("                          group.equal = 'loadings',")
+    L("                          estimator = 'ML', missing = 'pairwise')")
+    L("inv_scalar <- lavaan::cfa(cfa_model, data = df,")
+    L("                          group = '", inv$group_var, "',")
+    L("                          group.equal = c('loadings','intercepts'),")
+    L("                          estimator = 'ML', missing = 'pairwise')")
+    L("lavaan::lavTestLRT(inv_configural, inv_metric, inv_scalar)")
+    L("")
+  }
 
   L("# ── End of script ────────────────────────────────────────────────────")
   paste(lines, collapse = "\n")
