@@ -1093,17 +1093,245 @@ server <- function(input, output, session) {
     tagList(hr(), h6("Reliability results"), DTOutput("reliability_table_inline"))
   })
 
+  output$reliability_table_inline <- renderDT({
+    req(rv$reliability_results)
+    res <- rv$reliability_results
+    if (!is.null(res$Error)) return(datatable(data.frame(Message = res$Error[1])))
+    display <- data.frame(
+      Factor   = res$Factor,
+      N        = res$N_Items,
+      Alpha    = ifelse(is.na(res$Alpha), "—", sprintf("%.3f", res$Alpha)),
+      `95% CI` = res$Alpha_95_CI,
+      Rating_a = sapply(res$Alpha, interpret_reliability),
+      Omega    = ifelse(is.na(res$Omega), "—", sprintf("%.3f", res$Omega)),
+      Rating_w = sapply(res$Omega, interpret_reliability),
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    datatable(display, options = list(dom = "t", pageLength = 30), rownames = FALSE)
+  })
+
+  # ── Tab 2: Compute Totals ─────────────────────────────────────────────────
+
+  output$totals_lv_list_ui <- renderUI({
+    req(rv$latent_vars)
+    nms <- names(rv$latent_vars)
+    if (length(nms) == 0) return(p(class = "hint", "No latent variables defined yet."))
+    tags$ul(lapply(nms, function(nm) {
+      tags$li(sprintf("%s (%d items)", nm, length(rv$latent_vars[[nm]])))
+    }))
+  })
+
+  observeEvent(input$compute_totals_btn, {
+    req(rv$df, rv$latent_vars)
+    type <- input$totals_type %||% "mean"
+    result <- compute_scale_totals(rv$df, rv$latent_vars, type)
+    rv$df <- result$df
+    rv$totals_added <- result$added
+    showNotification(
+      sprintf("Added %d column(s): %s", length(result$added),
+              paste(result$added, collapse = ", ")),
+      type = "message", duration = 8
+    )
+  })
+
+  output$totals_preview_table <- renderDT({
+    req(rv$df, length(rv$totals_added) > 0)
+    cols <- rv$totals_added[rv$totals_added %in% names(rv$df)]
+    if (length(cols) == 0) return(datatable(data.frame(Info = "No totals computed yet.")))
+    preview <- head(rv$df[, cols, drop = FALSE], 50)
+    datatable(preview, options = list(scrollX = TRUE, pageLength = 10), rownames = FALSE)
+  })
+
+  output$download_totals_btn <- downloadHandler(
+    filename = function() paste0("sempathy_data_totals_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content  = function(file) {
+      req(rv$df)
+      write.csv(rv$df, file, row.names = FALSE)
+    }
+  )
+
+  # ── Tab 2: Descriptives ───────────────────────────────────────────────────
+
+  output$desc_var_select_ui <- renderUI({
+    req(rv$df)
+    # Offer computed totals first, then raw items from latent vars
+    total_cols <- rv$totals_added[rv$totals_added %in% names(rv$df)]
+    raw_cols   <- if (length(rv$latent_vars) > 0) unlist(rv$latent_vars) else character(0)
+    raw_cols   <- raw_cols[raw_cols %in% names(rv$df)]
+    all_choices <- unique(c(total_cols, raw_cols))
+    if (length(all_choices) == 0) {
+      # Fall back to numeric columns
+      all_choices <- names(rv$df)[sapply(rv$df, is.numeric)]
+    }
+    selected_default <- if (length(total_cols) > 0) total_cols
+                        else head(all_choices, min(8, length(all_choices)))
+    checkboxGroupInput("desc_vars", "Variables to include:", choices = all_choices,
+                       selected = selected_default)
+  })
+
+  observeEvent(input$run_desc_btn, {
+    req(rv$df)
+    vars <- input$desc_vars
+    if (is.null(vars) || length(vars) == 0) {
+      showNotification("Select at least one variable.", type = "warning"); return()
+    }
+    withProgress(message = "Computing descriptive statistics...", value = 0.3, {
+      rv$desc_result     <- get_descriptive_stats(rv$df, vars)
+      setProgress(0.5)
+      rv$pearson_result  <- get_correlations(rv$df, vars, "pearson")
+      setProgress(0.7)
+      rv$spearman_result <- get_correlations(rv$df, vars, "spearman")
+      setProgress(0.85)
+      rv$normality_result <- run_normality_tests(rv$df, vars)
+      setProgress(1.0)
+    })
+    showNotification("Descriptive analyses complete.", type = "message")
+  })
+
+  output$desc_stats_table <- renderDT({
+    req(rv$desc_result)
+    if (nrow(rv$desc_result) == 0) return(datatable(data.frame(Info = "No data.")))
+    datatable(rv$desc_result, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE) |>
+      formatStyle("Skew_flag",
+        backgroundColor = styleEqual(c("Flag", "OK", "—"),
+                                     c("#fff3e0", "#e8f5e9", "#ffffff"))) |>
+      formatStyle("Kurt_flag",
+        backgroundColor = styleEqual(c("Severe", "Moderate", "OK", "—"),
+                                     c("#ffebee", "#fff3e0", "#e8f5e9", "#ffffff")))
+  })
+
+  # Helper to render a correlation matrix as a DT with color
+  render_cor_table <- function(cor_result) {
+    if (is.null(cor_result) || is.null(cor_result$r)) {
+      return(datatable(data.frame(Info = "Run descriptive analyses first.")))
+    }
+    r   <- cor_result$r
+    p   <- cor_result$p
+    n   <- nrow(r)
+    nms <- rownames(r)
+    # Build display: upper triangle shows "r [sig]", diagonal is "—", lower blank
+    display <- as.data.frame(matrix("", nrow = n, ncol = n + 1,
+                                    dimnames = list(NULL, c("Variable", nms))))
+    display[, "Variable"] <- nms
+    for (i in seq_len(n)) {
+      for (j in seq_len(n)) {
+        if (i == j) {
+          display[i, j + 1] <- "—"
+        } else if (j > i) {
+          r_val <- round(r[i, j], 3)
+          p_val <- if (!is.null(p)) p[i, j] else NA
+          sig   <- if (!is.na(p_val) && p_val < .05) "*" else ""
+          display[i, j + 1] <- paste0(sprintf("%.3f", r_val), sig)
+        }
+      }
+    }
+    datatable(display, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE)
+  }
+
   output$pearson_cor_table  <- renderDT({ render_cor_table(rv$pearson_result)  })
   output$spearman_cor_table <- renderDT({ render_cor_table(rv$spearman_result) })
+
+  output$normality_table <- renderDT({
+    req(rv$normality_result)
+    if (nrow(rv$normality_result) == 0) return(datatable(data.frame(Info = "No data.")))
+    datatable(rv$normality_result, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE) |>
+      formatStyle("SW_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
+        fontWeight = "bold") |>
+      formatStyle("AD_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
+        fontWeight = "bold") |>
+      formatStyle("KS_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
+        fontWeight = "bold")
+  })
+
+  # ── Tab 3 ─────────────────────────────────────────────────────────────────
+
+  output$hof_indicators_ui <- renderUI({
+    req(rv$latent_vars)
+    checkboxGroupInput("hof_indicators", "First-order factors under HOF:",
+                       choices = names(rv$latent_vars), selected = names(rv$latent_vars))
+  })
 
   output$combine_scales_from_ui <- renderUI({
     req(rv$latent_vars)
     checkboxGroupInput("combine_from", "Scales to merge:", names(rv$latent_vars), inline = TRUE)
   })
 
+  observeEvent(input$combine_scales_btn, {
+    from <- input$combine_from; nm <- trimws(input$combined_factor_name)
+    if (length(from) < 2 || nchar(nm) == 0) {
+      showNotification("Select >= 2 scales and provide a name.", type = "warning"); return()
+    }
+    merged <- unique(unlist(rv$latent_vars[from]))
+    lv     <- rv$latent_vars[!names(rv$latent_vars) %in% from]
+    lv[[nm]] <- merged
+    rv$latent_vars <- lv
+    showNotification(paste("Merged into", nm), type = "message")
+  })
+
   output$per_factor_select_ui <- renderUI({
     req(rv$latent_vars)
     selectInput("per_factor_choice", NULL, choices = names(rv$latent_vars))
+  })
+
+  output$remove_item_ui <- renderUI({
+    fac <- input$per_factor_choice; req(fac)
+    items   <- rv$latent_vars[[fac]]
+    removed <- rv$removed_items[[fac]] %||% character(0)
+    tagList(
+      if (length(items) > 2) tagList(
+        h6("Remove item:"),
+        selectInput("remove_item_choice", NULL, choices = items),
+        actionButton("remove_item_btn", "Remove & Refit", class = "btn-danger btn-sm btn-block")
+      ) else tags$small(class = "hint", "Need > 2 items to allow removal."),
+      if (length(removed) > 0) tagList(
+        br(),
+        h6("Re-add removed item:"),
+        selectInput("readd_item_choice", NULL, choices = removed),
+        actionButton("readd_item_btn", "Re-add & Refit", class = "btn-warning btn-sm btn-block")
+      )
+    )
+  })
+
+  observeEvent(input$readd_item_btn, {
+    fac  <- input$per_factor_choice; req(fac)
+    item <- input$readd_item_choice; req(item)
+    rv$removed_items[[fac]] <- setdiff(rv$removed_items[[fac]] %||% character(0), item)
+    rv$latent_vars[[fac]]   <- c(rv$latent_vars[[fac]], item)
+    items <- rv$latent_vars[[fac]]
+    extra <- rv$factor_extras[[fac]] %||% character(0)
+    mdl   <- paste(c(paste0(fac, " =~ ", paste(items, collapse = " + ")), extra), collapse = "\n")
+    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice,
+                      isTRUE(input$factor_structure == "orthogonal"))
+    rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
+                             else list(error = result$error)
+    showNotification(paste("Re-added", item, "to", fac), type = "message")
+  })
+
+  observeEvent(input$remove_item_btn, {
+    fac  <- input$per_factor_choice; req(fac)
+    item <- input$remove_item_choice; req(item)
+    cur  <- rv$latent_vars[[fac]]
+    if (length(cur) <= 2) {
+      showNotification("Cannot remove: factor needs at least 2 items.", type = "warning"); return()
+    }
+    rv$removed_items[[fac]] <- c(rv$removed_items[[fac]] %||% character(0), item)
+    rv$latent_vars[[fac]] <- setdiff(cur, item)
+    extra <- rv$factor_extras[[fac]] %||% character(0)
+    extra <- extra[!grepl(paste0("\\b", item, "\\b"), extra)]
+    rv$factor_extras[[fac]] <- extra
+    items <- rv$latent_vars[[fac]]
+    mdl   <- paste(c(paste0(fac, " =~ ", paste(items, collapse = " + ")), extra), collapse = "\n")
+    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice,
+                      isTRUE(input$factor_structure == "orthogonal"))
+    rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
+                             else list(error = result$error)
+    showNotification(paste("Removed", item, "and refitted", fac), type = "message")
   })
 
   output$joint_fit_ui <- renderUI({
