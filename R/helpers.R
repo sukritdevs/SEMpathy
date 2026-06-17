@@ -928,10 +928,30 @@ plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
   p
 }
 
+# ── Mediation (indirect effects) — supports simple, parallel, serial ──────────
+
+# med_paths: list of lists, each with:
+#   type = "simple": list(type="simple", x, m, y)
+#   type = "parallel": list(type="parallel", x, ms=c("M1","M2",...), y)
+#   type = "serial": list(type="serial", x, m1, m2, y)
+#
+# For backward compatibility: old-style list(x, m, y) treated as simple.
+run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_method,
+                               med_paths, n_bootstrap = 200, use_bootstrap = TRUE) {
+  if (length(med_paths) == 0) return(list(error = "No mediation paths defined."))
+
   # Bootstrap in lavaan requires plain ML — only override when bootstrapping.
   # When use_bootstrap=FALSE the user's chosen estimator is kept unchanged.
   estimator_note <- NULL
   med_estimator  <- estimator
+  if (use_bootstrap && toupper(estimator) != "ML") {
+    med_estimator  <- "ML"
+    estimator_note <- paste0(
+      "Bootstrap requires the plain ML estimator. Your main estimator (",
+      estimator, ") was switched to ML for this step. ",
+      "Indicators are treated as continuous — interpret indirect effects accordingly."
+    )
+  }
 
   # Build labeled structural syntax for all path types
   a_lines   <- character(0)
@@ -939,8 +959,248 @@ plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
   def_lines <- character(0)
   def_counter <- 0L
 
+  for (i in seq_along(med_paths)) {
+    p <- med_paths[[i]]
+
+    # Backward compat: old-style list(x, m, y) = simple
+    ptype <- if (!is.null(p$type)) p$type else "simple"
+
+    if (ptype == "simple") {
+      def_counter <- def_counter + 1L
+      idx         <- def_counter
+      a_lb <- sprintf("a%d", idx); b_lb <- sprintf("b%d", idx); c_lb <- sprintf("cp%d", idx)
+      a_lines   <- c(a_lines,   sprintf("%s ~ %s * %s", p$m, a_lb, p$x))
+      b_lines   <- c(b_lines,   sprintf("%s ~ %s * %s", p$y, b_lb, p$m))
+      b_lines   <- c(b_lines,   sprintf("%s ~ %s * %s", p$y, c_lb, p$x))
+      def_lines <- c(def_lines,
+        sprintf("ind%d := %s * %s", idx, a_lb, b_lb),
+        sprintf("tot%d := %s * %s + %s", idx, a_lb, b_lb, c_lb)
+      )
+
+    } else if (ptype == "parallel") {
+      ms <- p$ms
+      if (is.null(ms) || length(ms) < 2) next
+      # Direct effect
+      def_counter <- def_counter + 1L
+      idx         <- def_counter
+      c_lb        <- sprintf("cp%d", idx)
+      b_lines     <- c(b_lines, sprintf("%s ~ %s * %s", p$y, c_lb, p$x))
+      ind_terms   <- character(0)
+      for (j in seq_along(ms)) {
+        a_lb <- sprintf("a%d_%d", idx, j); b_lb <- sprintf("b%d_%d", idx, j)
+        a_lines   <- c(a_lines, sprintf("%s ~ %s * %s", ms[j], a_lb, p$x))
+        b_lines   <- c(b_lines, sprintf("%s ~ %s * %s", p$y,   b_lb, ms[j]))
+        def_lines <- c(def_lines,
+          sprintf("ind%d_%d := %s * %s", idx, j, a_lb, b_lb))
+        ind_terms <- c(ind_terms, sprintf("%s * %s", a_lb, b_lb))
+      }
+      def_lines <- c(def_lines,
+        sprintf("total_ind%d := %s", idx, paste(ind_terms, collapse = " + ")),
+        sprintf("tot%d := %s + %s", idx, paste(ind_terms, collapse = " + "), c_lb)
+      )
+
+    } else if (ptype == "serial") {
+      def_counter <- def_counter + 1L
+      idx         <- def_counter
+      a_lb  <- sprintf("a%d",  idx); d_lb  <- sprintf("d%d",  idx)
+      b_lb  <- sprintf("b%d",  idx); c_lb  <- sprintf("cp%d", idx)
+      a_lines   <- c(a_lines,   sprintf("%s ~ %s * %s",  p$m1, a_lb, p$x))
+      a_lines   <- c(a_lines,   sprintf("%s ~ %s * %s",  p$m2, d_lb, p$m1))
+      b_lines   <- c(b_lines,   sprintf("%s ~ %s * %s",  p$y,  b_lb, p$m2))
+      b_lines   <- c(b_lines,   sprintf("%s ~ %s * %s",  p$y,  c_lb, p$x))
+      def_lines <- c(def_lines,
+        sprintf("ind_serial%d := %s * %s * %s", idx, a_lb, d_lb, b_lb),
+        sprintf("tot%d := %s * %s * %s + %s",  idx, a_lb, d_lb, b_lb, c_lb)
+      )
+    }
+  }
+
   struct <- paste(unique(c(a_lines, b_lines, def_lines)), collapse = "\n")
   full   <- paste(c(cfa_model, struct), collapse = "\n")
+
+  tryCatch({
+    if (use_bootstrap) {
+      fit <- lavaan::sem(full, data = df, estimator = med_estimator,
+                         ordered  = if (length(ordinal_cols) > 0) ordinal_cols else NULL,
+                         missing  = missing_method,
+                         se       = "bootstrap", bootstrap = n_bootstrap,
+                         parallel = "no")
+      params <- lavaan::parameterEstimates(fit, boot.ci.type = "bca.simple", level = 0.95)
+    } else {
+      fit <- lavaan::sem(full, data = df, estimator = estimator,
+                         ordered  = if (length(ordinal_cols) > 0) ordinal_cols else NULL,
+                         missing  = missing_method,
+                         se       = "standard")
+      params <- lavaan::parameterEstimates(fit, level = 0.95)
+      estimator_note <- if (!is.null(estimator_note)) estimator_note else NULL
+    }
+
+    ind_rows <- params[grepl("^(ind|tot|total_ind)", params$lhs) & params$op == ":=", ]
+    if (nrow(ind_rows) == 0) return(list(error = "No indirect effects found in output."))
+
+    pfmt <- function(pv) if (is.na(pv)) "—" else if (pv < .001) "< .001" else sprintf("%.3f", pv)
+    tbl  <- data.frame(
+      Effect   = ind_rows$lhs,
+      Estimate = round(ind_rows$est, 4),
+      SE       = round(ind_rows$se, 4),
+      `95% CI` = sprintf("[%.4f, %.4f]", ind_rows$ci.lower, ind_rows$ci.upper),
+      p        = sapply(ind_rows$pvalue, pfmt),
+      Sig      = sapply(ind_rows$pvalue, sig_stars),
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    list(fit = fit, table = tbl, model_string = full,
+         estimator_note = estimator_note, use_bootstrap = use_bootstrap)
+  }, error = function(e) list(error = e$message))
+}
+
+# ── Enumerate moderation paths from mediation chains ──────────────────────────
+
+enumerate_moderation_paths <- function(med_paths) {
+  paths <- list()
+  seen  <- character(0)
+  add_path <- function(x, y, label) {
+    key <- paste(x, y, sep = "->")
+    if (!key %in% seen) {
+      paths[[length(paths) + 1]] <<- list(x = x, y = y, label = label)
+      seen <<- c(seen, key)
+    }
+  }
+  for (p in med_paths) {
+    ptype <- p$type %||% "simple"
+    if (ptype == "simple") {
+      add_path(p$x, p$m, sprintf("a-path: %s → %s", p$x, p$m))
+      add_path(p$m, p$y, sprintf("b-path: %s → %s", p$m, p$y))
+      add_path(p$x, p$y, sprintf("direct: %s → %s", p$x, p$y))
+    } else if (ptype == "parallel") {
+      for (m in p$ms) {
+        add_path(p$x, m,   sprintf("a-path: %s → %s", p$x, m))
+        add_path(m,   p$y, sprintf("b-path: %s → %s", m,   p$y))
+      }
+      add_path(p$x, p$y, sprintf("direct: %s → %s", p$x, p$y))
+    } else if (ptype == "serial") {
+      add_path(p$x,  p$m1, sprintf("a-path: %s → %s", p$x,  p$m1))
+      add_path(p$m1, p$m2, sprintf("d-path: %s → %s", p$m1, p$m2))
+      add_path(p$m2, p$y,  sprintf("b-path: %s → %s", p$m2, p$y))
+      add_path(p$x,  p$y,  sprintf("direct: %s → %s", p$x,  p$y))
+    }
+  }
+  paths
+}
+
+# ── Multi-path moderation test helper ─────────────────────────────────────────
+
+test_moderated_path <- function(cfa_model, df, ordinal_cols, y_var, x_var, w_var,
+                                 modsem_method, nodes = 24) {
+  # Build minimal structural model: x -> y with w as moderator
+  interaction_term <- paste0(x_var, ":", w_var)
+  struct_line <- sprintf("%s ~ %s + %s + %s", y_var, x_var, w_var, interaction_term)
+  model_string <- paste(c(cfa_model, struct_line), collapse = "\n")
+
+  result <- run_modsem(model_string, df, modsem_method, nodes)
+
+  if (is.list(result) && !is.null(result[["error"]])) {
+    return(list(error = result[["error"]]))
+  }
+
+  params <- extract_modsem_params(result)
+  if (is.null(params) || !is.data.frame(params)) {
+    return(list(error = "Could not extract parameters from modsem result."))
+  }
+
+  # Find interaction term
+  int_row <- NULL
+  if (all(c("lhs", "op", "rhs") %in% names(params))) {
+    int_row <- params[params$lhs == y_var & params$op == "~" &
+                        params$rhs == interaction_term, ]
+  }
+  if (is.null(int_row) || nrow(int_row) == 0) {
+    # Try alternate naming
+    alt_term <- paste0(w_var, ":", x_var)
+    if (all(c("lhs", "op", "rhs") %in% names(params))) {
+      int_row <- params[params$lhs == y_var & params$op == "~" &
+                          params$rhs == alt_term, ]
+    }
+  }
+  if (is.null(int_row) || nrow(int_row) == 0) {
+    return(list(error = paste("Interaction term not found. Available:",
+                              paste(params$rhs[params$lhs == y_var], collapse = ", "))))
+  }
+
+  row <- int_row[1, ]
+  list(
+    est = row$est,
+    se  = if ("se"     %in% names(row)) row$se     else NA_real_,
+    t   = if ("z"      %in% names(row)) row$z      else if ("t" %in% names(row)) row$t else NA_real_,
+    p   = if ("pvalue" %in% names(row)) row$pvalue else NA_real_,
+    fit = result  # full modsem fit object for downstream simple slopes / JN analysis
+  )
+}
+
+# ── Shared semPlot helper ─────────────────────────────────────────────────────
+
+draw_sem_diagram <- function(fit_obj) {
+  old_par <- par(mar = c(1, 1, 1, 1))
+  on.exit(par(old_par))
+  semPlot::semPaths(
+    fit_obj,
+    what         = "std",
+    layout       = "tree2",
+    style        = "lisrel",
+    edge.label.cex = 0.72,
+    nCharNodes   = 0,
+    title        = FALSE,
+    fade         = FALSE,
+    residuals    = FALSE,
+    intercepts   = FALSE,
+    sizeMan      = 5,
+    sizeLat      = 9,
+    curve        = 1.5,
+    rotation     = 2
+  )
+}
+
+# ── CFA-only export ───────────────────────────────────────────────────────────
+
+generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
+                                     estimator = "WLSMV", missing_method = "pairwise") {
+  tmp <- file.path(tempdir(), paste0("cfa_", format(Sys.time(), "%H%M%S")))
+  dir.create(tmp, showWarnings = FALSE)
+
+  fi <- get_fit_indices(cfa_fit)
+  write.csv(data.frame(
+    CFI = round(fi$cfi, 4), TLI = round(fi$tli, 4),
+    RMSEA = round(fi$rmsea, 4), RMSEA_lower = round(fi$rmsea_lower, 4),
+    RMSEA_upper = round(fi$rmsea_upper, 4),
+    SRMR = round(fi$srmr, 4), SRMR_type = fi$srmr_label,
+    Chisq = round(fi$chisq, 3), df = fi$df, pvalue = round(fi$pvalue, 4),
+    Estimator = estimator, Missing = missing_method,
+    Status = evaluate_fit(fi), stringsAsFactors = FALSE
+  ), file.path(tmp, "cfa_fit_indices.csv"), row.names = FALSE)
+
+  params <- tryCatch(lavaan::parameterEstimates(cfa_fit, standardized = TRUE),
+                     error = function(e) lavaan::parameterEstimates(cfa_fit))
+  write.csv(params, file.path(tmp, "cfa_parameter_estimates.csv"), row.names = FALSE)
+
+  ld <- get_factor_loadings(cfa_fit)
+  if (!is.null(ld)) write.csv(ld, file.path(tmp, "cfa_loadings.csv"), row.names = FALSE)
+
+  writeLines(
+    capture.output(lavaan::summary(cfa_fit, fit.measures = TRUE, standardized = TRUE)),
+    file.path(tmp, "cfa_lavaan_summary.txt")
+  )
+
+  if (length(cfa_extra) > 0)
+    writeLines(c("# Residual covariances added during CFA phase:", cfa_extra),
+               file.path(tmp, "modification_history.txt"))
+
+  tryCatch({
+    grDevices::png(file.path(tmp, "cfa_path_diagram.png"), width = 1600, height = 1100, res = 130)
+    draw_sem_diagram(cfa_fit)
+    grDevices::dev.off()
+  }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
+
+  tmp
+}
   dir.create(tmp, showWarnings = FALSE)
 
   # ── SEM fit indices ──────────────────────────────────────────────────────────
