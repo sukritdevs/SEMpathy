@@ -1201,20 +1201,295 @@ generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
 
   tmp
 }
+
+# ── APA formatting helper ─────────────────────────────────────────────────────
+
+apa_p <- function(p) {
+  if (is.na(p)) return("—")
+  if (p < .001) return("< .001")
+  sprintf(".%s", sub("^0\\.", "", sprintf("%.3f", p)))
+}
+
+apa_format_table <- function(df) {
+  if (!is.data.frame(df)) return(df)
+  for (nm in names(df)) {
+    col <- df[[nm]]
+    if (is.numeric(col) && !is.integer(col)) {
+      if (grepl("^p$|^pvalue$|^p\\.value$|p_val|^p\\b", nm, ignore.case = TRUE)) {
+        df[[nm]] <- vapply(col, apa_p, character(1))
+      } else {
+        df[[nm]] <- round(col, 3)
+      }
+    }
+  }
+  df
+}
+
+# ── Full SEM export ───────────────────────────────────────────────────────────
+
+generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
+                                 med_result = NULL, multipath_result = NULL,
+                                 slopes_result = NULL, jn_result = NULL,
+                                 invariance_result = NULL) {
+  tmp <- file.path(tempdir(), paste0("sempathy_", format(Sys.time(), "%Y%m%d_%H%M%S")))
   dir.create(tmp, showWarnings = FALSE)
 
   # ── SEM fit indices ──────────────────────────────────────────────────────────
   fi <- get_fit_indices(sem_result$fit)
+  fit_df <- data.frame(
+    CFI = round(fi$cfi, 3), TLI = round(fi$tli, 3),
+    RMSEA = round(fi$rmsea, 3), RMSEA_lower = round(fi$rmsea_lower, 3),
+    RMSEA_upper = round(fi$rmsea_upper, 3), SRMR = round(fi$srmr, 3),
+    SRMR_type = fi$srmr_label, ChiSq = round(fi$chisq, 3),
+    df = fi$df, p = sapply(fi$pvalue, apa_p),
+    Estimator = sem_result$estimator, Missing = sem_result$missing_method,
+    Status = evaluate_fit(fi), stringsAsFactors = FALSE
+  )
   write.csv(fit_df, file.path(tmp, "01_sem_fit_indices.csv"), row.names = FALSE)
 
+  # ── Parameter estimates (APA) ────────────────────────────────────────────────
+  safe_write <- function(expr_fn, path) {
+    tryCatch(expr_fn(), error = function(e)
+      writeLines(paste("[Export error]", e$message), path))
+  }
+
+  safe_write(function() {
+    params <- tryCatch(lavaan::parameterEstimates(sem_result$fit, standardized = TRUE),
+                       error = function(e) lavaan::parameterEstimates(sem_result$fit))
+    write.csv(apa_format_table(params), file.path(tmp, "02_sem_parameter_estimates.csv"),
+              row.names = FALSE)
+  }, file.path(tmp, "02_sem_parameter_estimates.csv"))
+
   writeLines(sem_result$model_string %||% "", file.path(tmp, "03_lavaan_syntax.txt"))
+
+  safe_write(function() {
+    writeLines(
+      capture.output(
+        suppressWarnings(
+          lavaan::summary(sem_result$fit, fit.measures = TRUE, standardized = TRUE)
+        )
+      ),
+      file.path(tmp, "04_lavaan_summary.txt")
+    )
+  }, file.path(tmp, "04_lavaan_summary.txt"))
 
   if (length(cfa_extra) > 0)
     writeLines(c("# Residual covariances added during CFA:", cfa_extra),
                file.path(tmp, "05_modification_history.txt"))
+
+  # ── Path diagram ─────────────────────────────────────────────────────────────
+  tryCatch({
+    grDevices::png(file.path(tmp, "06_path_diagram.png"), width = 1600, height = 1100, res = 130)
+    draw_sem_diagram(sem_result$fit)
+    grDevices::dev.off()
+  }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
+
+  # ── Single-path moderation ───────────────────────────────────────────────────
+  if (!is.null(modsem_result) && is.null(modsem_result[["error"]])) {
+    writeLines(summarise_modsem(modsem_result$fit, modsem_result$method),
+               file.path(tmp, "07_moderation_results.txt"))
+    writeLines(modsem_result$model_string, file.path(tmp, "08_modsem_syntax.txt"))
+  }
+
+  # ── Multi-path moderation ────────────────────────────────────────────────────
+  if (!is.null(multipath_result) && is.data.frame(multipath_result)) {
+    safe_write(function()
+      write.csv(multipath_result, file.path(tmp, "09_multipath_moderation.csv"), row.names = FALSE),
+      file.path(tmp, "09_multipath_moderation.csv"))
+  }
+
+  # ── Simple slopes ────────────────────────────────────────────────────────────
+  if (!is.null(slopes_result) && is.null(slopes_result$error)) {
+    safe_write(function() {
+      s <- slopes_result
+      sl_df <- data.frame(
+        Level = c("Low (−1 SD)", "Mean (0 SD)", "High (+1 SD)"),
+        Slope = round(c(s$slope_low, s$slope_mean, s$slope_high), 3),
+        SE    = round(c(s$se_low,    s$se_mean,    s$se_high),    3),
+        t     = round(c(s$t_low,     s$t_mean,     s$t_high),     3),
+        p     = vapply(c(s$p_low, s$p_mean, s$p_high), apa_p, character(1)),
+        Sig   = vapply(c(s$p_low, s$p_mean, s$p_high), sig_stars, character(1)),
+        stringsAsFactors = FALSE
+      )
+      write.csv(sl_df, file.path(tmp, "10_simple_slopes.csv"), row.names = FALSE)
+    }, file.path(tmp, "10_simple_slopes.csv"))
+  }
+
+  # ── Johnson-Neyman ───────────────────────────────────────────────────────────
+  if (!is.null(jn_result) && is.null(jn_result$error)) {
+    safe_write(function() {
+      pts <- jn_result$jn_points %||% numeric(0)
+      jn_txt <- if (length(pts) == 0)
+        "No transition points found. Slope is significant across all moderator values."
+      else
+        sprintf("JN transition point(s): W = %s (alpha = %.2f)\nSlope is significant at moderator values outside this boundary.",
+                paste(round(pts, 3), collapse = " and "),
+                jn_result$alpha %||% 0.05)
+      writeLines(jn_txt, file.path(tmp, "11_johnson_neyman.txt"))
+    }, file.path(tmp, "11_johnson_neyman.txt"))
+  }
+
+  # ── Mediation indirect effects ───────────────────────────────────────────────
+  if (!is.null(med_result) && !is.null(med_result$table)) {
+    safe_write(function() {
+      write.csv(apa_format_table(med_result$table),
+                file.path(tmp, "12_mediation_indirect_effects.csv"), row.names = FALSE)
+    }, file.path(tmp, "12_mediation_indirect_effects.csv"))
+    if (!is.null(med_result$model_string) && nzchar(med_result$model_string))
+      writeLines(med_result$model_string, file.path(tmp, "13_mediation_syntax.txt"))
+  }
+
+  # ── Invariance testing ───────────────────────────────────────────────────────
+  if (!is.null(invariance_result)) {
+    if (!is.null(invariance_result$fit_table))
+      safe_write(function()
+        write.csv(invariance_result$fit_table,
+                  file.path(tmp, "14_invariance_fit_table.csv"), row.names = FALSE),
+        file.path(tmp, "14_invariance_fit_table.csv"))
+    if (!is.null(invariance_result$diff_table))
+      safe_write(function()
+        write.csv(invariance_result$diff_table,
+                  file.path(tmp, "15_invariance_difference_tests.csv"), row.names = FALSE),
+        file.path(tmp, "15_invariance_difference_tests.csv"))
+    if (!is.null(invariance_result$conclusion))
+      writeLines(invariance_result$conclusion,
+                 file.path(tmp, "16_invariance_interpretation.txt"))
+    sc <- invariance_result$structural_comparison
+    if (!is.null(sc) && is.null(sc$error)) {
+      if (!is.null(sc$lrt))
+        safe_write(function() {
+          lrt_df <- as.data.frame(sc$lrt)
+          names(lrt_df) <- make.names(names(lrt_df))
+          write.csv(lrt_df, file.path(tmp, "17_structural_group_comparison_lrt.csv"),
+                    row.names = TRUE)
+        }, file.path(tmp, "17_structural_group_comparison_lrt.csv"))
+      if (!is.null(sc$params))
+        safe_write(function()
+          write.csv(apa_format_table(sc$params),
+                    file.path(tmp, "18_structural_group_params.csv"), row.names = FALSE),
+          file.path(tmp, "18_structural_group_params.csv"))
+    }
+  }
+
+  # ── README ───────────────────────────────────────────────────────────────────
+  readme <- c(
+    "SEMpathy — Results Export",
+    paste0("Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+    "",
+    "Files in this archive:",
+    "  01_sem_fit_indices.csv         — Global model fit (CFI, TLI, RMSEA, SRMR, chi-square)",
+    "  02_sem_parameter_estimates.csv — All path coefficients (standardised and unstandardised)",
+    "  03_lavaan_syntax.txt           — lavaan model syntax",
+    "  04_lavaan_summary.txt          — Full lavaan output",
+    "  05_modification_history.txt    — Residual covariances freed during CFA (if any)",
+    "  06_path_diagram.png            — Standardised path diagram",
+    "  07_moderation_results.txt      — Single-path moderation (modsem) output",
+    "  08_modsem_syntax.txt           — modsem model syntax",
+    "  09_multipath_moderation.csv    — Multi-path moderation test results",
+    "  10_simple_slopes.csv           — Simple slopes at low/mean/high moderator",
+    "  11_johnson_neyman.txt          — Johnson-Neyman region of significance",
+    "  12_mediation_indirect_effects.csv — Indirect and total effects",
+    "  13_mediation_syntax.txt        — Mediation model syntax",
+    "  14_invariance_fit_table.csv    — Fit indices for each invariance model",
+    "  15_invariance_difference_tests.csv — Delta-chi-square, ΔCFI, ΔRMSEA between models",
+    "  16_invariance_interpretation.txt   — Interpretation of invariance level supported",
+    "  17_structural_group_comparison_lrt.csv — LRT for group differences in structural paths",
+    "  18_structural_group_params.csv         — Group-specific structural path coefficients",
+    "",
+    "Note: Files are only present if the corresponding analysis was run in this session.",
+    "p-values are reported in APA format (< .001 or .xxx without leading zero).",
+    "All continuous coefficients are rounded to 3 decimal places."
+  )
   writeLines(readme, file.path(tmp, "README.txt"))
 
   tmp
+}
+
+# ── Measurement invariance ────────────────────────────────────────────────────
+
+run_invariance_tests <- function(model, df, group_var, ordinal_cols, estimator,
+                                  missing_method, type = "cfa") {
+  fitter <- if (type == "sem") lavaan::sem else lavaan::cfa
+  ord    <- if (length(ordinal_cols) > 0) ordinal_cols else NULL
+
+  safe_fit <- function(...) tryCatch(fitter(...), error = function(e) list(error = e$message))
+
+  base_args <- list(model = model, data = df, group = group_var,
+                    estimator = estimator, ordered = ord, missing = missing_method)
+
+  fit_config <- do.call(safe_fit, base_args)
+  fit_metric <- do.call(safe_fit, c(base_args, list(group.equal = "loadings")))
+  fit_scalar <- do.call(safe_fit, c(base_args, list(group.equal = c("loadings", "intercepts"))))
+  fit_strict  <- do.call(safe_fit, c(base_args,
+                                      list(group.equal = c("loadings", "intercepts", "residuals"))))
+
+  list(config = fit_config, metric = fit_metric, scalar = fit_scalar, strict = fit_strict,
+       group_var = group_var, model = model, type = type)
+}
+
+summarise_invariance <- function(inv_fits) {
+  fits_named <- list(Configural = inv_fits$config, Metric = inv_fits$metric,
+                     Scalar = inv_fits$scalar, Strict = inv_fits$strict)
+
+  # Collect which steps failed and their error messages
+  step_errors <- list()
+
+  fit_rows <- lapply(names(fits_named), function(nm) {
+    f <- fits_named[[nm]]
+    if (!inherits(f, "lavaan")) {
+      err_msg <- if (is.list(f) && !is.null(f$error)) f$error else "Unknown error"
+      step_errors[[nm]] <<- err_msg
+      return(data.frame(Model = nm, CFI = NA_real_, TLI = NA_real_, RMSEA = NA_real_,
+                        SRMR = NA_real_, ChiSq = NA_real_, df = NA_real_, p = "—",
+                        Status = "FAILED", Error = substr(err_msg, 1, 80),
+                        stringsAsFactors = FALSE))
+    }
+    fi <- get_fit_indices(f)
+    data.frame(
+      Model  = nm, CFI = round(fi$cfi, 3), TLI = round(fi$tli, 3),
+      RMSEA  = round(fi$rmsea, 3), SRMR = round(fi$srmr, 3),
+      ChiSq  = round(fi$chisq, 3), df   = as.integer(fi$df),
+      p      = apa_p(fi$pvalue), Status = evaluate_fit(fi), Error = "",
+      stringsAsFactors = FALSE
+    )
+  })
+  fit_table <- do.call(rbind, fit_rows)
+
+  pairs <- list(c("Configural","Metric"), c("Metric","Scalar"), c("Scalar","Strict"))
+  diff_rows <- lapply(pairs, function(pr) {
+    f1 <- fits_named[[pr[1]]]; f2 <- fits_named[[pr[2]]]
+    note <- ""
+    if (!inherits(f1, "lavaan")) note <- paste(pr[1], "failed — cannot compute")
+    else if (!inherits(f2, "lavaan")) note <- paste(pr[2], "failed — cannot compute")
+
+    base_row <- data.frame(Comparison = paste(pr[1], "vs", pr[2]),
+                           dChiSq = NA_real_, ddf = NA_integer_,
+                           p_dChiSq = if (nchar(note) > 0) note else "—",
+                           DCFI = NA_real_, DRMSEA = NA_real_, Sig = "—",
+                           Note = "", stringsAsFactors = FALSE)
+    if (nchar(note) > 0) return(base_row)
+
+    lrt <- tryCatch(lavaan::lavTestLRT(f1, f2), error = function(e) NULL)
+    fi1 <- get_fit_indices(f1); fi2 <- get_fit_indices(f2)
+    dcfi   <- round(fi2$cfi   - fi1$cfi,   3)
+    drmsea <- round(fi2$rmsea - fi1$rmsea, 3)
+    if (!is.null(lrt) && nrow(lrt) >= 2) {
+      dchisq <- round(lrt[["Chisq diff"]][2], 3)
+      ddf    <- as.integer(lrt[["Df diff"]][2])
+      p_val  <- lrt[["Pr(>Chisq)"]][2]
+    } else { dchisq <- NA_real_; ddf <- NA_integer_; p_val <- NA_real_ }
+    chi_note <- if (!is.na(p_val) && p_val < .05)
+      "Note: chi-sq is sensitive to sample size — also inspect ΔCFI" else ""
+    data.frame(Comparison = paste(pr[1], "vs", pr[2]),
+               dChiSq = dchisq, ddf = ddf, p_dChiSq = apa_p(p_val),
+               DCFI = dcfi, DRMSEA = drmsea, Sig = sig_stars(p_val),
+               Note = chi_note, stringsAsFactors = FALSE)
+  })
+  diff_table <- do.call(rbind, diff_rows)
+
+  list(fit_table = fit_table, diff_table = diff_table, fits = fits_named,
+       step_errors = step_errors)
+}
 
 # ── R script generator ──────────────────────────────────────────────────────
 
