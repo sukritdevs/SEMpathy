@@ -1,0 +1,958 @@
+library(shiny)
+library(DT)
+library(lavaan)
+library(semPlot)
+library(modsem)
+
+# Auto-install optional packages that degrade gracefully if missing
+for (.pkg in c("nortest", "psych", "semTools", "ggplot2")) {
+  if (!requireNamespace(.pkg, quietly = TRUE))
+    install.packages(.pkg, repos = "https://cran.r-project.org", quiet = TRUE)
+}
+rm(.pkg)
+
+source("config.R")
+source("R/helpers.R")
+
+is_lav <- function(x) inherits(x, "lavaan")
+`%||%`  <- function(a, b) if (!is.null(a)) a else b
+
+style_sig <- function(dt_obj, col_name = "Sig") {
+  formatStyle(dt_obj, col_name,
+    color      = styleEqual(c("***","**","*","✗","—"),
+                             c("#1b5e20","#1b5e20","#1b5e20","#c62828","#aaaaaa")),
+    fontWeight = "bold"
+  )
+}
+
+MODSEM_DESC <- list(
+  qml     = "Quasi-Maximum Likelihood: approximates the interaction distribution. Fast and suitable for most models.",
+  lms     = "Latent Moderated Structural Equations: exact distribution-analytic estimation via Gauss-Hermite integration. More accurate than QML but notably slower.",
+  ca      = "Constrained Approach: uses reliability-based equality constraints on product indicators. Assumes multivariate normality.",
+  dblcent = "Double Mean-Centering: mean-centers both item indicators and their products, reducing multicollinearity with main effects.",
+  uca     = "Unconstrained Approach: product indicator variances estimated freely; more flexible than CA but potentially less efficient.",
+  rca     = "Reliability-Corrected Approach: corrects for measurement error using supplied reliability coefficients.",
+  pind    = "Product Indicators (raw): simplest PI method using uncentered cross-products. Sensitive to multicollinearity."
+)
+
+SEMPATHY_CSS <- "
+  .navbar { background-color: #1a237e !important; border-color: #1a237e !important; }
+  .navbar-default .navbar-brand,
+  .navbar-default .navbar-nav > li > a {
+    color: #ffffff !important;
+  }
+  .navbar-default .navbar-nav > li > a:hover {
+    color: #ffffff !important;
+    background-color: #283593 !important;
+  }
+  .navbar-default .navbar-nav > .active > a,
+  .navbar-default .navbar-nav > .active > a:hover,
+  .navbar-default .navbar-nav > .active > a:focus {
+    color: #ffffff !important;
+    background-color: #3949ab !important;
+  }
+  h4 { color: #1a237e; font-size: 15px; font-weight: bold; margin-top: 16px;
+       border-bottom: 2px solid #e8eaf6; padding-bottom: 4px; }
+  h5 { color: #283593; font-size: 13px; font-weight: 600; }
+  h6 { color: #3f51b5; font-size: 12px; font-weight: 600; }
+  .hint { font-size: 11px; color: #757575; font-style: italic; }
+  .well { border-color: #e8eaf6; }
+  .result-card { background: #fafafa; border: 1px solid #e8eaf6;
+                 border-radius: 6px; padding: 12px 16px; margin-bottom: 10px; }
+"
+
+# ── UI ─────────────────────────────────────────────────────────────────────────
+
+ui <- navbarPage(
+  title = tags$span(
+    tags$b("SEMpathy"),
+    tags$span(style = "font-size:12px; font-weight:normal; margin-left:8px; color:#c5cae9;",
+              "you've got this \\(^o^)/")
+  ),
+  id    = "main_tabs",
+  header = tags$head(tags$style(HTML(SEMPATHY_CSS))),
+
+  # ── Tab 1: Data ────────────────────────────────────────────────────────────
+  tabPanel("1 · Data", value = "tab_data",
+    sidebarLayout(
+      sidebarPanel(
+        h4("Data Upload"),
+        fileInput("file_upload", "Upload data file (CSV / Excel)",
+                  accept = c(".csv", ".xlsx", ".xls")),
+        hr(),
+        h5("Column types"),
+        checkboxGroupInput("ordinal_cols", "Mark columns as ordinal:", choices = NULL),
+        br(),
+        actionButton("confirm_data_btn", "Confirm & Go to Scales",
+                     class = "btn-primary btn-block"),
+        hr(),
+        h5("Restore session"),
+        fileInput("restore_session_file", NULL, accept = ".rds",
+                  placeholder = "Upload .rds session file"),
+        checkboxInput("restore_include_data", "Session file contains data (restore df too)", TRUE)
+      ),
+      mainPanel(
+        h4("Data Preview"),
+        uiOutput("data_summary_ui"),
+        DTOutput("data_preview")
+      )
+    )
+  ),
+
+  # ── Tab 2: Scales (with sub-tabs) ─────────────────────────────────────────
+  tabPanel("2 · Scales", value = "tab_scales",
+    tabsetPanel(id = "scales_tabs", type = "pills",
+
+      # Sub-tab 1: Scales & Reliability (existing content)
+      tabPanel("① Scales & Reliability",
+        br(),
+        sidebarLayout(
+          sidebarPanel(
+            h5("Reliability analysis"),
+            radioButtons("reliability_type", NULL,
+              choices  = c("Cronbach's alpha only" = "alpha",
+                           "McDonald's omega only"  = "omega",
+                           "Both"                   = "both"),
+              selected = "both"
+            ),
+            actionButton("run_reliability_btn", "Run Reliability Analysis",
+                         class = "btn-info btn-block"),
+            hr(),
+            actionButton("confirm_scales_btn", "Confirm Scales  →  Compute Totals",
+                         class = "btn-primary btn-block"),
+            br(),
+            div(class = "well well-sm",
+              style = "background:#fff3cd;border-color:#ffc107;padding:8px;",
+              tags$small(
+                tags$b("Want to skip straight to CFA?"),
+                " This bypasses Compute Totals (③) and Descriptives (④)."
+              ),
+              br(), br(),
+              actionButton("skip_to_cfa_btn", "Skip → Go directly to CFA",
+                           class = "btn-warning btn-block btn-sm")
+            ),
+            br(),
+            uiOutput("reliability_results_ui")
+          ),
+          mainPanel(
+            uiOutput("reverse_coding_ui"),
+            uiOutput("scales_ui")
+          )
+        )
+      ),
+
+      # Sub-tab 2: Compute Totals
+      tabPanel("② Compute Totals",
+        br(),
+        fluidRow(
+          column(4,
+            wellPanel(
+              h5("Scale totals"),
+              p(class = "hint",
+                "Compute mean and/or sum scores for each latent variable's items.",
+                " New columns are added to the dataset."),
+              br(),
+              h6("Latent variables defined:"),
+              uiOutput("totals_lv_list_ui"),
+              br(),
+              radioButtons("totals_type", "Compute:",
+                choices  = c("Mean scores" = "mean", "Sum scores" = "sum",
+                             "Both mean and sum" = "both"),
+                selected = "mean"
+              ),
+              br(),
+              actionButton("compute_totals_btn", "Compute & Add to Dataset",
+                           class = "btn-success btn-block"),
+              br(),
+              downloadButton("download_totals_btn", "Download Dataset with Totals",
+                             class = "btn-default btn-block")
+            )
+          ),
+          column(8,
+            h5("Added columns preview"),
+            p(class = "hint", "Showing newly added total columns only."),
+            DTOutput("totals_preview_table")
+          )
+        )
+      ),
+
+      # Sub-tab 3: Descriptives
+      tabPanel("③ Descriptives",
+        br(),
+        fluidRow(
+          column(4,
+            wellPanel(
+              h5("Variable selection"),
+              p(class = "hint",
+                "Select which latent variable totals (or raw items) to include in descriptive analyses.",
+                " Run 'Compute Totals' first to see computed scores here."),
+              uiOutput("desc_var_select_ui"),
+              br(),
+              actionButton("run_desc_btn", "Run Descriptive Analyses",
+                           class = "btn-info btn-block")
+            )
+          ),
+          column(8,
+            h5("Descriptive Statistics"),
+            p(class = "hint",
+              "N, Mean, SD, Median, Min, Max, Skewness, and excess Kurtosis for each variable.",
+              " Skew_flag: |skew| > 2 flagged. Kurt_flag: excess kurtosis > 7 = Severe, > 3 = Moderate."),
+            DTOutput("desc_stats_table"),
+            br(),
+            h5("Pearson Correlations"),
+            p(class = "hint",
+              "Zero-order Pearson correlations. p-values computed via t-distribution (two-tailed).",
+              " Upper triangle shows r; lower triangle blank for clarity."),
+            DTOutput("pearson_cor_table"),
+            br(),
+            h5("Spearman Correlations"),
+            p(class = "hint",
+              "Rank-based Spearman correlations. More robust to outliers and non-normality than Pearson.",
+              " Recommended when data are ordinal or skewed."),
+            DTOutput("spearman_cor_table"),
+            br(),
+            h5("Normality Tests"),
+            p(class = "hint",
+              "Shapiro-Wilk (SW): most powerful for small samples (optimal n < 50; reliable up to ~200).",
+              " With larger samples (n > 200), SW routinely flags trivially small departures as significant —",
+              " in psychological research, focus on skewness and kurtosis magnitudes rather than the SW p-value when n > 200.",
+              " R's implementation is limited to n ≤ 5000.",
+              " Anderson-Darling: powerful across sample sizes, especially sensitive to tail deviations (requires nortest).",
+              " Kolmogorov-Smirnov: least powerful; included for completeness.",
+              " Sig = Yes when p < .05 (reject normality). Skewness and excess kurtosis also shown."),
+            DTOutput("normality_table")
+          )
+        )
+      )
+    )
+  ),
+
+  # ── Tab 3: CFA ─────────────────────────────────────────────────────────────
+  tabPanel("3 · CFA", value = "tab_cfa",
+    tabsetPanel(id = "cfa_phase_tabs", type = "pills",
+
+      tabPanel("① Configure", value = "cfa_configure",
+        br(),
+        fluidRow(
+          column(4,
+            h5("Estimator"),
+            radioButtons("estimator_choice", NULL,
+              choices  = c("WLSMV (ordinal, recommended)" = "WLSMV",
+                           "MLR (continuous, robust)"     = "MLR",
+                           "ML (continuous)"              = "ML",
+                           "ULSMV"                        = "ULSMV"),
+              selected = "WLSMV"
+            )
+          ),
+          column(4,
+            h5("Missing data"),
+            radioButtons("missing_choice", NULL,
+              choices  = c("Pairwise deletion" = "pairwise",
+                           "Listwise deletion" = "listwise",
+                           "FIML (ML/MLR only)" = "fiml"),
+              selected = "pairwise"
+            )
+          ),
+          column(4,
+            h5("Factor structure"),
+            radioButtons("factor_structure", NULL,
+              choices  = c("Correlated factors (default)" = "correlated",
+                           "Orthogonal (uncorrelated)"    = "orthogonal",
+                           "Higher-order factor"          = "higher_order"),
+              selected = "correlated"
+            ),
+            conditionalPanel("input.factor_structure == 'higher_order'",
+              textInput("hof_name", "Higher-order factor name:", "HOF"),
+              uiOutput("hof_indicators_ui")
+            )
+          )
+        ),
+        hr(),
+        h5("Combine scales into one factor (optional)"),
+        fluidRow(
+          column(6, uiOutput("combine_scales_from_ui")),
+          column(3, textInput("combined_factor_name", "New factor name:", "")),
+          column(3, br(), actionButton("combine_scales_btn", "Combine",
+                                       class = "btn-default btn-block"))
+        )
+      ),
+
+      tabPanel("② Per-Factor CFA", value = "cfa_per_factor",
+        br(),
+        fluidRow(
+          column(4,
+            wellPanel(
+              h5("Select & fit factor"),
+              uiOutput("per_factor_select_ui"),
+              actionButton("fit_per_factor_btn", "Fit This Factor",
+                           class = "btn-info btn-block"),
+              hr(),
+              h6("Remove item from this factor:"),
+              uiOutput("remove_item_ui"),
+              hr(),
+              h6("Modification indices (within-factor):"),
+              DTOutput("per_factor_mi_table"),
+              br(),
+              uiOutput("per_factor_mi_carry_ui")
+            )
+          ),
+          column(8,
+            h5("Fit results:"),
+            uiOutput("per_factor_fit_ui"),
+            br(),
+            h5("Factor loadings:"),
+            tags$p(class = "hint",
+              "Beta* = standardized loading. >= .70 Strong | .40-.69 Moderate | < .40 Weak.",
+              " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+            DTOutput("per_factor_loadings_table"),
+            br(),
+            h5("Model-implied reliability (semTools):"),
+            tags$p(class = "hint",
+              HTML("<b>Omega_h:</b> variance due to general factor ≥.50 acceptable. &nbsp;"),
+              HTML("<b>Omega_t:</b> total composite reliability ≥.70 acceptable. &nbsp;"),
+              HTML("<b>AVE:</b> convergent validity — ≥.50 meets Fornell-Larcker criterion.")
+            ),
+            DTOutput("per_factor_rel_table"),
+            br(),
+            h5("Overview — all factors:"),
+            DTOutput("factor_overview_table"),
+            br(),
+            div(style = "text-align:right;",
+              actionButton("carry_to_joint_btn", "Carry All Modifications to Joint CFA",
+                           class = "btn-primary")
+            )
+          )
+        )
+      ),
+
+      tabPanel("③ Joint CFA", value = "cfa_joint",
+        br(),
+        fluidRow(
+          column(4,
+            wellPanel(
+              h5("Model syntax (editable):"),
+              tags$small(class = "hint",
+                "Edit directly or use 'Sync from scales' to regenerate."),
+              br(), br(),
+              textAreaInput("cfa_syntax_edit", NULL, value = "", rows = 12, width = "100%"),
+              fluidRow(
+                column(6, actionButton("sync_cfa_syntax_btn", "Sync from scales",
+                                       class = "btn-default btn-sm btn-block")),
+                column(6, actionButton("fit_joint_btn", "Fit Joint CFA",
+                                       class = "btn-success btn-block"))
+              ),
+              br(),
+              actionButton("run_mi_joint_btn", "Add Top MI Suggestion",
+                           class = "btn-warning btn-block"),
+              hr(),
+              h6("Joint modification indices:"),
+              DTOutput("joint_mi_table")
+            )
+          ),
+          column(8,
+            h5("Fit:"),
+            uiOutput("joint_fit_ui"),
+            br(),
+            h5("Factor loadings (all factors):"),
+            tags$p(class = "hint",
+              "Beta* = standardized loading. >= .70 Strong | .40-.69 Moderate | < .40 Weak.",
+              " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+            DTOutput("joint_loadings_table"),
+            br(),
+            h5("Model-implied reliability (semTools):"),
+            tags$p(class = "hint",
+              HTML("<b>Alpha (model-implied):</b> ≥.70 acceptable, ≥.80 good, ≥.90 excellent.<br>"),
+              HTML("<b>Omega_h (hierarchical ω):</b> variance in the total score due to the general factor alone. ≥.50 acceptable; lower values mean subfactor variance dominates.<br>"),
+              HTML("<b>Omega_t (total ω):</b> total composite reliability across all common factors — like alpha but respects factor structure. ≥.70 acceptable, ≥.80 good. Should be ≥ alpha.<br>"),
+              HTML("<b>AVE (Average Variance Extracted):</b> proportion of indicator variance captured by the latent factor vs. measurement error. ≥.50 = convergent validity (Fornell-Larcker, 1981). AVE < .50 but Omega_t ≥ .60 is sometimes still acceptable.")
+            ),
+            DTOutput("model_implied_rel_table"),
+            br(),
+            fluidRow(
+              column(6, checkboxInput("show_cfa_diagram",
+                                      "Show path diagram (uncheck for complex models)", TRUE)),
+              column(3, div(style = "text-align:right; margin-top:4px;",
+                downloadButton("download_cfa_results", "Export CFA", class = "btn-default btn-sm")
+              )),
+              column(3, div(style = "text-align:right; margin-top:4px;",
+                actionButton("proceed_to_sem_btn", "Proceed to SEM", class = "btn-primary")
+              ))
+            ),
+            conditionalPanel("input.show_cfa_diagram == true",
+              plotOutput("cfa_path_diagram", height = "680px", width = "100%")
+            )
+          )
+        )
+      ),
+
+      # ── Tab 3④: CFA-level Invariance ──────────────────────────────────────
+      tabPanel("④ Invariance",
+        br(),
+        fluidRow(
+          column(4,
+            wellPanel(
+              h5("Settings"),
+              selectInput("cfa_inv_group_var", "Grouping variable:",
+                          choices = character(0)),
+              radioButtons("cfa_inv_scope", "Test model:",
+                           choices = c("Joint CFA"   = "joint",
+                                       "Per-factor"  = "factor"),
+                           selected = "joint"),
+              conditionalPanel("input.cfa_inv_scope == 'factor'",
+                uiOutput("cfa_inv_factor_ui")
+              ),
+              br(),
+              actionButton("run_cfa_inv_btn", "Run Invariance Tests",
+                           class = "btn-info btn-block"),
+              br(),
+              tags$p(class = "hint",
+                "Tests: Configural → Metric → Scalar → Strict.",
+                " Each step adds equality constraints (loadings, then intercepts, then residuals).",
+                " Δχ² and ΔCFI determine the highest supportable level.")
+            )
+          ),
+          column(8,
+            h5("Fit indices by model:"),
+            DTOutput("cfa_inv_fit_table"),
+            br(),
+            h5("Difference tests:"),
+            tags$p(class = "hint",
+              "Primary criterion: ΔCFI > .01 = non-invariance (chi-sq is sensitive to N and should not be used as the sole criterion).",
+              " Failed steps highlighted in yellow — steps following a failure cannot be interpreted.",
+              "  Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+            DTOutput("cfa_inv_diff_table"),
+            br(),
+            h5("Interpretation:"),
+            uiOutput("cfa_inv_interpret_ui"),
+            br(),
+            uiOutput("cfa_struct_compare_ui")
+          )
+        )
+      )
+    )
+  ),
+
+  # ── Tab 4: SEM ─────────────────────────────────────────────────────────────
+  tabPanel("4 · SEM", value = "tab_sem",
+    fluidRow(
+      column(5,
+        wellPanel(
+          h5("Visual path builder"),
+          fluidRow(
+            column(5, uiOutput("sem_path_pred_ui")),
+            column(2,
+              br(),
+              actionButton("add_path_btn", "Path",   class = "btn-info btn-block"),
+              br(), br(),
+              actionButton("add_cov_btn",  "Cov",    class = "btn-default btn-block")
+            ),
+            column(5, uiOutput("sem_path_out_ui"))
+          ),
+          hr(),
+          tags$small(tags$b("Added paths:")),
+          uiOutput("gui_paths_display"),
+          actionButton("clear_gui_paths_btn", "Clear", class = "btn-link btn-sm")
+        ),
+        h6("lavaan structural syntax (editable — source of truth for fitting):"),
+        textAreaInput("sem_paths", NULL, value = "", rows = 7, width = "100%"),
+        br(),
+        fluidRow(
+          column(6, actionButton("fit_sem_btn",    "Fit SEM",
+                                  class = "btn-success btn-block")),
+          column(6, actionButton("run_sem_mi_btn", "Add Top MI",
+                                  class = "btn-warning btn-block"))
+        ),
+        br(),
+        h6("Structural modification indices:"),
+        DTOutput("sem_mi_table")
+      ),
+      column(7,
+        h5("Model fit:"),
+        uiOutput("sem_fit_ui"),
+        br(),
+        h5("Structural path coefficients:"),
+        tags$p(class = "hint",
+          "B = unstandardized  |  Beta = standardized (std.all)  |  Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+        DTOutput("sem_paths_table"),
+        br(),
+
+        # Model registry / comparison
+        div(class = "result-card",
+          h5("Model Registry & Comparison"),
+          fluidRow(
+            column(7, textInput("model_name", "Model name:", placeholder = "e.g. Baseline")),
+            column(5, br(), actionButton("save_model_btn", "Save Current Model",
+                                         class = "btn-default btn-block"))
+          ),
+          br(),
+          h6("Saved models:"),
+          DTOutput("model_registry_table"),
+          br(),
+          h6("Likelihood-Ratio Test (nested models only):"),
+          fluidRow(
+            column(5, uiOutput("lrt_model1_ui")),
+            column(5, uiOutput("lrt_model2_ui")),
+            column(2, br(), actionButton("lrt_btn", "Run LRT", class = "btn-info btn-block"))
+          ),
+          uiOutput("lrt_result_ui")
+        ),
+
+        hr(),
+        h5("Mediation — indirect effects"),
+        tags$p(class = "hint",
+          "Define X -> M -> Y chains. Indirect effects estimated via bootstrap CI.",
+          " Note: bootstrapping is slow (30 s to several minutes).",
+          " WLS-family estimators (WLSMV/ULSMV/WLS/DWLS) will automatically switch to MLR for bootstrapping."),
+
+        wellPanel(
+          h6("Mediation type:"),
+          radioButtons("med_type", NULL,
+            choices  = c("Simple (1 mediator)"              = "simple",
+                         "Parallel (2+ mediators)"          = "parallel",
+                         "Serial (X -> M1 -> M2 -> Y)"      = "serial"),
+            selected = "simple", inline = TRUE
+          ),
+          br(),
+          conditionalPanel("input.med_type == 'simple'",
+            fluidRow(
+              column(4, uiOutput("med_x_ui")),
+              column(4, uiOutput("med_m_ui")),
+              column(4, uiOutput("med_y_ui"))
+            )
+          ),
+          conditionalPanel("input.med_type == 'parallel'",
+            fluidRow(
+              column(4, uiOutput("par_med_x_ui")),
+              column(4, uiOutput("par_med_ms_ui")),
+              column(4, uiOutput("par_med_y_ui"))
+            )
+          ),
+          conditionalPanel("input.med_type == 'serial'",
+            fluidRow(
+              column(3, uiOutput("ser_med_x_ui")),
+              column(3, uiOutput("ser_med_m1_ui")),
+              column(3, uiOutput("ser_med_m2_ui")),
+              column(3, uiOutput("ser_med_y_ui"))
+            )
+          ),
+          br(),
+          h6("Model syntax preview:"),
+          verbatimTextOutput("med_syntax_preview", placeholder = TRUE),
+          br(),
+          checkboxInput("med_use_bootstrap",
+            "Use bootstrap confidence intervals (recommended)",
+            value = TRUE),
+          p(class = "hint",
+            "Bootstrap CIs are more accurate for indirect effects under non-normality, but require",
+            " the plain ML estimator and can be slow (200 samples × dataset size).",
+            " Uncheck for delta-method SEs — faster, keeps your chosen estimator, but less reliable for non-normal data."),
+          conditionalPanel("input.med_use_bootstrap",
+            numericInput("n_bootstrap", "Bootstrap samples:", 200, min = 50, max = 5000, step = 50)
+          ),
+          fluidRow(
+            column(6),
+            column(3, br(),
+              actionButton("add_med_path_btn", "+ Add path", class = "btn-default btn-block")
+            ),
+            column(3, br(),
+              actionButton("clear_med_paths_btn", "Clear all", class = "btn-link btn-sm")
+            )
+          ),
+          uiOutput("med_paths_display_ui"),
+          br(),
+          actionButton("run_mediation_btn", "Run Mediation",
+                       class = "btn-success btn-block")
+        ),
+        uiOutput("mediation_results_ui"),
+        br(),
+        # ── SEM-level invariance ───────────────────────────────────────────────
+        hr(),
+        div(class = "result-card",
+          h5("Measurement Invariance (SEM level)"),
+          tags$p(class = "hint",
+            "Tests whether the full SEM (measurement + structure) holds equally across groups.",
+            " Configural → Metric → Scalar → Strict. Requires at least 2 groups in your data.",
+            " Set up your SEM model above first."),
+          fluidRow(
+            column(5,
+              selectInput("sem_inv_group_var", "Grouping variable:",
+                          choices = character(0))
+            ),
+            column(4,
+              radioButtons("sem_inv_type", "Invariance at:",
+                           choices = c("CFA (measurement only)" = "cfa",
+                                       "Full SEM"               = "sem"),
+                           selected = "sem", inline = FALSE)
+            ),
+            column(3, br(), br(),
+              actionButton("run_sem_inv_btn", "Run Invariance",
+                           class = "btn-info btn-block")
+            )
+          ),
+          br(),
+          uiOutput("sem_inv_fit_ui"),
+          uiOutput("sem_inv_diff_ui"),
+          uiOutput("sem_inv_interpret_ui"),
+          # Post-invariance structural comparison
+          uiOutput("sem_struct_compare_ui")
+        ),
+
+        fluidRow(
+          column(8, checkboxInput("show_sem_diagram",
+                                   "Show path diagram (uncheck for complex models)", TRUE)),
+          column(4, div(style = "text-align:right; margin-top:4px;",
+            actionButton("proceed_to_mod_btn", "Proceed to Moderation", class = "btn-primary")
+          ))
+        ),
+        conditionalPanel("input.show_sem_diagram == true",
+          plotOutput("sem_path_diagram", height = "680px", width = "100%")
+        )
+      )
+    )
+  ),
+
+  # ── Tab 5: Moderation ──────────────────────────────────────────────────────
+  tabPanel("5 · Moderation", value = "tab_moderation",
+    sidebarLayout(
+      sidebarPanel(width = 4,
+        h5("Variables"),
+        uiOutput("mod_var_selects_ui"),
+        hr(),
+        h5("Estimation method"),
+        tags$p(class = "hint",
+          "DA methods estimate the interaction using numerical integration and are generally more accurate.",
+          " PI methods build product indicators directly in the lavaan model."),
+        selectInput("modsem_method", NULL,
+          choices = list(
+            `Distribution Analytic (DA)` = c(
+              "QML — Quasi-Maximum Likelihood (default)" = "qml",
+              "LMS — Latent Moderated Structural"        = "lms"
+            ),
+            `Product Indicator (PI)` = c(
+              "CA — Constrained Approach"       = "ca",
+              "Double Mean-Centering"           = "dblcent",
+              "UCA — Unconstrained"             = "uca",
+              "RCA — Reliability-Corrected"     = "rca",
+              "PI — Product Indicators (raw)"   = "pind"
+            )
+          ),
+          selected = DEFAULT_MODSEM_METHOD
+        ),
+        uiOutput("modsem_method_desc_ui"),
+        conditionalPanel("input.modsem_method == 'lms'",
+          sliderInput("lms_nodes",   "Quadrature nodes:", 12, 64, 24, step = 4),
+          checkboxInput("lms_adaptive",  "Adaptive quadrature", FALSE),
+          checkboxInput("lms_robust_se", "Robust SE", FALSE)
+        ),
+        conditionalPanel("input.modsem_method == 'qml'",
+          checkboxInput("qml_robust_se", "Robust SE", FALSE)
+        ),
+        br(),
+        actionButton("fit_modsem_btn", "Run Moderation",
+                     class = "btn-success btn-block")
+      ),
+      mainPanel(width = 8,
+        h5("Moderation results:"),
+        verbatimTextOutput("modsem_summary"),
+
+        hr(),
+        # ── Multi-path moderation (right after single-path results) ──────────
+        div(class = "result-card",
+          h5("Multi-path Moderation Test"),
+          p(class = "hint",
+            "Automatically tests a moderator W on every path of your mediation setup (from Tab 4).",
+            " Paths are auto-enumerated from the mediation chains you defined.",
+            " If no mediation is set up, go to Tab 4 first."),
+          uiOutput("multipath_paths_preview_ui"),
+          fluidRow(
+            column(5, uiOutput("multipath_w_ui")),
+            column(5,
+              selectInput("multipath_method", "modsem method:",
+                choices = list(
+                  `Distribution Analytic (DA)` = c(
+                    "QML — Quasi-Maximum Likelihood" = "qml",
+                    "LMS — Latent Moderated Structural" = "lms"
+                  ),
+                  `Product Indicator (PI)` = c(
+                    "CA — Constrained Approach" = "ca",
+                    "Double Mean-Centering"     = "dblcent",
+                    "UCA — Unconstrained"       = "uca",
+                    "RCA — Reliability-Corrected" = "rca",
+                    "PI — Product Indicators (raw)" = "pind"
+                  )
+                ),
+                selected = DEFAULT_MODSEM_METHOD
+              )
+            ),
+            column(2, br(), br(),
+              actionButton("run_multipath_btn", "Test All Paths",
+                           class = "btn-success btn-block")
+            )
+          ),
+          br(),
+          DTOutput("multipath_table"),
+          br(),
+          uiOutput("multipath_slopes_panel_ui")
+        ),
+
+        hr(),
+        h5("Post-hoc: simple slopes analysis"),
+        tags$p(class = "hint",
+          "Tests the effect of X on Y at low (-1 SD), mean (0 SD), and high (+1 SD) levels of Z.",
+          " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+        fluidRow(
+          column(4,
+            actionButton("run_simple_slopes_btn", "Run Simple Slopes",
+                         class = "btn-info btn-block")
+          ),
+          column(4,
+            checkboxInput("slopes_show_mean", "Show mean level (0 SD) line", FALSE)
+          ),
+          column(4,
+            checkboxInput("slopes_show_ci", "Show 95% CI ribbons", FALSE)
+          )
+        ),
+        br(),
+        h6("Slope difference test (high vs. low):"),
+        uiOutput("slope_diff_test_ui"),
+        br(),
+        h6("Simple slopes:"),
+        uiOutput("simple_slopes_ui"),
+        br(),
+        plotOutput("simple_slopes_plot", height = "420px"),
+        hr(),
+        h5("Johnson-Neyman: region of significance"),
+        tags$p(class = "hint",
+          "Identifies the range of moderator values at which the X->Y slope crosses the significance threshold.",
+          " Requires standard errors (works for PI methods; may fail for DA methods)."),
+        fluidRow(
+          column(4,
+            actionButton("run_jn_btn", "Run Johnson-Neyman", class = "btn-info btn-block")
+          ),
+          column(4,
+            numericInput("jn_alpha", "Alpha:", 0.05, min = 0.001, max = 0.20, step = 0.01)
+          )
+        ),
+        br(),
+        uiOutput("jn_result_ui"),
+        plotOutput("jn_plot", height = "380px")
+      )
+    )
+  ),
+
+  # ── Tab 6: Export ───────────────────────────────────────────────────────────
+  tabPanel("6 · Export", value = "tab_export",
+    br(),
+    h4("Results Export"),
+    fluidRow(
+      column(4,
+        wellPanel(
+          h6("SEM results"),
+          downloadButton("download_results", "Download SEM ZIP", class = "btn-primary btn-block")
+        )
+      ),
+      column(4,
+        wellPanel(
+          h6("CFA results only"),
+          downloadButton("download_cfa_zip", "Download CFA ZIP", class = "btn-default btn-block")
+        )
+      ),
+      column(4,
+        wellPanel(
+          h6("R analysis script"),
+          tags$p(class = "hint",
+            "Download a standalone .R file you can run independently to reproduce all analyses."),
+          downloadButton("download_r_code", "Download R Script", class = "btn-default btn-block")
+        )
+      )
+    ),
+    hr(),
+    h4("Session Save / Restore"),
+    tags$p(class = "hint",
+      "Save all model specifications and results to an .rds file for later use.",
+      " The 'with data' version includes the full dataset (larger file, local use only).",
+      " The 'without data' version saves only model specs — you must re-upload the data file on restore."),
+    fluidRow(
+      column(4,
+        downloadButton("save_session_with_data",    "Save session (with data)",
+                       class = "btn-success btn-block")
+      ),
+      column(4,
+        downloadButton("save_session_without_data", "Save session (no data)",
+                       class = "btn-default btn-block")
+      )
+    )
+  )
+)
+
+# ── Server ─────────────────────────────────────────────────────────────────────
+
+server <- function(input, output, session) {
+
+  rv <- reactiveValues(
+    df                  = NULL,
+    ordinal_cols        = character(0),
+    latent_vars         = list(),
+    lv_parents          = list(),
+    estimator           = "WLSMV",
+    missing_choice      = "pairwise",
+    orthogonal          = FALSE,
+    higher_order        = FALSE,
+    factor_fits         = list(),
+    factor_extras       = list(),
+    cfa_fit             = NULL,
+    cfa_extra           = character(0),
+    cfa_model           = "",
+    sem_fit             = NULL,
+    sem_model           = "",
+    sem_extra           = character(0),
+    modsem_result       = NULL,
+    reliability_results = NULL,
+    simple_slopes       = NULL,
+    jn_result           = NULL,
+    gui_paths           = character(0),
+    reverse_flagged     = NULL,
+    med_paths           = list(),
+    med_result          = NULL,
+    totals_added        = character(0),
+    desc_result         = NULL,
+    pearson_result      = NULL,
+    spearman_result     = NULL,
+    normality_result    = NULL,
+    model_registry      = list(),
+    multipath_result    = NULL,
+    multipath_fits      = list(),
+    mp_slopes           = NULL,
+    mp_jn               = NULL,
+    mp_diff_test        = NULL,
+    mp_slope_path_obj   = NULL,
+    removed_items       = list(),
+    invariance_result   = NULL
+  )
+
+  output$data_preview <- renderDT(
+    req(rv$df) |> (\(d) head(d, 50))(),
+    options = list(scrollX = TRUE, pageLength = 10), rownames = FALSE
+  )
+
+  output$reliability_results_ui <- renderUI({
+    req(rv$reliability_results)
+    tagList(hr(), h6("Reliability results"), DTOutput("reliability_table_inline"))
+  })
+
+  output$pearson_cor_table  <- renderDT({ render_cor_table(rv$pearson_result)  })
+  output$spearman_cor_table <- renderDT({ render_cor_table(rv$spearman_result) })
+
+  output$combine_scales_from_ui <- renderUI({
+    req(rv$latent_vars)
+    checkboxGroupInput("combine_from", "Scales to merge:", names(rv$latent_vars), inline = TRUE)
+  })
+
+  output$per_factor_select_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("per_factor_choice", NULL, choices = names(rv$latent_vars))
+  })
+
+  output$joint_fit_ui <- renderUI({
+    req(rv$cfa_fit)
+    fit_row_ui(get_fit_indices(rv$cfa_fit), "Joint CFA")
+  })
+
+  output$download_cfa_results <- downloadHandler(
+    filename = function() paste0("cfa_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
+    content  = cfa_download_handler
+  )
+
+  output$download_cfa_zip <- downloadHandler(
+    filename = function() paste0("cfa_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
+    content  = cfa_download_handler
+  )
+
+  output$sem_path_out_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("sem_out", "Outcome:", choices = rev(names(rv$latent_vars)))
+  })
+
+  observeEvent(input$clear_gui_paths_btn, {
+    rv$gui_paths <- character(0)
+    updateTextAreaInput(session, "sem_paths", value = "")
+  })
+
+  output$sem_fit_ui <- renderUI({
+    req(rv$sem_fit)
+    fit_row_ui(get_fit_indices(rv$sem_fit), "Full SEM")
+  })
+  output$med_m_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("med_m", "M (mediator):", choices = names(rv$latent_vars))
+  })
+  output$med_y_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("med_y", "Y (outcome):", choices = rev(names(rv$latent_vars)))
+  })
+  output$par_med_ms_ui <- renderUI({
+    req(rv$latent_vars)
+    checkboxGroupInput("par_med_ms", "M variables (select 2+):", choices = names(rv$latent_vars))
+  })
+  output$par_med_y_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("par_med_y", "Y (outcome):", choices = rev(names(rv$latent_vars)))
+  })
+  output$ser_med_m1_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("ser_med_m1", "M1:", choices = names(rv$latent_vars))
+  })
+  output$ser_med_m2_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("ser_med_m2", "M2:", choices = rev(names(rv$latent_vars)))
+  })
+  output$ser_med_y_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("ser_med_y", "Y:", choices = rev(names(rv$latent_vars)))
+  })
+
+  observeEvent(input$clear_med_paths_btn, { rv$med_paths <- list(); rv$med_result <- NULL })
+
+  observeEvent(input$proceed_to_mod_btn, {
+    updateNavbarPage(session, "main_tabs", selected = "tab_moderation")
+  })
+
+  output$modsem_summary <- renderPrint({
+    req(rv$modsem_result)
+    cat(summarise_modsem(rv$modsem_result$fit, rv$modsem_result$method))
+  })
+
+  output$cfa_inv_fit_table <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$fit_table)
+    render_inv_fit_dt(rv$invariance_result$fit_table)
+  })
+  output$cfa_inv_diff_table <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$diff_table)
+    render_inv_diff_dt(rv$invariance_result$diff_table)
+  })
+  output$cfa_inv_interpret_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$conclusion)
+    txt <- rv$invariance_result$conclusion
+    div(class = "alert alert-info", style = "white-space: pre-wrap;", txt)
+  })
+  output$sem_inv_fit_table_out <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$fit_table)
+    render_inv_fit_dt(rv$invariance_result$fit_table)
+  })
+  output$sem_inv_diff_table_out <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$diff_table)
+    render_inv_diff_dt(rv$invariance_result$diff_table)
+  })
+
+  output$save_session_with_data <- downloadHandler(
+    filename = function() paste0("sempathy_session_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
+    content  = function(file) saveRDS(make_session_list(TRUE), file)
+  )
+
+  output$save_session_without_data <- downloadHandler(
+    filename = function() paste0("sempathy_session_nodata_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
+    content  = function(file) saveRDS(make_session_list(FALSE), file)
+  )
+}
+
+shinyApp(ui, server)
