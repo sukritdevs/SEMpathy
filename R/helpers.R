@@ -472,3 +472,240 @@ fit_sem_model <- function(model_string, df, ordinal_cols, estimator,
     error = function(e) list(error = e$message)
   )
 }
+
+# ── SEM path extraction ───────────────────────────────────────────────────────
+
+get_sem_paths <- function(fit_obj, latent_names) {
+  p  <- lavaan::parameterEstimates(fit_obj, standardized = TRUE)
+  st <- p[p$op == "~" & p$lhs %in% latent_names, ]
+  if (nrow(st) == 0) return(NULL)
+  pfmt <- function(pv) if (is.na(pv)) "—" else if (pv < .001) "< .001" else sprintf("%.3f", pv)
+  data.frame(
+    Path     = paste0(st$lhs, " ~ ", st$rhs),
+    B        = round(st$est,     3),
+    SE       = round(st$se,      3),
+    p        = sapply(st$pvalue, pfmt),
+    Sig      = sapply(st$pvalue, sig_stars),
+    Beta     = round(st$std.all, 3),
+    stringsAsFactors = FALSE, row.names = NULL
+  )
+}
+
+# ── Modification indices ──────────────────────────────────────────────────────
+
+get_within_factor_mi <- function(fit_obj, latent_vars, already_added = character(0)) {
+  mi_df <- tryCatch(lavaan::modindices(fit_obj, sort. = TRUE, maximum.number = 50),
+                    error = function(e) NULL)
+  if (is.null(mi_df) || nrow(mi_df) == 0) return(NULL)
+  all_items     <- unlist(latent_vars)
+  var_to_factor <- setNames(rep(names(latent_vars), sapply(latent_vars, length)), all_items)
+  mi_f <- mi_df[mi_df$op == "~~" & mi_df$lhs %in% all_items & mi_df$rhs %in% all_items &
+                mi_df$lhs != mi_df$rhs & !is.na(mi_df$mi) & mi_df$mi > MI_THRESHOLD, ]
+  if (nrow(mi_f) > 0) {
+    same <- mapply(function(l, r) var_to_factor[l] == var_to_factor[r], mi_f$lhs, mi_f$rhs)
+    mi_f <- mi_f[same, ]
+  }
+  if (nrow(mi_f) > 0 && length(already_added) > 0) {
+    fwd <- paste0(mi_f$lhs, " ~~ ", mi_f$rhs); rev <- paste0(mi_f$rhs, " ~~ ", mi_f$lhs)
+    mi_f <- mi_f[!(fwd %in% already_added | rev %in% already_added), ]
+  }
+  if (nrow(mi_f) == 0) return(NULL)
+  data.frame(Parameter = paste0(mi_f$lhs, " ~~ ", mi_f$rhs), MI = round(mi_f$mi, 2),
+             EPC = round(mi_f$epc, 3), Factor = var_to_factor[mi_f$lhs],
+             stringsAsFactors = FALSE, row.names = NULL) |> head(15)
+}
+
+get_structural_mi <- function(fit_obj, latent_names, already_added = character(0)) {
+  mi_df <- tryCatch(lavaan::modindices(fit_obj, sort. = TRUE, maximum.number = 50),
+                    error = function(e) NULL)
+  if (is.null(mi_df) || nrow(mi_df) == 0) return(NULL)
+  mi_f <- mi_df[!is.na(mi_df$mi) & mi_df$mi > MI_THRESHOLD &
+    ((mi_df$op == "~~" & mi_df$lhs %in% latent_names & mi_df$rhs %in% latent_names &
+        mi_df$lhs != mi_df$rhs) |
+     (mi_df$op == "~"  & mi_df$lhs %in% latent_names & mi_df$rhs %in% latent_names)), ]
+  if (nrow(mi_f) == 0) return(NULL)
+  pstr <- paste(mi_f$lhs, mi_f$op, mi_f$rhs); rstr <- paste(mi_f$rhs, mi_f$op, mi_f$lhs)
+  if (length(already_added) > 0) mi_f <- mi_f[!(pstr %in% already_added | rstr %in% already_added), ]
+  if (nrow(mi_f) == 0) return(NULL)
+  data.frame(Parameter = paste(mi_f$lhs, mi_f$op, mi_f$rhs), MI = round(mi_f$mi, 2),
+             EPC = round(mi_f$epc, 3), stringsAsFactors = FALSE, row.names = NULL) |> head(15)
+}
+
+# ── modsem ────────────────────────────────────────────────────────────────────
+
+inject_interaction <- function(model_string, outcome, x_var, z_var) {
+  term  <- paste0(x_var, ":", z_var)
+  lines <- strsplit(model_string, "\n")[[1]]
+  idx   <- grep(paste0("^\\s*", outcome, "\\s*~"), lines)
+  if (length(idx) > 0) {
+    eq <- lines[idx[1]]
+    if (!grepl(paste0("\\b", x_var, "\\b"), eq)) eq <- paste0(eq, " + ", x_var)
+    if (!grepl(paste0("\\b", z_var, "\\b"), eq)) eq <- paste0(eq, " + ", z_var)
+    lines[idx[1]] <- paste0(eq, " + ", term)
+  } else {
+    lines <- c(lines, paste0(outcome, " ~ ", x_var, " + ", z_var, " + ", term))
+  }
+  paste(lines, collapse = "\n")
+}
+
+run_modsem <- function(model_string, df, method, nodes = 24,
+                        robust_se = FALSE, adaptive_quad = FALSE) {
+  args <- list(model_string, df, method = method, verbose = FALSE)
+  if (method == "lms") {
+    args$nodes        <- nodes
+    args$adaptive.quad <- adaptive_quad
+  }
+  if (robust_se && method %in% c("lms", "qml")) args$robust.se <- TRUE
+
+  tryCatch({
+    result <- NULL
+    suppressMessages(invisible(capture.output(
+      result <- do.call(modsem::modsem, args),
+      type = "output"
+    )))
+    result
+  }, error = function(e) list(error = e$message))
+}
+
+# Returns a cleaned character string (no EM iteration lines)
+summarise_modsem <- function(fit_obj, method) {
+  raw <- tryCatch({
+    if (method %in% c("lms", "qml")) {
+      capture.output(summary(fit_obj, standardized = TRUE, fit = TRUE, adjusted = TRUE))
+    } else {
+      capture.output(suppressMessages(summary(fit_obj, standardized = TRUE)))
+    }
+  }, error = function(e) {
+    tryCatch(capture.output(summary(fit_obj)), error = function(e2) "Summary unavailable.")
+  })
+
+  drop <- grepl(
+    "Eval=|ΔLL=|relΔLL=|LogLik=|^\\s*iter|^\\s*EM|convergence|^\\s*$",
+    raw, perl = TRUE, ignore.case = TRUE
+  )
+  clean <- raw[!drop]
+
+  out <- character(0); prev_blank <- FALSE
+  for (ln in clean) {
+    is_blank <- !nzchar(trimws(ln))
+    if (is_blank && prev_blank) next
+    out       <- c(out, ln)
+    prev_blank <- is_blank
+  }
+  paste(out, collapse = "\n")
+}
+
+# ── Simple slopes ─────────────────────────────────────────────────────────────
+
+extract_modsem_params <- function(fit_obj) {
+  r <- tryCatch(lavaan::parameterEstimates(fit_obj, standardized = TRUE), error = function(e) NULL)
+  if (!is.null(r) && is.data.frame(r) && "est" %in% names(r) && nrow(r) > 0) return(r)
+
+  r <- tryCatch(lavaan::parameterEstimates(fit_obj@lavaan, standardized = TRUE), error = function(e) NULL)
+  if (!is.null(r) && is.data.frame(r) && nrow(r) > 0) return(r)
+
+  r <- tryCatch({
+    fn <- utils::getFromNamespace("parameter_estimates", "modsem")
+    fn(fit_obj)
+  }, error = function(e) NULL)
+  if (!is.null(r) && is.data.frame(r) && "est" %in% names(r)) return(r)
+
+  cfs <- tryCatch(coef(fit_obj), error = function(e) NULL)
+  if (!is.null(cfs) && length(cfs) > 0 && !is.null(names(cfs))) {
+    nms   <- names(cfs)
+    tilde <- grepl("~", nms, fixed = TRUE)
+    if (any(tilde)) {
+      pts  <- strsplit(nms[tilde], "~", fixed = TRUE)
+      lhs  <- sapply(pts, `[`, 1)
+      rhs  <- sapply(pts, function(p) paste(p[-1], collapse = "~"))
+      return(data.frame(
+        lhs = lhs, op = "~", rhs = rhs,
+        est = unname(cfs[tilde]),
+        se = NA_real_, z = NA_real_, pvalue = NA_real_, std.all = NA_real_,
+        stringsAsFactors = FALSE
+      ))
+    }
+  }
+  NULL
+}
+
+# Simple slopes at -1 SD, mean (0), and +1 SD of the moderator
+run_simple_slopes <- function(fit_obj, x_var, z_var, y_var) {
+  term <- paste0(x_var, ":", z_var)
+
+  params <- extract_modsem_params(fit_obj)
+  b_x    <- numeric(0)
+  b_xz   <- numeric(0)
+
+  if (!is.null(params) && is.data.frame(params) && "est" %in% names(params)) {
+    if (all(c("lhs", "op", "rhs") %in% names(params))) {
+      b_x  <- params$est[params$lhs == y_var & params$op == "~" & params$rhs == x_var]
+      b_xz <- params$est[params$lhs == y_var & params$op == "~" & params$rhs == term]
+    }
+  }
+
+  if (length(b_x) == 0 || length(b_xz) == 0) {
+    cfs <- tryCatch(coef(fit_obj), error = function(e) NULL)
+    if (!is.null(cfs) && !is.null(names(cfs))) {
+      nms <- names(cfs)
+      find_param <- function(pat) {
+        idx <- which(grepl(pat, nms, perl = TRUE))
+        if (length(idx) > 0) unname(cfs[idx[1]]) else numeric(0)
+      }
+      if (length(b_x)  == 0) b_x  <- find_param(sprintf("^%s\\s*~\\s*%s$",  y_var, x_var))
+      if (length(b_xz) == 0) b_xz <- find_param(sprintf("^%s\\s*~\\s*%s\\s*:\\s*%s$",
+                                                          y_var, x_var, z_var))
+    }
+  }
+
+  if (length(b_x) == 0 || length(b_xz) == 0) {
+    avail <- tryCatch(paste(names(coef(fit_obj)), collapse = ", "), error = function(e) "unknown")
+    return(list(error = paste0(
+      "Could not locate the path coefficients for '", y_var, " ~ ", x_var, "' and/or '",
+      y_var, " ~ ", term, "'. Available parameters: ", avail
+    )))
+  }
+
+  b_x <- b_x[1]; b_xz <- b_xz[1]
+  slope_low  <- b_x + b_xz * (-1)
+  slope_mean <- b_x                    # effect at mean of Z (z = 0)
+  slope_high <- b_x + b_xz * (+1)
+
+  vcov_mat <- tryCatch(vcov(fit_obj), error = function(e) NULL)
+  se_low <- NA; se_mean <- NA; se_high <- NA
+  t_low  <- NA; t_mean  <- NA; t_high  <- NA
+  p_low  <- NA; p_mean  <- NA; p_high  <- NA
+
+  if (!is.null(vcov_mat) && !is.null(rownames(vcov_mat))) {
+    rn  <- rownames(vcov_mat)
+    xi  <- which(rn %in% c(paste0(y_var, "~", x_var), paste0(y_var, " ~ ", x_var)))
+    xzi <- which(rn %in% c(paste0(y_var, "~", term),  paste0(y_var, " ~ ", term)))
+    if (length(xi) > 0 && length(xzi) > 0) {
+      vx   <- vcov_mat[xi[1], xi[1]]
+      vxz  <- vcov_mat[xzi[1], xzi[1]]
+      cxxz <- vcov_mat[xi[1], xzi[1]]
+
+      se_mean_v <- sqrt(max(0, vx))
+      t_mean_v  <- if (se_mean_v > 0) slope_mean / se_mean_v else NA
+      se_mean   <- se_mean_v
+      t_mean    <- t_mean_v
+      p_mean    <- if (!is.na(t_mean)) 2 * pnorm(-abs(t_mean)) else NA
+
+      for (zval in c(-1, 1)) {
+        se_v <- sqrt(max(0, vx + zval^2 * vxz + 2 * zval * cxxz))
+        slp  <- b_x + b_xz * zval
+        t_v  <- if (se_v > 0) slp / se_v else NA
+        p_v  <- if (!is.na(t_v)) 2 * pnorm(-abs(t_v)) else NA
+        if (zval == -1) { se_low  <- se_v; t_low  <- t_v; p_low  <- p_v }
+        else            { se_high <- se_v; t_high <- t_v; p_high <- p_v }
+      }
+    }
+  }
+
+  list(
+    slope_low  = slope_low,  se_low  = se_low,  t_low  = t_low,  p_low  = p_low,
+    slope_mean = slope_mean, se_mean = se_mean, t_mean = t_mean, p_mean = p_mean,
+    slope_high = slope_high, se_high = se_high, t_high = t_high, p_high = p_high,
+    b_x = b_x, b_xz = b_xz, x_var = x_var, z_var = z_var, y_var = y_var
+  )
+}
