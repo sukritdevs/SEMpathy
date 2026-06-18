@@ -2309,6 +2309,219 @@ server <- function(input, output, session) {
     showNotification("Multi-path moderation test complete.", type = "message")
   })
 
+  output$multipath_table <- renderDT({
+    req(rv$multipath_result)
+    datatable(rv$multipath_result, options = list(dom = "t", pageLength = 10), rownames = FALSE) |>
+      style_sig("Sig")
+  })
+
+  # ── Multipath simple slopes panel ─────────────────────────────────────────
+  output$multipath_slopes_panel_ui <- renderUI({
+    req(rv$multipath_fits, length(rv$multipath_fits) > 0)
+    fits <- rv$multipath_fits
+    # Only show paths where the fit object is non-null
+    valid <- Filter(function(p) !is.null(p$fit), fits)
+    if (length(valid) == 0) return(NULL)
+    choices <- setNames(names(valid), sapply(valid, `[[`, "label"))
+    div(class = "result-card",
+      h5("Simple Slopes & Johnson-Neyman for Selected Path"),
+      p(class = "hint",
+        "Select a path from the multi-path test above to run simple slopes, difference test, and JN analysis."),
+      fluidRow(
+        column(4, selectInput("mp_slope_path", "Path:", choices = choices)),
+        column(3, checkboxInput("mp_slopes_show_ci",   "Show 95% CI ribbons", FALSE)),
+        column(3, checkboxInput("mp_slopes_show_mean", "Show mean level (0 SD)", FALSE)),
+        column(2, br(), actionButton("mp_run_slopes_btn", "Generate", class = "btn-info btn-block"))
+      ),
+      uiOutput("mp_slopes_result_ui")
+    )
+  })
+
+  observeEvent(input$mp_run_slopes_btn, {
+    req(rv$multipath_fits, input$mp_slope_path)
+    path_key <- input$mp_slope_path
+    path_obj <- rv$multipath_fits[[path_key]]
+    req(!is.null(path_obj$fit))
+    withProgress(message = "Computing simple slopes...", value = 0.2, {
+      slopes <- tryCatch(
+        run_simple_slopes(path_obj$fit, path_obj$x, path_obj$z, path_obj$y),
+        error = function(e) list(error = e$message)
+      )
+      setProgress(0.6)
+      jn <- if (is.null(slopes$error)) {
+        tryCatch(run_johnson_neyman(slopes), error = function(e) list(error = e$message))
+      } else NULL
+      diff_test <- if (is.null(slopes$error)) {
+        tryCatch(run_difference_test(slopes), error = function(e) list(error = e$message))
+      } else NULL
+      setProgress(1)
+    })
+    rv$mp_slopes       <- slopes
+    rv$mp_jn           <- jn
+    rv$mp_diff_test    <- diff_test
+    rv$mp_slope_path_obj <- path_obj
+  })
+
+  output$mp_slopes_result_ui <- renderUI({
+    req(rv$mp_slopes)
+    if (!is.null(rv$mp_slopes$error))
+      return(div(class = "alert alert-danger", rv$mp_slopes$error))
+    tagList(
+      h6("Simple slopes table:"),
+      DTOutput("mp_slopes_table"),
+      br(),
+      h6("Slope difference test (High vs Low):"),
+      uiOutput("mp_diff_test_ui"),
+      br(),
+      plotOutput("mp_slopes_plot", height = "380px"),
+      br(),
+      h6("Johnson-Neyman region of significance:"),
+      uiOutput("mp_jn_result_ui"),
+      plotOutput("mp_jn_plot", height = "380px")
+    )
+  })
+
+  output$mp_slopes_table <- renderDT({
+    req(rv$mp_slopes, is.null(rv$mp_slopes$error))
+    s <- rv$mp_slopes
+    tbl <- data.frame(
+      Level    = c("Low (−1 SD)", "Mean (0 SD)", "High (+1 SD)"),
+      Slope    = round(c(s$slope_low, s$slope_mean, s$slope_high), 4),
+      SE       = round(c(s$se_low, s$se_mean, s$se_high), 4),
+      t        = round(c(s$t_low, s$t_mean, s$t_high), 3),
+      p        = sapply(c(s$p_low, s$p_mean, s$p_high),
+                        function(p) if(is.na(p)) "—" else if(p<.001) "<.001" else sprintf("%.3f",p)),
+      Sig      = sapply(c(s$p_low, s$p_mean, s$p_high), sig_stars),
+      stringsAsFactors = FALSE
+    )
+    if (!isTRUE(input$mp_slopes_show_mean)) tbl <- tbl[tbl$Level != "Mean (0 SD)", ]
+    datatable(tbl, options = list(dom = "t"), rownames = FALSE) |> style_sig("Sig")
+  })
+
+  output$mp_diff_test_ui <- renderUI({
+    req(rv$mp_diff_test)
+    dt <- rv$mp_diff_test
+    if (!is.null(dt$error)) return(div(class = "alert alert-warning", dt$error))
+    p_fmt <- if (is.na(dt$p)) "—" else if (dt$p < .001) "< .001" else sprintf("%.3f", dt$p)
+    div(class = "result-card",
+      tags$b("Δ slope (High − Low) = "), sprintf("%.4f", dt$delta), br(),
+      tags$b("SE = "), sprintf("%.4f", dt$se_delta), br(),
+      tags$b("t = "), sprintf("%.3f", dt$t), br(),
+      tags$b("p = "), p_fmt, " ", tags$b(sig_stars(dt$p))
+    )
+  })
+
+  output$mp_slopes_plot <- renderPlot({
+    req(rv$mp_slopes, is.null(rv$mp_slopes$error), rv$mp_slope_path_obj)
+    p <- rv$mp_slope_path_obj
+    plot_simple_slopes(rv$mp_slopes, p$x, p$z, p$y,
+                       show_mean = isTRUE(input$mp_slopes_show_mean),
+                       show_ci   = isTRUE(input$mp_slopes_show_ci))
+  })
+
+  output$mp_jn_result_ui <- renderUI({
+    req(rv$mp_jn)
+    jn <- rv$mp_jn
+    if (!is.null(jn$error)) return(p(class = "hint", jn$error))
+    pts <- jn$jn_points
+    if (length(pts) == 0) {
+      return(p(class = "hint", "No JN transition points found — slope is significant across the entire moderator range."))
+    }
+    p(sprintf("Transition point(s) at W = %s (α = %.2f). Slope is significant outside this boundary.",
+              paste(round(pts, 3), collapse = " and "), jn$alpha))
+  })
+
+  output$mp_jn_plot <- renderPlot({
+    req(rv$mp_jn, is.null(rv$mp_jn$error), rv$mp_slope_path_obj)
+    p <- rv$mp_slope_path_obj
+    plot_johnson_neyman(rv$mp_jn, p$z, p$x, p$y,
+                        z_obs = if (!is.null(rv$df)) rv$df[[p$z]] else NULL)
+  })
+
+  # ── Measurement Invariance — CFA level ────────────────────────────────────
+
+  output$cfa_inv_factor_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("cfa_inv_factor_choice", "Factor to test:",
+                choices = names(rv$latent_vars))
+  })
+
+  # Helper: build invariance DTs with yellow for failed/problematic rows
+  render_inv_fit_dt <- function(fit_tbl) {
+    dt <- datatable(fit_tbl, options = list(dom = "t", pageLength = 6), rownames = FALSE)
+    if ("Status" %in% names(fit_tbl)) {
+      dt <- formatStyle(dt, "Status",
+        backgroundColor = styleEqual(c("FAILED"), c("#fff3cd")),
+        fontWeight      = styleEqual(c("FAILED"), c("bold")))
+    }
+    dt
+  }
+  render_inv_diff_dt <- function(diff_tbl) {
+    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4,
+                                              scrollX = TRUE), rownames = FALSE) |>
+      style_sig("Sig")
+    # Yellow-highlight failed comparisons via Comparison column value
+    if ("Note" %in% names(diff_tbl)) {
+      failed_rows <- diff_tbl$Comparison[nchar(trimws(diff_tbl$Note)) > 0]
+      if (length(failed_rows) > 0) {
+        dt <- formatStyle(dt, "Comparison",
+          backgroundColor = styleEqual(failed_rows, rep("#fff3cd", length(failed_rows))))
+      }
+    }
+    dt
+  }
+
+  observeEvent(input$run_cfa_inv_btn, {
+    req(rv$df, input$cfa_inv_group_var)
+    group_var <- input$cfa_inv_group_var
+    scope     <- input$cfa_inv_scope %||% "joint"
+
+    if (scope == "factor") {
+      req(rv$latent_vars, input$cfa_inv_factor_choice)
+      fac  <- input$cfa_inv_factor_choice
+      items <- rv$latent_vars[[fac]]
+      if (length(items) < 2) { showNotification("Factor needs ≥ 2 items.", type="warning"); return() }
+      model <- paste0(fac, " =~ ", paste(items, collapse = " + "))
+    } else {
+      req(rv$cfa_model)
+      model <- rv$cfa_model
+    }
+
+    withProgress(message = "Running CFA invariance tests (all steps)...", value = 0.1, {
+      setProgress(0.15, detail = "Configural model...")
+      inv <- run_invariance_tests(model, rv$df, group_var, rv$ordinal_cols,
+                                   rv$estimator, rv$missing_choice, type = "cfa")
+      setProgress(0.7, detail = "Summarising...")
+      summ <- summarise_invariance(inv)
+      setProgress(0.95)
+    })
+
+    failed_steps <- names(summ$step_errors)
+    if (length(failed_steps) > 0) {
+      for (nm in failed_steps) {
+        showNotification(
+          sprintf("Invariance step '%s' failed: %s. Results shown in yellow — interpret with caution.",
+                  nm, summ$step_errors[[nm]]),
+          type = "warning", duration = 20
+        )
+      }
+    }
+
+    rv$invariance_result <- c(
+      summ[c("fit_table","diff_table","fits")],
+      list(conclusion          = interpret_invariance(summ$diff_table),
+           structural_comparison = NULL,
+           group_var           = group_var,
+           step_errors         = summ$step_errors)
+    )
+    n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
+    n_total <- nrow(rv$invariance_result$fit_table)
+    showNotification(
+      sprintf("CFA invariance tests complete (%d/%d steps succeeded).", n_ok, n_total),
+      type = if (n_ok == n_total) "message" else "warning"
+    )
+  })
+
   output$cfa_inv_fit_table <- renderDT({
     req(rv$invariance_result, rv$invariance_result$fit_table)
     render_inv_fit_dt(rv$invariance_result$fit_table)
@@ -2321,6 +2534,30 @@ server <- function(input, output, session) {
     req(rv$invariance_result, rv$invariance_result$conclusion)
     txt <- rv$invariance_result$conclusion
     div(class = "alert alert-info", style = "white-space: pre-wrap;", txt)
+  })
+
+  # Post-invariance structural comparison panel (CFA tab)
+  output$cfa_struct_compare_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$group_var)
+    has_sem <- !is.null(rv$sem_model) && nzchar(trimws(rv$sem_model))
+    div(class = "result-card",
+      h6("Compare structural paths across groups (post-invariance moderation test)"),
+      if (!has_sem) {
+        div(class = "alert alert-warning",
+          "No SEM model found. Build and fit a structural model in Tab 4 first, then return here to compare paths across groups.")
+      } else {
+        tagList(
+          tags$p(class = "hint",
+            "Tests whether regression paths differ by group (group as moderator).",
+            " Uses metric-invariant measurement; constrains structural paths and tests via LRT.",
+            " Significant result (p < .05) = structural paths differ across groups."),
+          actionButton("run_struct_compare_btn", "Run Structural Comparison",
+                       class = "btn-warning btn-block"),
+          br(),
+          uiOutput("struct_compare_result_ui")
+        )
+      }
+    )
   })
   output$sem_inv_fit_table_out <- renderDT({
     req(rv$invariance_result, rv$invariance_result$fit_table)
