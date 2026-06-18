@@ -1334,10 +1334,230 @@ server <- function(input, output, session) {
     showNotification(paste("Removed", item, "and refitted", fac), type = "message")
   })
 
+  observeEvent(input$fit_per_factor_btn, {
+    req(rv$df, rv$latent_vars, input$per_factor_choice)
+    fac   <- input$per_factor_choice
+    items <- rv$latent_vars[[fac]]
+    extra <- rv$factor_extras[[fac]] %||% character(0)
+    mdl   <- paste(c(paste0(fac, " =~ ", paste(items, collapse = " + ")), extra), collapse = "\n")
+    est   <- input$estimator_choice %||% "WLSMV"
+    miss  <- input$missing_choice   %||% "pairwise"
+    orth  <- isTRUE(input$factor_structure == "orthogonal")
+    rv$estimator <- est; rv$missing_choice <- miss
+    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, est, miss, orth)
+    rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
+                             else list(error = result$error)
+  })
+
+  output$per_factor_fit_ui <- renderUI({
+    fac <- input$per_factor_choice; req(fac)
+    fi_data <- rv$factor_fits[[fac]]
+    if (is.null(fi_data))        return(p(class = "hint", "Click 'Fit This Factor' above."))
+    if (!is.null(fi_data$error)) return(div(class = "alert alert-danger", fi_data$error))
+    fit_row_ui(get_fit_indices(fi_data$fit), fac)
+  })
+
+  output$per_factor_loadings_table <- renderDT({
+    fac <- input$per_factor_choice; req(fac)
+    fi_data <- rv$factor_fits[[fac]]
+    if (is.null(fi_data) || !is.null(fi_data$error)) return(datatable(data.frame()))
+    ld <- get_factor_loadings(fi_data$fit)
+    if (is.null(ld)) return(datatable(data.frame()))
+    datatable(ld, options = list(dom = "t", pageLength = 30), rownames = FALSE) |>
+      formatStyle("Strength",
+        color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
+        fontWeight = "bold") |>
+      style_sig("Sig")
+  })
+
+  output$per_factor_rel_table <- renderDT({
+    fac <- input$per_factor_choice; req(fac)
+    fi_data <- rv$factor_fits[[fac]]
+    if (is.null(fi_data) || !is.null(fi_data$error))
+      return(datatable(data.frame(Note = "Fit this factor first."), options = list(dom = "t"), rownames = FALSE))
+    res <- get_model_implied_reliability(fi_data$fit)
+    if (!is.null(res$error))
+      return(datatable(data.frame(Note = res$error), options = list(dom = "t"), rownames = FALSE))
+    datatable(res, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+  })
+
+  output$per_factor_mi_table <- renderDT({
+    fac <- input$per_factor_choice; req(fac)
+    fi_data <- rv$factor_fits[[fac]]
+    if (is.null(fi_data) || !is.null(fi_data$error)) return(datatable(data.frame()))
+    lv_single <- list(); lv_single[[fac]] <- rv$latent_vars[[fac]]
+    mi <- get_within_factor_mi(fi_data$fit, lv_single, rv$factor_extras[[fac]] %||% character(0))
+    if (is.null(mi)) return(datatable(data.frame(Info = "No MI > threshold.")))
+    datatable(mi, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+  })
+
+  output$per_factor_mi_carry_ui <- renderUI({
+    fac <- input$per_factor_choice; req(fac)
+    fi_data <- rv$factor_fits[[fac]]
+    if (is.null(fi_data) || !is.null(fi_data$error)) return(NULL)
+    lv_single <- list(); lv_single[[fac]] <- rv$latent_vars[[fac]]
+    mi <- get_within_factor_mi(fi_data$fit, lv_single, rv$factor_extras[[fac]] %||% character(0))
+    if (is.null(mi)) return(NULL)
+    actionButton("add_top_per_factor_mi",
+                 paste("Add top MI:", mi$Parameter[1]),
+                 class = "btn-warning btn-sm btn-block")
+  })
+
+  observeEvent(input$add_top_per_factor_mi, {
+    fac <- input$per_factor_choice; req(fac)
+    fi_data <- rv$factor_fits[[fac]]
+    if (is.null(fi_data) || !is.null(fi_data$error)) return()
+    lv_single <- list(); lv_single[[fac]] <- rv$latent_vars[[fac]]
+    mi <- get_within_factor_mi(fi_data$fit, lv_single, rv$factor_extras[[fac]] %||% character(0))
+    if (is.null(mi)) return()
+    new_p <- mi$Parameter[1]
+    rv$factor_extras[[fac]] <- c(rv$factor_extras[[fac]] %||% character(0), new_p)
+    items  <- rv$latent_vars[[fac]]
+    mdl    <- paste(c(paste0(fac, " =~ ", paste(items, collapse = " + ")),
+                      rv$factor_extras[[fac]]), collapse = "\n")
+    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice,
+                      isTRUE(input$factor_structure == "orthogonal"))
+    rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
+                             else list(error = result$error)
+  })
+
+  output$factor_overview_table <- renderDT({
+    req(rv$latent_vars)
+    rows <- lapply(names(rv$latent_vars), function(nm) {
+      fi_data <- rv$factor_fits[[nm]]
+      if (!is.null(fi_data) && is.null(fi_data$error)) {
+        fi <- get_fit_indices(fi_data$fit)
+        data.frame(Factor = nm, Items = length(rv$latent_vars[[nm]]),
+                   CFI = round(fi$cfi, 3), RMSEA = round(fi$rmsea, 3),
+                   Status = evaluate_fit(fi),
+                   MIs = length(rv$factor_extras[[nm]] %||% character(0)),
+                   stringsAsFactors = FALSE)
+      } else {
+        data.frame(Factor = nm, Items = length(rv$latent_vars[[nm]]),
+                   CFI = NA, RMSEA = NA, Status = "Not fitted", MIs = 0L,
+                   stringsAsFactors = FALSE)
+      }
+    })
+    datatable(do.call(rbind, rows), options = list(dom = "t", pageLength = 30), rownames = FALSE)
+  })
+
+  observeEvent(input$carry_to_joint_btn, {
+    req(rv$latent_vars)
+    rv$estimator      <- input$estimator_choice %||% "WLSMV"
+    rv$missing_choice <- input$missing_choice   %||% "pairwise"
+    rv$orthogonal     <- isTRUE(input$factor_structure == "orthogonal")
+    rv$higher_order   <- isTRUE(input$factor_structure == "higher_order")
+    rv$cfa_extra      <- unlist(rv$factor_extras, use.names = FALSE) %||% character(0)
+    mdl <- build_model_string(rv$latent_vars, rv$cfa_extra)
+    if (rv$higher_order) {
+      hof <- trimws(input$hof_name); inds <- input$hof_indicators %||% character(0)
+      if (nchar(hof) > 0 && length(inds) >= 2)
+        mdl <- paste0(mdl, "\n", hof, " =~ ", paste(inds, collapse = " + "))
+    }
+    rv$cfa_model <- mdl
+    updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
+    updateTabsetPanel(session, "cfa_phase_tabs", selected = "cfa_joint")
+    showNotification("Modifications carried to joint model.", type = "message")
+  })
+
+  observeEvent(input$sync_cfa_syntax_btn, {
+    req(rv$latent_vars)
+    mdl <- build_model_string(rv$latent_vars, rv$cfa_extra)
+    if (rv$higher_order) {
+      hof <- trimws(input$hof_name); inds <- input$hof_indicators %||% character(0)
+      if (nchar(hof) > 0 && length(inds) >= 2)
+        mdl <- paste0(mdl, "\n", hof, " =~ ", paste(inds, collapse = " + "))
+    }
+    rv$cfa_model <- mdl
+    updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
+    showNotification("Syntax synced from scale definitions.", type = "message")
+  })
+
+  observeEvent(input$fit_joint_btn, {
+    req(rv$df)
+    mdl_txt <- trimws(input$cfa_syntax_edit %||% "")
+    if (!nzchar(mdl_txt)) {
+      showNotification("CFA syntax is empty. Carry from Phase 2 or type a model.", type = "warning")
+      return()
+    }
+    rv$cfa_model <- mdl_txt
+    result <- fit_cfa(mdl_txt, rv$df, rv$ordinal_cols,
+                      rv$estimator %||% "WLSMV", rv$missing_choice %||% "pairwise",
+                      rv$orthogonal %||% FALSE)
+    if (is_lav(result)) {
+      rv$cfa_fit <- result
+      showNotification("Joint CFA fitted.", type = "message")
+    } else showNotification(paste("CFA error:", result$error), type = "error", duration = 20)
+  })
+
   output$joint_fit_ui <- renderUI({
     req(rv$cfa_fit)
     fit_row_ui(get_fit_indices(rv$cfa_fit), "Joint CFA")
   })
+
+  output$joint_loadings_table <- renderDT({
+    req(rv$cfa_fit)
+    ld <- get_factor_loadings(rv$cfa_fit)
+    if (is.null(ld)) return(datatable(data.frame()))
+    datatable(ld, options = list(dom = "t", pageLength = 50), rownames = FALSE) |>
+      formatStyle("Strength",
+        color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
+        fontWeight = "bold") |>
+      style_sig("Sig")
+  })
+
+  output$model_implied_rel_table <- renderDT({
+    req(rv$cfa_fit)
+    res <- get_model_implied_reliability(rv$cfa_fit)
+    if (!is.null(res$error))
+      return(datatable(data.frame(Note = res$error), options = list(dom = "t"), rownames = FALSE))
+    datatable(res, options = list(dom = "t", pageLength = 20), rownames = FALSE)
+  })
+
+  output$joint_mi_table <- renderDT({
+    req(rv$cfa_fit)
+    mi <- get_within_factor_mi(rv$cfa_fit, rv$latent_vars, rv$cfa_extra)
+    if (is.null(mi)) return(datatable(data.frame(Info = "No MI > threshold.")))
+    datatable(mi, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+  })
+
+  observeEvent(input$run_mi_joint_btn, {
+    req(rv$cfa_fit)
+    mi <- get_within_factor_mi(rv$cfa_fit, rv$latent_vars, rv$cfa_extra)
+    if (is.null(mi)) { showNotification("No MI above threshold.", type = "message"); return() }
+    new_p        <- mi$Parameter[1]
+    rv$cfa_extra <- c(rv$cfa_extra, new_p)
+    mdl <- paste(c(rv$cfa_model, new_p), collapse = "\n")
+    if (rv$higher_order) {
+      hof <- trimws(input$hof_name); inds <- input$hof_indicators %||% character(0)
+      if (nchar(hof) > 0 && length(inds) >= 2)
+        mdl <- paste0(mdl, "\n", hof, " =~ ", paste(inds, collapse = " + "))
+    }
+    rv$cfa_model <- mdl
+    updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
+    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice, rv$orthogonal)
+    if (is_lav(result)) {
+      rv$cfa_fit <- result
+      showNotification(paste("Added:", new_p), type = "message")
+    } else showNotification(paste("Error:", result$error), type = "error", duration = 20)
+  })
+
+  output$cfa_path_diagram <- renderPlot({
+    req(rv$cfa_fit)
+    tryCatch(draw_sem_diagram(rv$cfa_fit), error = function(e) {
+      plot.new(); text(0.5, 0.5, paste("Diagram error:", e$message), cex = 0.9)
+    })
+  }, height = 680, res = 100)
+
+  robust_zip <- function(file, out_dir) {
+    all_files <- list.files(out_dir, full.names = TRUE)
+    if (length(all_files) == 0) { writeLines("No files generated.", file); return() }
+    zip_res <- tryCatch(utils::zip(file, files = all_files, flags = "-j"), error = function(e) e)
+    if (inherits(zip_res, "error")) {
+      if (requireNamespace("zip", quietly = TRUE)) zip::zipr(file, files = all_files)
+      else writeLines(c("ZIP failed:", zip_res$message), file)
+    }
+  }
 
   output$download_cfa_results <- downloadHandler(
     filename = function() paste0("cfa_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
