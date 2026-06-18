@@ -1833,10 +1833,236 @@ server <- function(input, output, session) {
     selectInput("ser_med_y", "Y:", choices = rev(names(rv$latent_vars)))
   })
 
+  # Syntax preview
+  output$med_syntax_preview <- renderText({
+    type <- input$med_type %||% "simple"
+    lv   <- names(rv$latent_vars)
+    if (length(lv) == 0) return("# Define latent variables first.")
+
+    if (type == "simple") {
+      x <- input$med_x %||% "X"; m <- input$med_m %||% "M"; y <- input$med_y %||% "Y"
+      paste0(m, " ~ a * ", x, "\n",
+             y, " ~ b * ", m, " + cp * ", x, "\n",
+             "ind := a * b\n",
+             "tot := a * b + cp")
+    } else if (type == "parallel") {
+      x  <- input$par_med_x  %||% "X"
+      ms <- input$par_med_ms %||% character(0)
+      y  <- input$par_med_y  %||% "Y"
+      if (length(ms) == 0) return("# Select at least 2 mediators.")
+      lines <- character(0)
+      ind_terms <- character(0)
+      for (j in seq_along(ms)) {
+        lines     <- c(lines, sprintf("%s ~ a%d * %s", ms[j], j, x))
+        lines     <- c(lines, sprintf("%s ~ b%d * %s", y, j, ms[j]))
+        ind_terms <- c(ind_terms, sprintf("a%d * b%d", j, j))
+      }
+      lines <- c(lines, sprintf("%s ~ cp * %s", y, x))
+      lines <- c(lines, paste0("total_ind := ", paste(ind_terms, collapse = " + ")))
+      lines <- c(lines, paste0("tot := ", paste(ind_terms, collapse = " + "), " + cp"))
+      paste(lines, collapse = "\n")
+    } else if (type == "serial") {
+      x  <- input$ser_med_x  %||% "X"
+      m1 <- input$ser_med_m1 %||% "M1"
+      m2 <- input$ser_med_m2 %||% "M2"
+      y  <- input$ser_med_y  %||% "Y"
+      paste0(m1, " ~ a * ", x, "\n",
+             m2, " ~ d * ", m1, "\n",
+             y,  " ~ b * ", m2, " + cp * ", x, "\n",
+             "ind_serial := a * d * b\n",
+             "tot := a * d * b + cp")
+    }
+  })
+
+  observeEvent(input$add_med_path_btn, {
+    type <- input$med_type %||% "simple"
+
+    if (type == "simple") {
+      req(input$med_x, input$med_m, input$med_y)
+      x <- input$med_x; m <- input$med_m; y <- input$med_y
+      if (x == m || m == y || x == y) {
+        showNotification("X, M, and Y must all be different variables.", type = "warning"); return()
+      }
+      existing <- sapply(rv$med_paths, function(p)
+        !is.null(p$type) && p$type == "simple" && p$x == x && p$m == m && p$y == y)
+      if (any(existing)) { showNotification("This path is already added.", type = "warning"); return() }
+      rv$med_paths <- c(rv$med_paths, list(list(type = "simple", x = x, m = m, y = y)))
+      showNotification(sprintf("Added simple: %s -> %s -> %s", x, m, y), type = "message")
+
+    } else if (type == "parallel") {
+      req(input$par_med_x, input$par_med_ms, input$par_med_y)
+      x <- input$par_med_x; ms <- input$par_med_ms; y <- input$par_med_y
+      if (length(ms) < 2) {
+        showNotification("Select at least 2 mediators for parallel mediation.", type = "warning"); return()
+      }
+      rv$med_paths <- c(rv$med_paths, list(list(type = "parallel", x = x, ms = ms, y = y)))
+      showNotification(sprintf("Added parallel: %s -> {%s} -> %s", x, paste(ms, collapse=","), y),
+                       type = "message")
+
+    } else if (type == "serial") {
+      req(input$ser_med_x, input$ser_med_m1, input$ser_med_m2, input$ser_med_y)
+      x <- input$ser_med_x; m1 <- input$ser_med_m1; m2 <- input$ser_med_m2; y <- input$ser_med_y
+      vars_check <- c(x, m1, m2, y)
+      if (length(unique(vars_check)) < 4) {
+        showNotification("X, M1, M2, and Y must all be different.", type = "warning"); return()
+      }
+      rv$med_paths <- c(rv$med_paths, list(list(type = "serial", x = x, m1 = m1, m2 = m2, y = y)))
+      showNotification(sprintf("Added serial: %s -> %s -> %s -> %s", x, m1, m2, y),
+                       type = "message")
+    }
+  })
+
   observeEvent(input$clear_med_paths_btn, { rv$med_paths <- list(); rv$med_result <- NULL })
+
+  output$med_paths_display_ui <- renderUI({
+    paths <- rv$med_paths
+    if (length(paths) == 0)
+      return(tags$small(class = "hint", "No mediation paths defined yet."))
+    tagList(
+      tags$b("Defined chains:"),
+      tagList(lapply(paths, function(p) {
+        ptype <- if (!is.null(p$type)) p$type else "simple"
+        label <- if (ptype == "simple") {
+          sprintf("Simple: %s -> %s -> %s", p$x, p$m, p$y)
+        } else if (ptype == "parallel") {
+          sprintf("Parallel: %s -> {%s} -> %s", p$x, paste(p$ms, collapse=", "), p$y)
+        } else if (ptype == "serial") {
+          sprintf("Serial: %s -> %s -> %s -> %s", p$x, p$m1, p$m2, p$y)
+        } else "Unknown"
+        div(style = "font-family:monospace; font-size:12px; padding:2px 0;", label)
+      }))
+    )
+  })
+
+  observeEvent(input$run_mediation_btn, {
+    req(rv$df, rv$cfa_model, length(rv$med_paths) > 0)
+    use_boot <- isTRUE(input$med_use_bootstrap)
+    n_boot   <- input$n_bootstrap %||% 200L
+    withProgress(
+      message = if (use_boot) sprintf("Bootstrapping mediation (%d samples)...", n_boot)
+                else "Fitting mediation model (delta-method SEs)...",
+      detail  = "Please wait.",
+      value   = 0.1, {
+        result <- run_mediation_sem(rv$cfa_model, rv$df, rv$ordinal_cols,
+                                    rv$estimator, rv$missing_choice,
+                                    rv$med_paths, n_bootstrap = n_boot,
+                                    use_bootstrap = use_boot)
+        setProgress(0.95)
+      }
+    )
+    if (!is.null(result$error)) {
+      showNotification(paste("Mediation error:", result$error), type = "error", duration = 30)
+    } else {
+      rv$med_result <- result
+      showNotification("Mediation fitted.", type = "message")
+    }
+  })
+
+  output$mediation_results_ui <- renderUI({
+    req(rv$med_result)
+    if (!is.null(rv$med_result$error))
+      return(div(class = "alert alert-danger", rv$med_result$error))
+
+    # Show estimator note if WLS was overridden
+    note_ui <- if (!is.null(rv$med_result$estimator_note)) {
+      div(class = "alert alert-info",
+          tags$b("Note on estimator: "),
+          rv$med_result$estimator_note)
+    } else NULL
+
+    tagList(
+      note_ui,
+      h6(if (isTRUE(rv$med_result$use_bootstrap))
+           "Indirect and total effects (bootstrapped 95% BCA CI):"
+         else
+           "Indirect and total effects (delta-method 95% CI):"),
+      tags$p(class = "hint",
+        "ind# = indirect; ind#_# = parallel indirect; ind_serial# = serial indirect;",
+        " tot# = total. Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+      DTOutput("mediation_table")
+    )
+  })
+
+  output$mediation_table <- renderDT({
+    req(rv$med_result, !is.null(rv$med_result$table))
+    datatable(rv$med_result$table, options = list(dom = "t", pageLength = 20), rownames = FALSE) |>
+      style_sig("Sig")
+  })
+
+  output$sem_path_diagram <- renderPlot({
+    req(rv$sem_fit)
+    tryCatch(draw_sem_diagram(rv$sem_fit), error = function(e) {
+      plot.new(); text(0.5, 0.5, paste("Diagram error:", e$message), cex = 0.9)
+    })
+  }, height = 680, res = 100)
 
   observeEvent(input$proceed_to_mod_btn, {
     updateNavbarPage(session, "main_tabs", selected = "tab_moderation")
+  })
+
+  # ── Tab 5: Moderation ──────────────────────────────────────────────────────
+
+  output$mod_var_selects_ui <- renderUI({
+    req(rv$latent_vars)
+    nms <- names(rv$latent_vars)
+
+    # Try to pre-select X and Y from the fitted SEM model
+    default_x <- nms[1]; default_y <- rev(nms)[1]
+    if (!is.null(rv$sem_model)) {
+      lines <- unlist(strsplit(rv$sem_model, "\n"))
+      struct <- lines[grepl("~", lines) & !grepl("=~", lines) & nchar(trimws(lines)) > 0]
+      if (length(struct) > 0) {
+        lhs_vars <- trimws(sub("~.*", "", struct))
+        rhs_raw  <- sub(".*~", "", struct)
+        rhs_vars <- unique(trimws(unlist(strsplit(gsub("[+*]", " ", rhs_raw), "\\s+"))))
+        rhs_vars <- rhs_vars[nchar(rhs_vars) > 0 & rhs_vars %in% nms]
+        lhs_vars <- lhs_vars[lhs_vars %in% nms]
+        pure_pred <- setdiff(rhs_vars, lhs_vars)
+        if (length(pure_pred) > 0) default_x <- pure_pred[1]
+        if (length(lhs_vars) > 0) default_y <- lhs_vars[length(lhs_vars)]
+      }
+    }
+
+    tagList(
+      selectInput("mod_x", "Predictor (X):", choices = nms, selected = default_x),
+      selectInput("mod_z", "Moderator (Z):", choices = nms),
+      selectInput("mod_y", "Outcome (Y):",   choices = nms, selected = default_y)
+    )
+  })
+
+  output$modsem_method_desc_ui <- renderUI({
+    method <- input$modsem_method %||% DEFAULT_MODSEM_METHOD
+    desc   <- MODSEM_DESC[[method]] %||% ""
+    if (nchar(desc) == 0) return(NULL)
+    p(class = "hint", desc)
+  })
+
+  observeEvent(input$fit_modsem_btn, {
+    req(rv$df, rv$sem_model, input$mod_x, input$mod_z, input$mod_y)
+    method    <- input$modsem_method %||% DEFAULT_MODSEM_METHOD
+    mod_mdl   <- inject_interaction(rv$sem_model, input$mod_y, input$mod_x, input$mod_z)
+    nodes     <- if (method == "lms") (input$lms_nodes %||% 24L) else 24L
+    robust_se <- if (method == "lms") isTRUE(input$lms_robust_se)
+                 else if (method == "qml") isTRUE(input$qml_robust_se) else FALSE
+    adapt_q   <- if (method == "lms") isTRUE(input$lms_adaptive) else FALSE
+
+    withProgress(
+      message = paste("Running", toupper(method), "moderation analysis..."),
+      detail  = "This may take 30 seconds to several minutes. Please wait.",
+      value   = 0.1, {
+        result <- run_modsem(mod_mdl, rv$df, method, nodes, robust_se, adapt_q)
+        setProgress(0.95)
+      }
+    )
+
+    if (is.list(result) && !is.null(result[["error"]])) {
+      showNotification(paste("modsem error:", result[["error"]]), type = "error", duration = 30)
+    } else {
+      rv$modsem_result <- list(fit = result, method = method, model_string = mod_mdl,
+                               x = input$mod_x, z = input$mod_z, y = input$mod_y)
+      rv$simple_slopes <- NULL; rv$jn_result <- NULL
+      showNotification("Moderation model fitted.", type = "message")
+    }
   })
 
   output$modsem_summary <- renderPrint({
