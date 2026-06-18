@@ -2559,14 +2559,200 @@ server <- function(input, output, session) {
       }
     )
   })
+
+  # ── Measurement Invariance — SEM level ────────────────────────────────────
+
+  observeEvent(input$run_sem_inv_btn, {
+    req(rv$df, input$sem_inv_group_var, rv$sem_model)
+    group_var <- input$sem_inv_group_var
+    inv_type  <- input$sem_inv_type %||% "sem"
+
+    withProgress(message = sprintf("Running %s invariance tests (all steps)...", toupper(inv_type)),
+                 value = 0.1, {
+      setProgress(0.15, detail = "Configural model...")
+      inv <- run_invariance_tests(rv$sem_model, rv$df, group_var, rv$ordinal_cols,
+                                   rv$estimator, rv$missing_choice, type = inv_type)
+      setProgress(0.7, detail = "Summarising...")
+      summ <- summarise_invariance(inv)
+      setProgress(0.95)
+    })
+
+    failed_steps <- names(summ$step_errors)
+    if (length(failed_steps) > 0) {
+      for (nm in failed_steps) {
+        showNotification(
+          sprintf("Invariance step '%s' failed: %s. Shown in yellow — interpret with caution.",
+                  nm, summ$step_errors[[nm]]),
+          type = "warning", duration = 20
+        )
+      }
+    }
+
+    rv$invariance_result <- c(
+      summ[c("fit_table","diff_table","fits")],
+      list(conclusion          = interpret_invariance(summ$diff_table),
+           structural_comparison = NULL,
+           group_var           = group_var,
+           step_errors         = summ$step_errors)
+    )
+    n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
+    n_total <- nrow(rv$invariance_result$fit_table)
+    showNotification(
+      sprintf("Invariance tests complete (%d/%d steps succeeded).", n_ok, n_total),
+      type = if (n_ok == n_total) "message" else "warning"
+    )
+  })
+
+  output$sem_inv_fit_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$fit_table)
+    tagList(
+      h6("Fit indices by model:"),
+      DTOutput("sem_inv_fit_table_out"),
+      br()
+    )
+  })
   output$sem_inv_fit_table_out <- renderDT({
     req(rv$invariance_result, rv$invariance_result$fit_table)
     render_inv_fit_dt(rv$invariance_result$fit_table)
+  })
+  output$sem_inv_diff_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$diff_table)
+    tagList(
+      h6("Difference tests (primary: ΔCFI > .01; chi-sq is sensitive to N — see Note column):"),
+      DTOutput("sem_inv_diff_table_out"),
+      br()
+    )
   })
   output$sem_inv_diff_table_out <- renderDT({
     req(rv$invariance_result, rv$invariance_result$diff_table)
     render_inv_diff_dt(rv$invariance_result$diff_table)
   })
+  output$sem_inv_interpret_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$conclusion)
+    tagList(
+      h6("Interpretation:"),
+      div(class = "alert alert-info", style = "white-space: pre-wrap;",
+          rv$invariance_result$conclusion)
+    )
+  })
+  output$sem_struct_compare_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$group_var)
+    div(class = "result-card",
+      h6("Compare structural paths across groups (post-invariance moderation test)"),
+      tags$p(class = "hint",
+        "Constrains structural (regression) paths to be equal across groups and tests against the metric model.",
+        " Significant LRT (p < .05) means structural paths differ — group acts as moderator."),
+      actionButton("run_struct_compare_btn", "Run Structural Comparison",
+                   class = "btn-warning btn-block"),
+      br(),
+      uiOutput("struct_compare_result_ui")
+    )
+  })
+
+  # Structural comparison observer (shared between CFA and SEM invariance tabs)
+  observeEvent(input$run_struct_compare_btn, {
+    req(rv$invariance_result, rv$df)
+    if (is.null(rv$sem_model) || !nzchar(trimws(rv$sem_model))) {
+      showNotification("Build and fit a SEM model in Tab 4 first.", type = "warning")
+      return()
+    }
+    group_var <- rv$invariance_result$group_var
+    withProgress(message = "Comparing structural paths across groups...", value = 0.2, {
+      sc <- run_structural_comparison(rv$sem_model, rv$df, group_var, rv$ordinal_cols,
+                                      rv$estimator, rv$missing_choice)
+      setProgress(0.9)
+    })
+    if (!is.null(sc$error)) {
+      showNotification(paste("Structural comparison failed:", sc$error), type = "error")
+      return()
+    }
+    rv$invariance_result$structural_comparison <- sc
+    showNotification("Structural comparison complete.", type = "message")
+  })
+
+  output$struct_compare_result_ui <- renderUI({
+    sc <- rv$invariance_result$structural_comparison
+    if (is.null(sc)) return(NULL)
+    if (!is.null(sc$error))
+      return(div(class = "alert alert-danger", sc$error))
+
+    lrt_ui <- if (!is.null(sc$lrt)) {
+      lrt_df <- as.data.frame(sc$lrt)
+      p_val2 <- tryCatch(lrt_df[["Pr(>Chisq)"]][2], error = function(e) NA)
+      tagList(
+        h6("LRT: metric model vs. structurally constrained model"),
+        tableOutput("struct_compare_lrt_table"),
+        if (!is.na(p_val2) && p_val2 < .05)
+          div(class = "alert alert-warning",
+              "Significant difference (p < .05): structural paths differ across groups — the grouping variable acts as a moderator.")
+        else
+          div(class = "alert alert-success",
+              "No significant difference: structural paths do not significantly differ across groups.")
+      )
+    } else p("LRT could not be computed.")
+
+    params_ui <- if (!is.null(sc$params)) {
+      struct_params <- sc$params[sc$params$op == "~", ]
+      tagList(
+        h6("Group-specific structural path coefficients (standardised):"),
+        DTOutput("struct_compare_params_dt")
+      )
+    } else NULL
+
+    tagList(lrt_ui, br(), params_ui)
+  })
+
+  output$struct_compare_lrt_table <- renderTable({
+    sc <- rv$invariance_result$structural_comparison
+    req(!is.null(sc), !is.null(sc$lrt))
+    as.data.frame(sc$lrt)
+  }, rownames = TRUE)
+
+  output$struct_compare_params_dt <- renderDT({
+    sc <- rv$invariance_result$structural_comparison
+    req(!is.null(sc), !is.null(sc$params))
+    params <- sc$params[sc$params$op == "~", ]
+    params <- apa_format_table(params)
+    datatable(params, options = list(dom = "t", pageLength = 20), rownames = FALSE)
+  })
+
+  # ── Tab 6: Export ──────────────────────────────────────────────────────────
+
+  output$download_results <- downloadHandler(
+    filename = function() paste0("sempathy_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
+    content  = function(file) {
+      req(rv$sem_fit)
+      tryCatch({
+        out_dir <- generate_output_dir(
+          list(fit = rv$sem_fit, model_string = rv$sem_model %||% "",
+               estimator = rv$estimator, missing_method = rv$missing_choice),
+          rv$cfa_extra %||% character(0),
+          modsem_result     = rv$modsem_result,
+          med_result        = rv$med_result,
+          multipath_result  = rv$multipath_result,
+          slopes_result     = rv$simple_slopes,
+          jn_result         = rv$jn_result,
+          invariance_result = rv$invariance_result
+        )
+        robust_zip(file, out_dir)
+      }, error = function(e) {
+        showNotification(paste("Export error:", e$message), type = "error", duration = 30)
+        writeLines(c("Export error — see below:", e$message), file)
+      })
+    }
+  )
+
+  make_session_list <- function(include_data = TRUE) {
+    saved <- reactiveValuesToList(rv)
+    if (!include_data) saved$df <- NULL
+    # Remove non-serializable lavaan objects from model_registry to keep .rds small
+    if (!is.null(saved$model_registry)) {
+      saved$model_registry <- lapply(saved$model_registry, function(e) {
+        e$fit <- NULL; e
+      })
+    }
+    saved
+  }
 
   output$save_session_with_data <- downloadHandler(
     filename = function() paste0("sempathy_session_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
@@ -2577,6 +2763,48 @@ server <- function(input, output, session) {
     filename = function() paste0("sempathy_session_nodata_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
     content  = function(file) saveRDS(make_session_list(FALSE), file)
   )
+
+  output$download_r_code <- downloadHandler(
+    filename = function() paste0("sempathy_analysis_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".R"),
+    content  = function(file) {
+      code <- generate_r_script(reactiveValuesToList(rv))
+      writeLines(code, file)
+    }
+  )
+
+  # ── Shared fit display helper ─────────────────────────────────────────────
+
+  fit_row_ui <- function(fi, label = "") {
+    status    <- evaluate_fit(fi)
+    badge_col <- switch(status, GOOD = "#2e7d32", ACCEPTABLE = "#e65100", "#c62828")
+    s   <- function(v, f = "%.3f") if (is.na(v)) "—" else sprintf(f, v)
+    rmsea_str <- if (!is.na(fi$rmsea_lower))
+      sprintf("%.3f [%.3f-%.3f]", fi$rmsea, fi$rmsea_lower, fi$rmsea_upper)
+    else s(fi$rmsea)
+    chi_str <- if (!is.na(fi$chisq))
+      sprintf("chi2(%.0f) = %.2f, p = %s", fi$df, fi$chisq,
+              if (!is.na(fi$pvalue) && fi$pvalue < .001) "< .001" else s(fi$pvalue))
+    else "—"
+    wellPanel(
+      fluidRow(
+        column(12,
+          span(style = sprintf(
+            "background:%s; color:#fff; padding:3px 10px; border-radius:4px; font-weight:bold;",
+            badge_col), status),
+          if (nchar(label) > 0) span(style = "margin-left:10px; font-weight:bold;", label)
+        )
+      ),
+      br(),
+      fluidRow(
+        column(3, tags$b("CFI"),            br(), s(fi$cfi)),
+        column(3, tags$b("TLI"),            br(), s(fi$tli)),
+        column(3, tags$b("RMSEA [90% CI]"), br(), rmsea_str),
+        column(3, tags$b(fi$srmr_label),    br(), s(fi$srmr))
+      ),
+      fluidRow(column(12, tags$b("chi2: "), chi_str)),
+      fluidRow(column(12, em(class = "hint", interpret_fit(fi))))
+    )
+  }
 }
 
 shinyApp(ui, server)
