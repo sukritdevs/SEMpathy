@@ -2070,6 +2070,245 @@ server <- function(input, output, session) {
     cat(summarise_modsem(rv$modsem_result$fit, rv$modsem_result$method))
   })
 
+  observeEvent(input$run_simple_slopes_btn, {
+    req(rv$modsem_result)
+    slopes <- run_simple_slopes(rv$modsem_result$fit,
+                                rv$modsem_result$x, rv$modsem_result$z, rv$modsem_result$y)
+    if (!is.null(slopes$error)) {
+      showNotification(slopes$error, type = "error", duration = 25)
+      rv$simple_slopes <- NULL
+    } else {
+      rv$simple_slopes <- slopes
+      showNotification("Simple slopes computed.", type = "message")
+    }
+  })
+
+  output$slope_diff_test_ui <- renderUI({
+    req(rv$simple_slopes)
+    ss  <- rv$simple_slopes
+    dt  <- run_difference_test(ss)
+    bfmt <- function(v) if (is.na(v)) "—" else sprintf("%.3f", v)
+    pfmt <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+
+    note <- if (is.na(dt$se_delta))
+      tags$small(class = "hint",
+        "SE unavailable — difference test requires vcov() access (use PI methods for full SE output).",
+        " The interaction beta_XZ itself can be read from the moderation summary above.")
+    else NULL
+
+    tagList(DTOutput("slope_diff_table"), note)
+  })
+
+  output$slope_diff_table <- renderDT({
+    req(rv$simple_slopes)
+    ss <- rv$simple_slopes; dt <- run_difference_test(ss)
+    bfmt <- function(v) if (is.na(v)) "—" else sprintf("%.3f", v)
+    pfmt <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+    tbl <- data.frame(
+      Test      = "Slope(high) - Slope(low)",
+      `2xb_XZ`  = bfmt(dt$delta),
+      SE        = bfmt(dt$se_delta),
+      t         = bfmt(dt$t_delta),
+      p         = pfmt(dt$p_delta),
+      Sig       = sig_stars(dt$p_delta),
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    datatable(tbl, options = list(dom = "t"), rownames = FALSE) |> style_sig("Sig")
+  })
+
+  output$simple_slopes_ui <- renderUI({
+    req(rv$simple_slopes)
+    ss     <- rv$simple_slopes
+    bfmt   <- function(v) if (is.na(v)) "—" else sprintf("%.3f", v)
+    pfmt   <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+    has_se <- !is.na(ss$se_low)
+
+    levels_to_show <- if (isTRUE(input$slopes_show_mean))
+      c("low","mean","high") else c("low","high")
+
+    labels <- c(
+      low  = sprintf("Low %s (-1 SD)", ss$z_var),
+      mean = sprintf("Mean %s (0 SD)",  ss$z_var),
+      high = sprintf("High %s (+1 SD)", ss$z_var)
+    )
+    slopes_v <- c(low = ss$slope_low, mean = ss$slope_mean, high = ss$slope_high)
+    ses_v    <- c(low = ss$se_low,    mean = ss$se_mean,    high = ss$se_high)
+    ts_v     <- c(low = ss$t_low,     mean = ss$t_mean,     high = ss$t_high)
+    ps_v     <- c(low = ss$p_low,     mean = ss$p_mean,     high = ss$p_high)
+
+    note <- if (!has_se)
+      "Note: SEs unavailable for DA methods (LMS/QML) without VCV access. Slope estimates remain valid."
+    else
+      sprintf("b_XZ (interaction) = %.3f. Slope = b_X + b_XZ * Z_level.", ss$b_xz)
+
+    tagList(DTOutput("ss_table"), br(), p(class = "hint", note))
+  })
+
+  output$ss_table <- renderDT({
+    req(rv$simple_slopes)
+    ss <- rv$simple_slopes
+    bfmt <- function(v) if (is.na(v)) "—" else sprintf("%.3f", v)
+    pfmt <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+
+    levels_to_show <- if (isTRUE(input$slopes_show_mean))
+      c("low","mean","high") else c("low","high")
+
+    labels <- c(
+      low  = sprintf("Low %s (-1 SD)", ss$z_var),
+      mean = sprintf("Mean %s (0 SD)",  ss$z_var),
+      high = sprintf("High %s (+1 SD)", ss$z_var)
+    )
+    slopes_v <- c(low = ss$slope_low, mean = ss$slope_mean, high = ss$slope_high)
+    ses_v    <- c(low = ss$se_low,    mean = ss$se_mean,    high = ss$se_high)
+    ts_v     <- c(low = ss$t_low,     mean = ss$t_mean,     high = ss$t_high)
+    ps_v     <- c(low = ss$p_low,     mean = ss$p_mean,     high = ss$p_high)
+
+    tbl <- data.frame(
+      `Moderator level` = labels[levels_to_show],
+      `Slope (b_X)`     = sapply(slopes_v[levels_to_show], bfmt),
+      SE                = sapply(ses_v[levels_to_show], bfmt),
+      t                 = sapply(ts_v[levels_to_show], bfmt),
+      p                 = sapply(ps_v[levels_to_show], pfmt),
+      Sig               = sapply(ps_v[levels_to_show], sig_stars),
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    datatable(tbl, options = list(dom = "t"), rownames = FALSE) |> style_sig("Sig")
+  })
+
+  output$simple_slopes_plot <- renderPlot({
+    req(rv$simple_slopes)
+    tryCatch(
+      plot_simple_slopes(rv$simple_slopes,
+                         rv$simple_slopes$x_var, rv$simple_slopes$z_var, rv$simple_slopes$y_var,
+                         show_mean = isTRUE(input$slopes_show_mean),
+                         show_ci   = isTRUE(input$slopes_show_ci)),
+      error = function(e) { plot.new(); text(0.5, 0.5, e$message, cex = 1.0) }
+    )
+  })
+
+  observeEvent(input$run_jn_btn, {
+    req(rv$simple_slopes)
+    alpha <- input$jn_alpha %||% 0.05
+    jn    <- run_johnson_neyman(rv$simple_slopes, alpha = alpha)
+    rv$jn_result <- jn
+    if (!is.null(jn$error)) {
+      showNotification(jn$error, type = "warning", duration = 20)
+    } else {
+      pts <- jn$jn_points
+      msg <- if (is.null(pts) || length(pts) == 0)
+        "J-N analysis complete: no significance transition points found."
+      else
+        sprintf("J-N points at %s (alpha = %.2f).",
+                paste(sprintf("%.3f", pts), collapse = " and "), alpha)
+      showNotification(msg, type = "message", duration = 10)
+    }
+  })
+
+  output$jn_result_ui <- renderUI({
+    req(rv$jn_result)
+    jn <- rv$jn_result
+    if (!is.null(jn$error)) return(div(class = "alert alert-warning", jn$error))
+    pts <- jn$jn_points
+    if (is.null(pts) || length(pts) == 0) {
+      return(p(class = "hint",
+               "No J-N transition points found. The effect of X on Y may be non-significant",
+               " throughout the observed range of Z, or significant everywhere."))
+    }
+    bfmt <- function(v) sprintf("%.4f", v)
+    p(style = "font-size:12px;",
+      tags$b("Johnson-Neyman significance boundary points: "),
+      paste(bfmt(pts), collapse = " and "),
+      sprintf(" (alpha = %.3f, z_crit = +/-%.2f).", jn$alpha, jn$z_crit),
+      " The shaded green region in the plot below shows where X->Y is significant at this alpha level."
+    )
+  })
+
+  output$jn_plot <- renderPlot({
+    req(rv$jn_result, rv$simple_slopes, rv$modsem_result)
+    z_var <- rv$modsem_result$z
+    z_obs <- if (!is.null(rv$df) && z_var %in% names(rv$df)) rv$df[[z_var]] else NULL
+    tryCatch(
+      plot_johnson_neyman(rv$jn_result, z_var,
+                          rv$modsem_result$x, rv$modsem_result$y, z_obs),
+      error = function(e) { plot.new(); text(0.5, 0.5, e$message, cex = 0.9) }
+    )
+  })
+
+  # ── Multi-path moderation test ──────────────────────────────────────────────
+
+  # W-only moderator select for multi-path (paths come from rv$med_paths)
+  output$multipath_w_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("multipath_w", "W (moderator):", choices = names(rv$latent_vars))
+  })
+
+  # Preview of paths that will be tested
+  output$multipath_paths_preview_ui <- renderUI({
+    if (is.null(rv$med_paths) || length(rv$med_paths) == 0)
+      return(p(class = "hint",
+               "No mediation chains defined yet. Set up a mediation model in Tab 4 first."))
+    paths <- enumerate_moderation_paths(rv$med_paths)
+    labels <- sapply(paths, `[[`, "label")
+    tagList(
+      p(class = "hint", sprintf("Paths to test (%d total):", length(labels))),
+      tags$ul(lapply(labels, tags$li))
+    )
+  })
+
+  observeEvent(input$run_multipath_btn, {
+    req(rv$df, rv$cfa_model, input$multipath_w)
+    if (is.null(rv$med_paths) || length(rv$med_paths) == 0) {
+      showNotification("No mediation chains defined. Set up mediation in Tab 4 first.", type = "warning")
+      return()
+    }
+    w      <- input$multipath_w
+    method <- input$multipath_method %||% DEFAULT_MODSEM_METHOD
+    paths  <- enumerate_moderation_paths(rv$med_paths)
+
+    if (length(paths) == 0) {
+      showNotification("Could not enumerate paths from mediation setup.", type = "warning"); return()
+    }
+    if (any(sapply(paths, function(p) p$x == w || p$y == w))) {
+      showNotification("W (moderator) must be different from X and Y in each path.", type = "warning"); return()
+    }
+
+    results <- list()
+    fits    <- list()
+    withProgress(
+      message = sprintf("Testing W on %d paths...", length(paths)),
+      detail  = "Running separate modsem models. Please wait.",
+      value   = 0.05, {
+        for (i in seq_along(paths)) {
+          pth <- paths[[i]]
+          setProgress(i / length(paths) * 0.9,
+                      detail = sprintf("Path %d/%d: %s", i, length(paths), pth$label))
+          res <- test_moderated_path(rv$cfa_model, rv$df, rv$ordinal_cols,
+                                     y_var = pth$y, x_var = pth$x, w_var = w,
+                                     modsem_method = method)
+          results[[i]] <- res
+          fits[[pth$label]] <- list(fit = res$fit, x = pth$x, z = w, y = pth$y, label = pth$label)
+        }
+        setProgress(1)
+      }
+    )
+
+    bfmt <- function(v) if (is.null(v) || is.na(v)) "—" else sprintf("%.4f", v)
+    pfmt <- function(p) if (is.null(p) || is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+    tbl_rows <- lapply(seq_along(paths), function(i) {
+      lbl <- paths[[i]]$label; res <- results[[i]]
+      if (!is.null(res$error))
+        data.frame(Path=lbl, `Interaction (b)`="Error", SE=res$error, t="—", p="—", Sig="—",
+                   check.names=FALSE, stringsAsFactors=FALSE)
+      else
+        data.frame(Path=lbl, `Interaction (b)`=bfmt(res$est), SE=bfmt(res$se),
+                   t=bfmt(res$t), p=pfmt(res$p), Sig=sig_stars(res$p),
+                   check.names=FALSE, stringsAsFactors=FALSE)
+    })
+    rv$multipath_result <- do.call(rbind, tbl_rows)
+    rv$multipath_fits   <- fits
+    showNotification("Multi-path moderation test complete.", type = "message")
+  })
+
   output$cfa_inv_fit_table <- renderDT({
     req(rv$invariance_result, rv$invariance_result$fit_table)
     render_inv_fit_dt(rv$invariance_result$fit_table)
