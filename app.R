@@ -1559,6 +1559,18 @@ server <- function(input, output, session) {
     }
   }
 
+  cfa_download_handler <- function(file) {
+    req(rv$cfa_fit)
+    tryCatch({
+      out_dir <- generate_cfa_output_dir(rv$cfa_fit, rv$latent_vars, rv$cfa_extra,
+                                          rv$estimator, rv$missing_choice)
+      robust_zip(file, out_dir)
+    }, error = function(e) {
+      showNotification(paste("CFA export error:", e$message), type = "error", duration = 20)
+      writeLines(c("Export error:", e$message), file)
+    })
+  }
+
   output$download_cfa_results <- downloadHandler(
     filename = function() paste0("cfa_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
     content  = cfa_download_handler
@@ -1569,9 +1581,51 @@ server <- function(input, output, session) {
     content  = cfa_download_handler
   )
 
+  observeEvent(input$proceed_to_sem_btn, {
+    req(rv$cfa_fit)
+    rv$sem_model <- rv$cfa_model
+    rv$sem_extra <- character(0)
+    rv$gui_paths <- character(0)
+    updateTextAreaInput(session, "sem_paths", value = "")
+    updateNavbarPage(session, "main_tabs", selected = "tab_sem")
+  })
+
+  # ── Tab 4: SEM ─────────────────────────────────────────────────────────────
+
+  output$sem_path_pred_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("sem_pred", "Predictor(s):", choices = names(rv$latent_vars), multiple = TRUE)
+  })
+
   output$sem_path_out_ui <- renderUI({
     req(rv$latent_vars)
     selectInput("sem_out", "Outcome:", choices = rev(names(rv$latent_vars)))
+  })
+
+  observeEvent(input$add_path_btn, {
+    pred <- input$sem_pred; out <- input$sem_out
+    if (is.null(pred) || length(pred) == 0 || is.null(out)) return()
+    new_path <- paste0(out, " ~ ", paste(pred, collapse = " + "))
+    rv$gui_paths <- c(rv$gui_paths, new_path)
+    cur   <- trimws(input$sem_paths %||% "")
+    lines <- Filter(nchar, trimws(strsplit(cur, "\n")[[1]]))
+    idx   <- grep(paste0("^\\s*", out, "\\s*~\\s"), lines)
+    if (length(idx) > 0) {
+      old_preds <- trimws(gsub(paste0("^\\s*", out, "\\s*~\\s*"), "", lines[idx[1]]))
+      all_preds <- unique(c(trimws(strsplit(old_preds, "\\s*\\+\\s*")[[1]]), pred))
+      lines[idx[1]] <- paste0(out, " ~ ", paste(all_preds, collapse = " + "))
+    } else lines <- c(lines, new_path)
+    updateTextAreaInput(session, "sem_paths", value = paste(lines, collapse = "\n"))
+  })
+
+  observeEvent(input$add_cov_btn, {
+    pred <- input$sem_pred; out <- input$sem_out
+    if (is.null(pred) || length(pred) == 0 || is.null(out)) return()
+    cov_str <- paste0(out, " ~~ ", pred[1])
+    rv$gui_paths <- c(rv$gui_paths, cov_str)
+    cur   <- trimws(input$sem_paths %||% "")
+    lines <- Filter(nchar, trimws(strsplit(cur, "\n")[[1]]))
+    updateTextAreaInput(session, "sem_paths", value = paste(c(lines, cov_str), collapse = "\n"))
   })
 
   observeEvent(input$clear_gui_paths_btn, {
@@ -1579,9 +1633,164 @@ server <- function(input, output, session) {
     updateTextAreaInput(session, "sem_paths", value = "")
   })
 
+  output$gui_paths_display <- renderUI({
+    gp <- rv$gui_paths
+    if (length(gp) == 0) return(tags$small(class = "hint", "None yet."))
+    tagList(lapply(gp, function(p)
+      div(style = "font-family:monospace; font-size:12px; padding:1px 0;", p)
+    ))
+  })
+
+  observeEvent(input$fit_sem_btn, {
+    req(rv$df, rv$latent_vars)
+    struct <- trimws(input$sem_paths %||% "")
+    if (!nzchar(struct)) { showNotification("Enter structural paths first.", type = "warning"); return() }
+    full_model <- paste(c(rv$cfa_model, struct), collapse = "\n")
+    rv$sem_model <- full_model
+    result <- fit_sem_model(full_model, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice)
+    if (is_lav(result)) {
+      rv$sem_fit   <- result
+      rv$sem_extra <- character(0)
+      showNotification("SEM fitted.", type = "message")
+    } else showNotification(paste("SEM error:", result$error), type = "error", duration = 20)
+  })
+
   output$sem_fit_ui <- renderUI({
     req(rv$sem_fit)
     fit_row_ui(get_fit_indices(rv$sem_fit), "Full SEM")
+  })
+
+  output$sem_paths_table <- renderDT({
+    req(rv$sem_fit)
+    sp <- get_sem_paths(rv$sem_fit, names(rv$latent_vars))
+    if (is.null(sp)) return(datatable(data.frame(Info = "No structural paths found.")))
+    datatable(sp, options = list(dom = "t", pageLength = 30), rownames = FALSE) |>
+      style_sig("Sig")
+  })
+
+  output$sem_mi_table <- renderDT({
+    req(rv$sem_fit)
+    mi <- get_structural_mi(rv$sem_fit, names(rv$latent_vars), rv$sem_extra)
+    if (is.null(mi)) return(datatable(data.frame(Info = "No structural MI > threshold.")))
+    datatable(mi, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+  })
+
+  observeEvent(input$run_sem_mi_btn, {
+    req(rv$sem_fit)
+    mi <- get_structural_mi(rv$sem_fit, names(rv$latent_vars), rv$sem_extra)
+    if (is.null(mi)) { showNotification("No MI above threshold.", type = "message"); return() }
+    new_p         <- mi$Parameter[1]
+    rv$sem_extra  <- c(rv$sem_extra, new_p)
+    new_model     <- paste(c(rv$sem_model, new_p), collapse = "\n")
+    result <- fit_sem_model(new_model, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice)
+    if (is_lav(result)) {
+      rv$sem_fit   <- result
+      rv$sem_model <- new_model
+      showNotification(paste("Added:", new_p), type = "message")
+    } else showNotification(paste("Error:", result$error), type = "error", duration = 20)
+  })
+
+  # ── Model Registry ─────────────────────────────────────────────────────────
+
+  observeEvent(input$save_model_btn, {
+    req(rv$sem_fit)
+    nm <- trimws(input$model_name %||% "")
+    if (!nzchar(nm)) {
+      showNotification("Enter a model name before saving.", type = "warning"); return()
+    }
+    fi <- get_fit_indices(rv$sem_fit)
+    fm_all <- tryCatch(lavaan::fitMeasures(rv$sem_fit, c("aic","bic")), error = function(e) c(aic=NA,bic=NA))
+    n_par  <- tryCatch(lavaan::fitMeasures(rv$sem_fit, "npar"), error = function(e) NA_real_)
+    entry  <- list(
+      name     = nm,
+      fit      = rv$sem_fit,
+      model    = rv$sem_model,
+      cfi      = round(fi$cfi,   3),
+      tli      = round(fi$tli,   3),
+      rmsea    = round(fi$rmsea, 3),
+      srmr     = round(fi$srmr,  3),
+      aic      = round(unname(fm_all["aic"]), 2),
+      bic      = round(unname(fm_all["bic"]), 2),
+      n_params = unname(n_par),
+      status   = evaluate_fit(fi)
+    )
+    rv$model_registry[[nm]] <- entry
+    showNotification(paste("Model saved:", nm), type = "message")
+  })
+
+  output$model_registry_table <- renderDT({
+    reg <- rv$model_registry
+    if (length(reg) == 0) return(datatable(data.frame(Info = "No saved models yet.")))
+    tbl <- do.call(rbind, lapply(reg, function(e) {
+      data.frame(Name = e$name, CFI = e$cfi, TLI = e$tli, RMSEA = e$rmsea,
+                 SRMR = e$srmr, AIC = e$aic, BIC = e$bic,
+                 N_params = e$n_params, Status = e$status,
+                 stringsAsFactors = FALSE)
+    }))
+    datatable(tbl, options = list(dom = "t", pageLength = 20), rownames = FALSE)
+  })
+
+  output$lrt_model1_ui <- renderUI({
+    req(rv$model_registry)
+    nms <- names(rv$model_registry)
+    if (length(nms) < 2) return(p(class = "hint", "Save at least 2 models."))
+    selectInput("lrt_m1", "Model 1 (constrained):", choices = nms)
+  })
+
+  output$lrt_model2_ui <- renderUI({
+    req(rv$model_registry)
+    nms <- names(rv$model_registry)
+    if (length(nms) < 2) return(NULL)
+    selectInput("lrt_m2", "Model 2 (unconstrained):", choices = rev(nms))
+  })
+
+  observeEvent(input$lrt_btn, {
+    req(rv$model_registry, input$lrt_m1, input$lrt_m2)
+    m1_nm <- input$lrt_m1; m2_nm <- input$lrt_m2
+    if (m1_nm == m2_nm) { showNotification("Select two different models.", type = "warning"); return() }
+    m1 <- rv$model_registry[[m1_nm]]
+    m2 <- rv$model_registry[[m2_nm]]
+    if (is.null(m1) || is.null(m2)) return()
+    result <- tryCatch({
+      lrt <- lavaan::lavTestLRT(m1$fit, m2$fit)
+      list(table = lrt)
+    }, error = function(e) list(error = e$message))
+    if (!is.null(result$error)) {
+      showNotification(paste("LRT error:", result$error), type = "error", duration = 20)
+    } else {
+      rv$lrt_result <- list(table = result$table, m1 = m1_nm, m2 = m2_nm)
+      showNotification("LRT complete.", type = "message")
+    }
+  })
+
+  output$lrt_result_ui <- renderUI({
+    req(rv$lrt_result)
+    lrt_df <- tryCatch(as.data.frame(rv$lrt_result$table), error = function(e) NULL)
+    if (is.null(lrt_df)) return(div(class = "alert alert-danger", "LRT result unavailable."))
+    tagList(
+      br(),
+      h6(sprintf("LRT: %s vs. %s", rv$lrt_result$m1, rv$lrt_result$m2)),
+      DTOutput("lrt_table")
+    )
+  })
+
+  output$lrt_table <- renderDT({
+    req(rv$lrt_result)
+    lrt_df <- tryCatch(as.data.frame(rv$lrt_result$table), error = function(e) NULL)
+    if (is.null(lrt_df)) return(datatable(data.frame()))
+    # Round numeric columns
+    for (col in names(lrt_df)) {
+      if (is.numeric(lrt_df[[col]])) lrt_df[[col]] <- round(lrt_df[[col]], 4)
+    }
+    datatable(lrt_df, options = list(dom = "t", pageLength = 10), rownames = TRUE)
+  })
+
+  # ── Mediation UI ───────────────────────────────────────────────────────────
+
+  # Simple mediation selects
+  output$med_x_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("med_x", "X (predictor):", choices = names(rv$latent_vars))
   })
   output$med_m_ui <- renderUI({
     req(rv$latent_vars)
@@ -1591,6 +1800,12 @@ server <- function(input, output, session) {
     req(rv$latent_vars)
     selectInput("med_y", "Y (outcome):", choices = rev(names(rv$latent_vars)))
   })
+
+  # Parallel mediation selects
+  output$par_med_x_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("par_med_x", "X (predictor):", choices = names(rv$latent_vars))
+  })
   output$par_med_ms_ui <- renderUI({
     req(rv$latent_vars)
     checkboxGroupInput("par_med_ms", "M variables (select 2+):", choices = names(rv$latent_vars))
@@ -1598,6 +1813,12 @@ server <- function(input, output, session) {
   output$par_med_y_ui <- renderUI({
     req(rv$latent_vars)
     selectInput("par_med_y", "Y (outcome):", choices = rev(names(rv$latent_vars)))
+  })
+
+  # Serial mediation selects
+  output$ser_med_x_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("ser_med_x", "X:", choices = names(rv$latent_vars))
   })
   output$ser_med_m1_ui <- renderUI({
     req(rv$latent_vars)
