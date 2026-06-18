@@ -1,0 +1,18 @@
+Package: SEMpathy
+Title: SEMpathy – SEM Analysis App
+Version: 1.0.0
+Description: Structural Equation Modelling pipeline with CFA, mediation, moderation, and measurement invariance.
+Depends: R (>= 4.1.0)
+Imports:
+    shiny,
+    DT,
+    lavaan,
+    semPlot,
+    modsem,
+    readr,
+    readxl,
+    dplyr,
+    nortest,
+    psych,
+    semTools,
+    ggplot2
