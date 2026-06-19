@@ -723,129 +723,154 @@ ui <- navbarPage(
 
   # ── Tab 5: Moderation ──────────────────────────────────────────────────────
   tabPanel("5 · Moderation", value = "tab_moderation",
-    sidebarLayout(
-      sidebarPanel(width = 4,
-        h5("Variables"),
-        uiOutput("mod_var_selects_ui"),
-        hr(),
-        h5("Estimation method"),
-        tags$p(class = "hint",
-          "DA methods estimate the interaction using numerical integration and are generally more accurate.",
-          " PI methods build product indicators directly in the lavaan model."),
-        selectInput("modsem_method", NULL,
-          choices = list(
-            `Distribution Analytic (DA)` = c(
-              "QML — Quasi-Maximum Likelihood (default)" = "qml",
-              "LMS — Latent Moderated Structural"        = "lms"
-            ),
-            `Product Indicator (PI)` = c(
-              "CA — Constrained Approach"       = "ca",
-              "Double Mean-Centering"           = "dblcent",
-              "UCA — Unconstrained"             = "uca",
-              "RCA — Reliability-Corrected"     = "rca",
-              "PI — Product Indicators (raw)"   = "pind"
-            )
-          ),
-          selected = DEFAULT_MODSEM_METHOD
-        ),
-        uiOutput("modsem_method_desc_ui"),
-        conditionalPanel("input.modsem_method == 'lms'",
-          sliderInput("lms_nodes",   "Quadrature nodes:", 12, 64, 24, step = 4),
-          checkboxInput("lms_adaptive",  "Adaptive quadrature", FALSE),
-          checkboxInput("lms_robust_se", "Robust SE", FALSE)
-        ),
-        conditionalPanel("input.modsem_method == 'qml'",
-          checkboxInput("qml_robust_se", "Robust SE", FALSE)
-        ),
-        br(),
-        actionButton("fit_modsem_btn", "Run Moderation",
-                     class = "btn-success btn-block")
-      ),
-      mainPanel(width = 8,
-        h5("Moderation results:"),
-        verbatimTextOutput("modsem_summary"),
+    br(),
+    tabsetPanel(type = "pills", id = "mod_mode_tabs",
 
-        hr(),
-        # ── Multi-path moderation (right after single-path results) ──────────
-        div(class = "result-card",
-          h5("Multi-path Moderation Test"),
-          p(class = "hint",
-            "Automatically tests a moderator W on every path of your mediation setup (from Tab 4).",
-            " Paths are auto-enumerated from the mediation chains you defined.",
-            " If no mediation is set up, go to Tab 4 first."),
-          uiOutput("multipath_paths_preview_ui"),
-          fluidRow(
-            column(5, uiOutput("multipath_w_ui")),
-            column(5,
-              selectInput("multipath_method", "modsem method:",
-                choices = list(
-                  `Distribution Analytic (DA)` = c(
-                    "QML — Quasi-Maximum Likelihood" = "qml",
-                    "LMS — Latent Moderated Structural" = "lms"
-                  ),
-                  `Product Indicator (PI)` = c(
-                    "CA — Constrained Approach" = "ca",
-                    "Double Mean-Centering"     = "dblcent",
-                    "UCA — Unconstrained"       = "uca",
-                    "RCA — Reliability-Corrected" = "rca",
-                    "PI — Product Indicators (raw)" = "pind"
-                  )
+      # ── Tab A: Single Path ──────────────────────────────────────────────────
+      tabPanel("Single Path", value = "mod_single",
+        br(),
+        sidebarLayout(
+          sidebarPanel(width = 4,
+            h5("Variables"),
+            uiOutput("mod_var_selects_ui"),
+            hr(),
+            h5("Estimation method"),
+            tags$p(class = "hint",
+              "DA methods estimate the interaction via numerical integration (more accurate).",
+              " PI methods build product indicators directly in the lavaan model."),
+            selectInput("modsem_method", NULL,
+              choices = list(
+                `Distribution Analytic (DA)` = c(
+                  "QML — Quasi-Maximum Likelihood (default)" = "qml",
+                  "LMS — Latent Moderated Structural"        = "lms"
                 ),
-                selected = DEFAULT_MODSEM_METHOD
-              )
+                `Product Indicator (PI)` = c(
+                  "CA — Constrained Approach"       = "ca",
+                  "Double Mean-Centering"           = "dblcent",
+                  "UCA — Unconstrained"             = "uca",
+                  "RCA — Reliability-Corrected"     = "rca",
+                  "PI — Product Indicators (raw)"   = "pind"
+                )
+              ),
+              selected = DEFAULT_MODSEM_METHOD
             ),
-            column(2, br(), br(),
-              actionButton("run_multipath_btn", "Test All Paths",
-                           class = "btn-success btn-block")
-            )
-          ),
-          br(),
-          DTOutput("multipath_table"),
-          br(),
-          uiOutput("multipath_slopes_panel_ui")
-        ),
-
-        hr(),
-        h5("Post-hoc: simple slopes analysis"),
-        tags$p(class = "hint",
-          "Tests the effect of X on Y at low (-1 SD), mean (0 SD), and high (+1 SD) levels of Z.",
-          " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-        fluidRow(
-          column(4,
+            uiOutput("modsem_method_desc_ui"),
+            conditionalPanel("input.modsem_method == 'lms'",
+              sliderInput("lms_nodes", "Quadrature nodes:", 12, 64, 24, step = 4),
+              tags$p(class = "hint",
+                "Quadrature nodes control the number of integration points used to approximate",
+                " the interaction distribution. More nodes = higher accuracy but slower.",
+                " 24 is adequate for most models; increase to 48+ if estimates seem unstable."),
+              checkboxInput("lms_adaptive",
+                tags$span("Adaptive quadrature",
+                  tags$small(class="hint", " — concentrates nodes where the integrand is largest; often more efficient than fixed quadrature.")),
+                FALSE),
+              checkboxInput("lms_robust_se", "Robust SE", FALSE)
+            ),
+            conditionalPanel("input.modsem_method == 'qml'",
+              checkboxInput("qml_robust_se", "Robust SE", FALSE)
+            ),
+            br(),
+            actionButton("fit_modsem_btn", "Run Moderation",
+                         class = "btn-success btn-block"),
+            hr(),
+            h5("Simple slopes & JN"),
+            tags$p(class = "hint",
+              "Simple slopes and Johnson-Neyman require standard errors (SEs).",
+              " DA methods (QML/LMS) may not provide vcov access — if SEs are unavailable,",
+              " switch to a PI method (e.g., Double Mean-Centering) for these analyses."),
+            checkboxInput("slopes_show_mean", "Show mean level (0 SD) line", FALSE),
+            checkboxInput("slopes_show_ci",   "Show 95% CI ribbons", FALSE),
+            numericInput("jn_alpha", "JN alpha:", 0.05, min = 0.001, max = 0.20, step = 0.01),
             actionButton("run_simple_slopes_btn", "Run Simple Slopes",
-                         class = "btn-info btn-block")
-          ),
-          column(4,
-            checkboxInput("slopes_show_mean", "Show mean level (0 SD) line", FALSE)
-          ),
-          column(4,
-            checkboxInput("slopes_show_ci", "Show 95% CI ribbons", FALSE)
-          )
-        ),
-        br(),
-        h6("Slope difference test (high vs. low):"),
-        uiOutput("slope_diff_test_ui"),
-        br(),
-        h6("Simple slopes:"),
-        uiOutput("simple_slopes_ui"),
-        br(),
-        plotOutput("simple_slopes_plot", height = "420px"),
-        hr(),
-        h5("Johnson-Neyman: region of significance"),
-        tags$p(class = "hint",
-          "Identifies the range of moderator values at which the X->Y slope crosses the significance threshold.",
-          " Requires standard errors (works for PI methods; may fail for DA methods)."),
-        fluidRow(
-          column(4,
+                         class = "btn-info btn-block"),
+            br(), br(),
             actionButton("run_jn_btn", "Run Johnson-Neyman", class = "btn-info btn-block")
           ),
-          column(4,
-            numericInput("jn_alpha", "Alpha:", 0.05, min = 0.001, max = 0.20, step = 0.01)
+          mainPanel(width = 8,
+            h5("Moderation results:"),
+            verbatimTextOutput("modsem_summary"),
+            hr(),
+            h5("Simple slopes"),
+            tags$p(class = "hint",
+              "Tests the effect of X on Y at low (-1 SD), mean (0 SD), and high (+1 SD) levels of Z.",
+              " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+            h6("Slope difference test (high vs. low):"),
+            uiOutput("slope_diff_test_ui"),
+            br(),
+            h6("Slopes at each level of Z:"),
+            uiOutput("simple_slopes_ui"),
+            br(),
+            plotOutput("simple_slopes_plot", height = "420px"),
+            hr(),
+            h5("Johnson-Neyman: region of significance"),
+            tags$p(class = "hint",
+              "Identifies the moderator range where the X→Y slope crosses significance.",
+              " Requires SEs — works for PI methods; may fail for DA methods."),
+            uiOutput("jn_result_ui"),
+            plotOutput("jn_plot", height = "380px"),
+            br(),
+            div(style = "text-align:right;",
+              actionButton("goto_export_btn", "Next: Export →", class = "btn-primary")
+            )
           )
-        ),
+        )
+      ),
+
+      # ── Tab B: Multi-Path ──────────────────────────────────────────────────
+      tabPanel("Multi-Path", value = "mod_multi",
         br(),
-        uiOutput("jn_result_ui"),
-        plotOutput("jn_plot", height = "380px")
+        sidebarLayout(
+          sidebarPanel(width = 4,
+            h5("Path source"),
+            radioButtons("mp_mode", NULL,
+              choices = c("From mediation setup (Tab 4)" = "mediation",
+                          "Specify paths manually"       = "manual"),
+              selected = "mediation"
+            ),
+            conditionalPanel("input.mp_mode == 'manual'",
+              tags$p(class = "hint",
+                "Choose the outcome (Y) and which predictors whose paths to Y to moderate.",
+                " E.g. TPB: Y = Intention, Xs = Attitude + SN + PBC."),
+              uiOutput("mp_manual_y_ui"),
+              uiOutput("mp_manual_xs_ui")
+            ),
+            hr(),
+            h5("Moderator & method"),
+            uiOutput("multipath_w_ui"),
+            selectInput("multipath_method", "modsem method:",
+              choices = list(
+                `Distribution Analytic (DA)` = c(
+                  "QML — Quasi-Maximum Likelihood" = "qml",
+                  "LMS — Latent Moderated Structural" = "lms"
+                ),
+                `Product Indicator (PI)` = c(
+                  "CA — Constrained Approach"     = "ca",
+                  "Double Mean-Centering"         = "dblcent",
+                  "UCA — Unconstrained"           = "uca",
+                  "RCA — Reliability-Corrected"   = "rca",
+                  "PI — Product Indicators (raw)" = "pind"
+                )
+              ),
+              selected = DEFAULT_MODSEM_METHOD
+            ),
+            br(),
+            actionButton("run_multipath_btn", "Test All Paths",
+                         class = "btn-success btn-block")
+          ),
+          mainPanel(width = 8,
+            h5("Paths to be tested:"),
+            uiOutput("multipath_paths_preview_ui"),
+            hr(),
+            h5("Results:"),
+            tags$p(class = "hint",
+              "Each row tests whether W moderates the effect on that specific path.",
+              " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+            DTOutput("multipath_table"),
+            br(),
+            uiOutput("multipath_slopes_panel_ui")
+          )
+        )
       )
     )
   ),
@@ -865,14 +890,6 @@ ui <- navbarPage(
         wellPanel(
           h6("CFA results only"),
           downloadButton("download_cfa_zip", "Download CFA ZIP", class = "btn-default btn-block")
-        )
-      ),
-      column(4,
-        wellPanel(
-          h6("R analysis script"),
-          tags$p(class = "hint",
-            "Download a standalone .R file you can run independently to reproduce all analyses."),
-          downloadButton("download_r_code", "Download R Script", class = "btn-default btn-block")
         )
       )
     ),
@@ -1060,37 +1077,120 @@ server <- function(input, output, session) {
     )
   })
 
-  output$scales_ui <- renderUI({
+  # ── Unified LV accordion ─────────────────────────────────────────────────────
+  output$lv_accordion_ui <- renderUI({
     sg <- scale_groups_r()
-    if (length(sg) == 0) return(p("Upload data first. No detectable scale prefixes found."))
-    lapply(seq_along(sg), function(i) {
-      prefix <- names(sg)[i]; items <- sg[[prefix]]
-      wellPanel(
-        fluidRow(
-          column(9, tags$b(paste0(prefix, "  —  ", length(items), " items"))),
-          column(3, checkboxInput(paste0("lv_include_", i), "Include this scale", TRUE))
+    if (length(sg) == 0)
+      return(p("Upload data first. No detectable scale prefixes found."))
+
+    hidden   <- rv$hidden_vars
+    expanded <- rv$lv_expanded
+
+    active_prefixes <- names(sg)[!names(sg) %in% hidden]
+    hidden_prefixes <- names(sg)[ names(sg) %in% hidden]
+
+    make_active_card <- function(i, prefix) {
+      items       <- sg[[prefix]]
+      is_expanded <- prefix %in% expanded
+      safe_id     <- make.names(prefix)
+      toggle_id   <- paste0("lv_toggle_", safe_id)
+      hide_id     <- paste0("hide_var_",  safe_id)
+
+      other_items <- unique(unlist(sg[names(sg) != prefix]))
+      avail_extra <- setdiff(names(rv$df %||% list()), c(items, other_items))
+
+      header <- fluidRow(
+        column(10,
+          actionButton(toggle_id,
+            label = paste0(if (is_expanded) "▼ " else "► ", prefix,
+                           " — ", length(items), " items"),
+            class = "btn-link",
+            style = "font-weight:bold; font-size:13px; padding:0; text-align:left; color:#1a237e;"
+          )
         ),
-        textInput(paste0("lv_name_", i), "Latent variable name:", value = prefix),
-        checkboxGroupInput(paste0("lv_items_", i), "Items to include:",
-                           choices = items, selected = items, inline = TRUE),
-        selectizeInput(paste0("lv_extra_items_", i), "Add extra items (optional):",
-                       choices  = setdiff(names(rv$df %||% data.frame()), items),
-                       selected = NULL, multiple = TRUE,
-                       options  = list(placeholder = "type to search columns…")),
-        hr(),
-        checkboxInput(paste0("lv_multi_", i), "This scale has multiple sub-factors", FALSE),
-        conditionalPanel(
-          condition = sprintf("input['lv_multi_%d'] == true", i),
-          helpText("One sub-factor per line:  SubfactorName: item1, item2, item3"),
-          textAreaInput(paste0("lv_subfactors_", i), NULL, rows = 3, width = "100%",
-            value = paste0(prefix, "_F1: ",
-                           paste(head(items, ceiling(length(items)/2)), collapse = ", "),
-                           "\n", prefix, "_F2: ",
-                           paste(tail(items, floor(length(items)/2)), collapse = ", "))
+        column(2,
+          div(style = "text-align:right;",
+            actionButton(hide_id, "Hide", class = "btn-xs btn-default")
           )
         )
       )
+
+      body <- if (is_expanded) {
+        tagList(
+          textInput(paste0("lv_name_", i), "LV name:", value = prefix),
+          checkboxGroupInput(paste0("lv_items_", i), "Items to include:",
+                             choices = items, selected = items, inline = TRUE),
+          if (length(avail_extra) > 0) {
+            tagList(
+              checkboxInput(paste0("lv_add_items_open_", safe_id),
+                            "+ Add more items from dataset", FALSE),
+              conditionalPanel(
+                condition = sprintf("input['lv_add_items_open_%s'] == true", safe_id),
+                checkboxGroupInput(paste0("lv_extra_items_", safe_id),
+                                   "Dataset columns not in any scale:",
+                                   choices = avail_extra, inline = TRUE)
+              )
+            )
+          } else NULL,
+          checkboxInput(paste0("lv_include_", i), "Include this scale", TRUE),
+          checkboxInput(paste0("lv_multi_", i),
+                        "✓ This scale has multiple sub-factors", FALSE),
+          conditionalPanel(
+            condition = sprintf("input['lv_multi_%d'] == true", i),
+            helpText("One sub-factor per line:  SubfactorName: item1, item2, item3"),
+            textAreaInput(paste0("lv_subfactors_", i), NULL, rows = 3, width = "100%",
+              value = paste0(prefix, "_F1: ",
+                             paste(head(items, ceiling(length(items)/2)), collapse = ", "),
+                             "\n", prefix, "_F2: ",
+                             paste(tail(items, floor(length(items)/2)), collapse = ", "))
+            )
+          )
+        )
+      } else NULL
+
+      div(class = "result-card", style = "margin-bottom:6px;", header, body)
+    }
+
+    make_hidden_card <- function(prefix) {
+      items   <- sg[[prefix]]
+      safe_id <- make.names(prefix)
+      show_id <- paste0("show_var_", safe_id)
+      div(style = "opacity:0.55; margin-bottom:4px;", class = "result-card",
+        fluidRow(
+          column(10,
+            tags$s(tags$b(prefix)),
+            tags$small(class = "hint",
+                       paste0(" (", length(items), " items) — hidden"))
+          ),
+          column(2,
+            div(style = "text-align:right;",
+              actionButton(show_id, "Show", class = "btn-xs btn-info")
+            )
+          )
+        )
+      )
+    }
+
+    active_cards <- lapply(seq_along(active_prefixes), function(k) {
+      prefix <- active_prefixes[k]
+      i      <- which(names(sg) == prefix)
+      make_active_card(i, prefix)
     })
+
+    hidden_section <- if (length(hidden_prefixes) > 0) {
+      tagList(
+        hr(),
+        h6(paste0("Hidden scales (", length(hidden_prefixes),
+                  ") — click Show to restore:")),
+        tagList(lapply(hidden_prefixes, make_hidden_card))
+      )
+    } else NULL
+
+    tagList(
+      h5("Scale configuration"),
+      tagList(active_cards),
+      hidden_section
+    )
   })
 
   observeEvent(input$confirm_scales_btn, {
