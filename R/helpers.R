@@ -139,17 +139,29 @@ get_model_implied_reliability <- function(cfa_fit) {
     return(list(error = "semTools not installed. Run: install.packages('semTools')"))
   tryCatch({
     rel <- semTools::reliability(cfa_fit)
+    # rel is a matrix: rows = metrics (alpha, omega, ...), cols = factors
+    # Transpose so factors are rows, metrics are columns
     rel_df <- as.data.frame(t(rel))
     rel_df$Factor <- rownames(rel_df)
     rownames(rel_df) <- NULL
-    cols_keep <- intersect(c("Factor","alpha","omega","omega2","omega3","avevar"), names(rel_df))
-    rel_df <- rel_df[, cols_keep, drop = FALSE]
-    col_rename <- c(alpha = "Alpha (model)", omega = "Omega_h", omega2 = "Omega_t",
-                    omega3 = "Omega_total", avevar = "AVE")
+
+    # semTools versions differ in exact names; handle both alpha and alpha.ord
+    # omega3 = omega_t (total); omega = omega_h (hierarchical); omega2 = partial hierarchical (omit)
+    # Prefer "alpha" column, fall back to "alpha.ord"
+    if (!"alpha" %in% names(rel_df) && "alpha.ord" %in% names(rel_df))
+      names(rel_df)[names(rel_df) == "alpha.ord"] <- "alpha"
+
+    # Keep only the meaningful columns; drop omega2 (partial hierarchical — confusing for users)
+    cols_want   <- c("Factor", "alpha", "omega", "omega3", "avevar")
+    cols_keep   <- intersect(cols_want, names(rel_df))
+    rel_df      <- rel_df[, cols_keep, drop = FALSE]
+
+    col_rename  <- c(alpha = "α (Cronbach)", omega = "ω_h (hierarchical)",
+                     omega3 = "ω_t (total)", avevar = "AVE")
     names(rel_df) <- ifelse(names(rel_df) %in% names(col_rename),
                             col_rename[names(rel_df)], names(rel_df))
     for (nm in setdiff(names(rel_df), "Factor"))
-      rel_df[[nm]] <- round(as.numeric(rel_df[[nm]]), 3)
+      rel_df[[nm]] <- round(suppressWarnings(as.numeric(rel_df[[nm]])), 3)
     rel_df
   }, error = function(e) list(error = e$message))
 }
@@ -442,8 +454,8 @@ get_factor_loadings <- function(fit_obj) {
     B        = round(ld$est,     3),
     SE       = round(ld$se,      3),
     p        = sapply(ld$pvalue, pfmt),
-    Sig      = sapply(ld$pvalue, sig_stars),
     Beta     = round(ld$std.all, 3),
+    Sig      = sapply(ld$pvalue, sig_stars),
     Strength = sapply(abs(ld$std.all), function(l) {
       if (is.na(l)) "—" else if (l >= .70) "Strong" else if (l >= .40) "Moderate" else "Weak"
     }),
@@ -485,8 +497,8 @@ get_sem_paths <- function(fit_obj, latent_names) {
     B        = round(st$est,     3),
     SE       = round(st$se,      3),
     p        = sapply(st$pvalue, pfmt),
-    Sig      = sapply(st$pvalue, sig_stars),
     Beta     = round(st$std.all, 3),
+    Sig      = sapply(st$pvalue, sig_stars),
     stringsAsFactors = FALSE, row.names = NULL
   )
 }
@@ -1291,6 +1303,30 @@ generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
     writeLines(modsem_result$model_string, file.path(tmp, "08_modsem_syntax.txt"))
   }
 
+  # ── Simple slopes plot ───────────────────────────────────────────────────────
+  if (!is.null(slopes_result) && is.null(slopes_result$error)) {
+    tryCatch({
+      grDevices::png(file.path(tmp, "10b_simple_slopes_plot.png"),
+                     width = 1400, height = 900, res = 130)
+      print(plot_simple_slopes(slopes_result,
+                               slopes_result$x_var, slopes_result$z_var, slopes_result$y_var,
+                               show_mean = FALSE, show_ci = FALSE))
+      grDevices::dev.off()
+    }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
+  }
+
+  # ── Johnson-Neyman plot ──────────────────────────────────────────────────────
+  if (!is.null(jn_result) && is.null(jn_result$error) && !is.null(slopes_result)) {
+    tryCatch({
+      grDevices::png(file.path(tmp, "11b_johnson_neyman_plot.png"),
+                     width = 1400, height = 900, res = 130)
+      print(plot_johnson_neyman(jn_result,
+                                slopes_result$z_var, slopes_result$x_var, slopes_result$y_var,
+                                z_obs = NULL))
+      grDevices::dev.off()
+    }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
+  }
+
   # ── Multi-path moderation ────────────────────────────────────────────────────
   if (!is.null(multipath_result) && is.data.frame(multipath_result)) {
     safe_write(function()
@@ -1387,7 +1423,9 @@ generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
     "  08_modsem_syntax.txt           — modsem model syntax",
     "  09_multipath_moderation.csv    — Multi-path moderation test results",
     "  10_simple_slopes.csv           — Simple slopes at low/mean/high moderator",
+    "  10b_simple_slopes_plot.png     — Simple slopes plot",
     "  11_johnson_neyman.txt          — Johnson-Neyman region of significance",
+    "  11b_johnson_neyman_plot.png    — Johnson-Neyman region of significance plot",
     "  12_mediation_indirect_effects.csv — Indirect and total effects",
     "  13_mediation_syntax.txt        — Mediation model syntax",
     "  14_invariance_fit_table.csv    — Fit indices for each invariance model",

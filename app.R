@@ -1621,11 +1621,15 @@ server <- function(input, output, session) {
   observeEvent(input$add_cov_btn, {
     pred <- input$sem_pred; out <- input$sem_out
     if (is.null(pred) || length(pred) == 0 || is.null(out)) return()
-    cov_str <- paste0(out, " ~~ ", pred[1])
-    rv$gui_paths <- c(rv$gui_paths, cov_str)
+    # One covariance line per selected variable (excluding self-covariance)
+    cov_strs <- vapply(pred[pred != out], function(p) paste0(out, " ~~ ", p), character(1))
+    if (length(cov_strs) == 0) {
+      showNotification("Select at least one variable different from the outcome for covariance.", type = "warning"); return()
+    }
+    rv$gui_paths <- c(rv$gui_paths, cov_strs)
     cur   <- trimws(input$sem_paths %||% "")
     lines <- Filter(nchar, trimws(strsplit(cur, "\n")[[1]]))
-    updateTextAreaInput(session, "sem_paths", value = paste(c(lines, cov_str), collapse = "\n"))
+    updateTextAreaInput(session, "sem_paths", value = paste(c(lines, cov_strs), collapse = "\n"))
   })
 
   observeEvent(input$clear_gui_paths_btn, {
@@ -2242,32 +2246,75 @@ server <- function(input, output, session) {
     selectInput("multipath_w", "W (moderator):", choices = names(rv$latent_vars))
   })
 
+  output$mp_manual_y_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("mp_manual_y", "Outcome (Y):", choices = rev(names(rv$latent_vars)))
+  })
+
+  output$mp_manual_xs_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput("mp_manual_xs", "Predictors (X) — paths to Y to moderate:",
+                choices = names(rv$latent_vars), multiple = TRUE)
+  })
+
   # Preview of paths that will be tested
   output$multipath_paths_preview_ui <- renderUI({
-    if (is.null(rv$med_paths) || length(rv$med_paths) == 0)
-      return(p(class = "hint",
-               "No mediation chains defined yet. Set up a mediation model in Tab 4 first."))
-    paths <- enumerate_moderation_paths(rv$med_paths)
-    labels <- sapply(paths, `[[`, "label")
-    tagList(
-      p(class = "hint", sprintf("Paths to test (%d total):", length(labels))),
-      tags$ul(lapply(labels, tags$li))
-    )
+    mode <- input$mp_mode %||% "mediation"
+    if (mode == "manual") {
+      y_var <- input$mp_manual_y; xs <- input$mp_manual_xs
+      if (is.null(xs) || length(xs) == 0 || is.null(y_var))
+        return(p(class = "hint", "Select an outcome and at least one predictor to see the paths."))
+      valid_xs <- xs[xs != y_var]
+      if (length(valid_xs) == 0)
+        return(p(class = "hint", "Predictors must be different from the outcome."))
+      labels <- vapply(valid_xs, function(x)
+        sprintf("%s → %s (moderated by W)", x, y_var), character(1))
+      tagList(
+        p(class = "hint", sprintf("Paths to test (%d total):", length(labels))),
+        tags$ul(lapply(labels, tags$li))
+      )
+    } else {
+      if (is.null(rv$med_paths) || length(rv$med_paths) == 0)
+        return(p(class = "hint",
+                 "No mediation chains defined yet. Set up a mediation model in Tab 4 first."))
+      paths  <- enumerate_moderation_paths(rv$med_paths)
+      labels <- sapply(paths, `[[`, "label")
+      tagList(
+        p(class = "hint", sprintf("Paths to test (%d total, from mediation setup):", length(labels))),
+        tags$ul(lapply(labels, tags$li))
+      )
+    }
   })
 
   observeEvent(input$run_multipath_btn, {
     req(rv$df, rv$cfa_model, input$multipath_w)
-    if (is.null(rv$med_paths) || length(rv$med_paths) == 0) {
-      showNotification("No mediation chains defined. Set up mediation in Tab 4 first.", type = "warning")
-      return()
-    }
+    mode   <- input$mp_mode %||% "mediation"
     w      <- input$multipath_w
     method <- input$multipath_method %||% DEFAULT_MODSEM_METHOD
-    paths  <- enumerate_moderation_paths(rv$med_paths)
 
-    if (length(paths) == 0) {
-      showNotification("Could not enumerate paths from mediation setup.", type = "warning"); return()
+    # Build path list depending on mode
+    if (mode == "manual") {
+      y_var <- input$mp_manual_y; xs <- input$mp_manual_xs
+      if (is.null(xs) || length(xs) == 0) {
+        showNotification("Select at least one predictor in manual mode.", type = "warning"); return()
+      }
+      valid_xs <- xs[xs != y_var & xs != w]
+      if (length(valid_xs) == 0) {
+        showNotification("Predictors must differ from both the outcome and W.", type = "warning"); return()
+      }
+      paths <- lapply(valid_xs, function(x)
+        list(x = x, y = y_var, label = sprintf("%s → %s", x, y_var)))
+    } else {
+      if (is.null(rv$med_paths) || length(rv$med_paths) == 0) {
+        showNotification("No mediation chains defined. Set up mediation in Tab 4 first.", type = "warning")
+        return()
+      }
+      paths <- enumerate_moderation_paths(rv$med_paths)
+      if (length(paths) == 0) {
+        showNotification("Could not enumerate paths from mediation setup.", type = "warning"); return()
+      }
     }
+
     if (any(sapply(paths, function(p) p$x == w || p$y == w))) {
       showNotification("W (moderator) must be different from X and Y in each path.", type = "warning"); return()
     }

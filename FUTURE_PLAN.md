@@ -350,6 +350,98 @@ Add structured logging via `logger::log_info()` or `futile.logger::flog.info()` 
 
 ---
 
+## Tier 4 — Scale Validation & Full SEM Paper Pipeline
+
+The long-term vision for SEMpathy is to cover the full workflow for two major paper types: **scale validation papers** and **full structural equation modelling papers**. Below are the missing features for each.
+
+---
+
+### Scale Validation Paper Pipeline
+
+A complete scale validation paper typically reports: item analysis → EFA → CFA → reliability → validity evidence → invariance testing. SEMpathy currently covers CFA onward; the following would complete the pipeline.
+
+#### 4.1 Item analysis panel (pre-CFA)
+- Item-total correlations, corrected item-total correlations, inter-item correlations
+- Flag items with corrected r < .30 as weak (Nunnally & Bernstein, 1994)
+- Item deletion impact: show α-if-item-deleted for each item
+- Response distribution (bar chart per item) to detect ceiling/floor effects
+
+#### 4.2 Exploratory Factor Analysis (EFA) with rotation
+- `psych::fa()` with promax (oblique) and varimax (orthogonal) rotation options
+- Parallel analysis (`psych::fa.parallel()`) to determine number of factors
+- Scree plot and factor loading matrix with suppressed small loadings (< .30)
+- Cross-loading detection and recommendations
+- EFA → CFA hand-off: pre-populate CFA syntax from EFA structure
+
+#### 4.3 Convergent and discriminant validity
+- Average Variance Extracted (AVE) per factor (should be > .50; Fornell & Larcker, 1981)
+- Composite Reliability (CR, should be > .70) — distinct from Cronbach's α
+- HTMT ratios (Henseler et al., 2015): flag HTMT > .85
+- Fornell-Larcker criterion matrix: compare AVE to squared inter-factor correlations
+- Multi-trait Multi-method (MTMM) matrix if convergent measures are provided
+
+#### 4.4 Normative data and percentile scoring
+- After confirming scales, compute percentile ranks from sample distribution
+- Option to export a norm table (raw score → percentile) for clinical/applied use
+
+#### 4.5 Known-groups validity
+- Test mean differences across groups on latent means (requires scalar invariance)
+- Cohen's d effect sizes between groups
+- One-way ANOVA on scale totals as a quick check before latent-variable group comparison
+
+#### 4.6 Test-retest reliability (longitudinal upload)
+- Accept a second-wave data file matched by participant ID
+- Compute intraclass correlation coefficient (ICC) using `psych::ICC()`
+- Minimal Detectable Change (MDC) and Standard Error of Measurement (SEM_measurement)
+
+---
+
+### Full SEM Paper Pipeline
+
+A complete SEM paper requires: measurement model → fit assessment → modification → cross-validation → mediation/moderation → invariance.
+
+#### 4.7 Cross-validation / model replication
+- Split-sample or k-fold cross-validation of CFA/SEM
+- Calibration sample: develop model; Validation sample: test replication
+- Report ΔCFI between calibration and validation samples
+
+#### 4.8 Power analysis for SEM
+- A priori power using `semPower` package: determine minimum N for given df, effect size, α
+- Post-hoc power report: given fitted model and N, estimate achieved power
+- Sensitivity analysis: what minimum effect size is detectable at current N?
+
+#### 4.9 Equivalent models check
+- List statistically equivalent models (same df, same fit) using Lee-Hershberger replacement rules
+- Warn user that model fit alone cannot distinguish between equivalent specifications
+
+#### 4.10 Indirect effects with covariates (PROCESS-style)
+- Conditional process analysis: mediation + moderation in one model (Hayes, 2022 PROCESS)
+- Index of moderated mediation (Hayes, 2015)
+- Bootstrapped conditional indirect effects at values of W
+
+#### 4.11 Latent growth curve models (LGC)
+- For longitudinal data: specify intercept and slope factors across ≥ 3 time points
+- Free vs. constrained slope factor loadings
+- Add time-varying and time-invariant covariates
+- Plot estimated growth trajectories with individual variation
+
+#### 4.12 Sensitivity analysis and robustness checks
+- Refit with alternative estimators (WLSMV vs MLR vs ML) and compare key parameters
+- Refit excluding outliers (Mahalanobis distance-based)
+- Report standardised vs unstandardised solutions side-by-side
+
+#### 4.13 APA-ready manuscript tables (Word/PDF export)
+- `flextable` or `officer`-based Word export for all key tables
+- Inline text snippets: "The model demonstrated acceptable fit, χ²(df) = X.XX, CFI = .XX, RMSEA = .XX [90% CI: .XX–.XX], SRMR = .XX."
+- Auto-formatted references section for all methods used
+
+#### 4.14 Preregistration checklist
+- Interactive checklist aligned with OSF SEM preregistration template
+- Flags if the user is making undisclosed model modifications (MI-based changes that were not pre-specified)
+- Generates a preregistration stub document
+
+---
+
 ## Potential Open-Source Readiness Checklist
 
 If the tool is eventually open-sourced, the following would be needed:

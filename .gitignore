@@ -1,0 +1,25 @@
+# R session artifacts
+.RData
+.Rhistory
+.Rproj.user/
+*.Rproj
+
+# Old deployment snapshots (keep only root app)
+1 Deployed/
+
+# shinylive export output (if ever generated)
+site/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Large data files users might upload locally
+*.csv
+*.xlsx
+*.xls
+*.sav
+*.dta
+*.rds
+*.RDS
+
