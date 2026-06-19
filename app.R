@@ -2504,16 +2504,31 @@ server <- function(input, output, session) {
     dt
   }
   render_inv_diff_dt <- function(diff_tbl) {
-    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4,
-                                              scrollX = TRUE), rownames = FALSE) |>
-      style_sig("Sig")
-    # Yellow-highlight failed comparisons via Comparison column value
-    if ("Note" %in% names(diff_tbl)) {
-      failed_rows <- diff_tbl$Comparison[nchar(trimws(diff_tbl$Note)) > 0]
-      if (length(failed_rows) > 0) {
-        dt <- formatStyle(dt, "Comparison",
-          backgroundColor = styleEqual(failed_rows, rep("#fff3cd", length(failed_rows))))
-      }
+    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4, scrollX = TRUE),
+                    rownames = FALSE)
+    color_verdict_col <- function(dt, col) {
+      if (!col %in% names(diff_tbl)) return(dt)
+      vals <- diff_tbl[[col]]
+      fail_v <- unique(vals[grepl("FAIL", vals)])
+      pass_v <- unique(vals[grepl("PASS", vals)])
+      cant_v <- unique(vals[grepl("Cannot|—", vals)])
+      all_v  <- c(fail_v, pass_v, cant_v)
+      cols_v <- c(rep("#c62828", length(fail_v)), rep("#2e7d32", length(pass_v)),
+                  rep("#888888", length(cant_v)))
+      if (length(all_v) > 0)
+        dt <- formatStyle(dt, col, color = styleEqual(all_v, cols_v), fontWeight = "bold")
+      dt
+    }
+    dt <- color_verdict_col(dt, "CFI verdict")
+    dt <- color_verdict_col(dt, "RMSEA verdict")
+    dt <- color_verdict_col(dt, "Overall")
+    # Chi-sq verdict in orange (informational, N-sensitive)
+    if ("χ² verdict" %in% names(diff_tbl)) {
+      fail_v <- unique(diff_tbl[["χ² verdict"]][grepl("FAIL", diff_tbl[["χ² verdict"]])])
+      if (length(fail_v) > 0)
+        dt <- formatStyle(dt, "χ² verdict",
+                          color = styleEqual(fail_v, rep("#e65100", length(fail_v))),
+                          fontWeight = "bold")
     }
     dt
   }
@@ -2554,12 +2569,14 @@ server <- function(input, output, session) {
       }
     }
 
+    inv_interp <- interpret_invariance(summ$diff_table)
     rv$invariance_result <- c(
       summ[c("fit_table","diff_table","fits")],
-      list(conclusion          = interpret_invariance(summ$diff_table),
+      list(conclusion            = inv_interp$text,
+           inv_level_decisions   = inv_interp$level_decisions,
            structural_comparison = NULL,
-           group_var           = group_var,
-           step_errors         = summ$step_errors)
+           group_var             = group_var,
+           step_errors           = summ$step_errors)
     )
     n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
     n_total <- nrow(rv$invariance_result$fit_table)
@@ -2635,12 +2652,14 @@ server <- function(input, output, session) {
       }
     }
 
+    inv_interp <- interpret_invariance(summ$diff_table)
     rv$invariance_result <- c(
       summ[c("fit_table","diff_table","fits")],
-      list(conclusion          = interpret_invariance(summ$diff_table),
+      list(conclusion            = inv_interp$text,
+           inv_level_decisions   = inv_interp$level_decisions,
            structural_comparison = NULL,
-           group_var           = group_var,
-           step_errors         = summ$step_errors)
+           group_var             = group_var,
+           step_errors           = summ$step_errors)
     )
     n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
     n_total <- nrow(rv$invariance_result$fit_table)
@@ -2811,14 +2830,6 @@ server <- function(input, output, session) {
     content  = function(file) saveRDS(make_session_list(FALSE), file)
   )
 
-  output$download_r_code <- downloadHandler(
-    filename = function() paste0("sempathy_analysis_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".R"),
-    content  = function(file) {
-      code <- generate_r_script(reactiveValuesToList(rv))
-      writeLines(code, file)
-    }
-  )
-
   # ── Shared fit display helper ─────────────────────────────────────────────
 
   fit_row_ui <- function(fi, label = "") {
@@ -2832,21 +2843,45 @@ server <- function(input, output, session) {
       sprintf("chi2(%.0f) = %.2f, p = %s", fi$df, fi$chisq,
               if (!is.na(fi$pvalue) && fi$pvalue < .001) "< .001" else s(fi$pvalue))
     else "—"
+
+    # Per-metric color helper: returns green/orange/red based on threshold
+    metric_col <- function(val, good_thresh, acc_thresh, higher_is_better = TRUE) {
+      if (is.na(val)) return("#888888")
+      if (higher_is_better) {
+        if (val >= good_thresh) "#2e7d32" else if (val >= acc_thresh) "#e65100" else "#c62828"
+      } else {
+        if (val <= good_thresh) "#2e7d32" else if (val <= acc_thresh) "#e65100" else "#c62828"
+      }
+    }
+    metric_span <- function(label, val_str, col) {
+      div(style = sprintf("border-left:4px solid %s; padding:4px 8px; margin:2px 0;", col),
+        tags$b(label), br(),
+        span(style = sprintf("color:%s; font-weight:bold;", col), val_str)
+      )
+    }
+
+    cfi_col   <- metric_col(fi$cfi,   0.95, 0.90, TRUE)
+    tli_col   <- metric_col(fi$tli,   0.95, 0.90, TRUE)
+    rmsea_col <- metric_col(fi$rmsea, 0.06, 0.08, FALSE)
+    srmr_col  <- metric_col(fi$srmr,  0.08, 0.10, FALSE)
+
     wellPanel(
       fluidRow(
         column(12,
           span(style = sprintf(
             "background:%s; color:#fff; padding:3px 10px; border-radius:4px; font-weight:bold;",
             badge_col), status),
-          if (nchar(label) > 0) span(style = "margin-left:10px; font-weight:bold;", label)
+          if (nchar(label) > 0) span(style = "margin-left:10px; font-weight:bold;", label),
+          span(style = "margin-left:12px; font-size:11px; color:#888;",
+               "Green ≥ good threshold | Orange = acceptable | Red = poor")
         )
       ),
       br(),
       fluidRow(
-        column(3, tags$b("CFI"),            br(), s(fi$cfi)),
-        column(3, tags$b("TLI"),            br(), s(fi$tli)),
-        column(3, tags$b("RMSEA [90% CI]"), br(), rmsea_str),
-        column(3, tags$b(fi$srmr_label),    br(), s(fi$srmr))
+        column(3, metric_span("CFI", s(fi$cfi), cfi_col)),
+        column(3, metric_span("TLI", s(fi$tli), tli_col)),
+        column(3, metric_span("RMSEA [90% CI]", rmsea_str, rmsea_col)),
+        column(3, metric_span(fi$srmr_label, s(fi$srmr), srmr_col))
       ),
       fluidRow(column(12, tags$b("chi2: "), chi_str)),
       fluidRow(column(12, em(class = "hint", interpret_fit(fi))))

@@ -1496,32 +1496,58 @@ summarise_invariance <- function(inv_fits) {
   pairs <- list(c("Configural","Metric"), c("Metric","Scalar"), c("Scalar","Strict"))
   diff_rows <- lapply(pairs, function(pr) {
     f1 <- fits_named[[pr[1]]]; f2 <- fits_named[[pr[2]]]
-    note <- ""
-    if (!inherits(f1, "lavaan")) note <- paste(pr[1], "failed — cannot compute")
-    else if (!inherits(f2, "lavaan")) note <- paste(pr[2], "failed — cannot compute")
+    label <- paste(pr[1], "→", pr[2])
 
-    base_row <- data.frame(Comparison = paste(pr[1], "vs", pr[2]),
-                           dChiSq = NA_real_, ddf = NA_integer_,
-                           p_dChiSq = if (nchar(note) > 0) note else "—",
-                           DCFI = NA_real_, DRMSEA = NA_real_, Sig = "—",
-                           Note = "", stringsAsFactors = FALSE)
-    if (nchar(note) > 0) return(base_row)
+    if (!inherits(f1, "lavaan") || !inherits(f2, "lavaan")) {
+      reason <- if (!inherits(f1, "lavaan")) paste(pr[1], "model failed")
+                else paste(pr[2], "model failed")
+      return(data.frame(
+        Comparison = label,
+        "Δχ²" = NA_real_, "Δdf" = NA_integer_,
+        "p(Δχ²)" = reason, "χ² verdict" = "—",
+        "ΔCFI" = NA_real_,   "CFI verdict" = "—",
+        "ΔRMSEA" = NA_real_, "RMSEA verdict" = "—",
+        "Overall" = "Cannot compute", check.names = FALSE,
+        stringsAsFactors = FALSE
+      ))
+    }
 
-    lrt <- tryCatch(lavaan::lavTestLRT(f1, f2), error = function(e) NULL)
-    fi1 <- get_fit_indices(f1); fi2 <- get_fit_indices(f2)
+    lrt    <- tryCatch(lavaan::lavTestLRT(f1, f2), error = function(e) NULL)
+    fi1    <- get_fit_indices(f1); fi2 <- get_fit_indices(f2)
     dcfi   <- round(fi2$cfi   - fi1$cfi,   3)
     drmsea <- round(fi2$rmsea - fi1$rmsea, 3)
+
     if (!is.null(lrt) && nrow(lrt) >= 2) {
       dchisq <- round(lrt[["Chisq diff"]][2], 3)
       ddf    <- as.integer(lrt[["Df diff"]][2])
       p_val  <- lrt[["Pr(>Chisq)"]][2]
     } else { dchisq <- NA_real_; ddf <- NA_integer_; p_val <- NA_real_ }
-    chi_note <- if (!is.na(p_val) && p_val < .05)
-      "Note: chi-sq is sensitive to sample size — also inspect ΔCFI" else ""
-    data.frame(Comparison = paste(pr[1], "vs", pr[2]),
-               dChiSq = dchisq, ddf = ddf, p_dChiSq = apa_p(p_val),
-               DCFI = dcfi, DRMSEA = drmsea, Sig = sig_stars(p_val),
-               Note = chi_note, stringsAsFactors = FALSE)
+
+    chi_verdict  <- if (is.na(p_val))  "—"
+                    else if (p_val < .05) sprintf("FAIL p=%s (N-sensitive)", apa_p(p_val))
+                    else sprintf("PASS p=%s", apa_p(p_val))
+    # ΔCFI: reject if |ΔCFI| > .01 (Cheung & Rensvold 2002)
+    cfi_verdict  <- if (is.na(dcfi))   "—"
+                    else if (abs(dcfi) > .01) sprintf("FAIL ΔCFI=%.3f (>|.01|)", dcfi)
+                    else sprintf("PASS ΔCFI=%.3f (≤|.01|)", dcfi)
+    # ΔRMSEA: reject if ΔRMSEA > .015 (Chen 2007)
+    rmsea_verdict <- if (is.na(drmsea)) "—"
+                     else if (drmsea > .015) sprintf("FAIL ΔRMSEA=%.3f (>.015)", drmsea)
+                     else sprintf("PASS ΔRMSEA=%.3f (≤.015)", drmsea)
+
+    cfi_fail   <- !is.na(dcfi)   && abs(dcfi)  > .01
+    rmsea_fail <- !is.na(drmsea) && drmsea      > .015
+    overall    <- if (cfi_fail || rmsea_fail) "Constraints NOT supported" else "Constraints supported"
+
+    data.frame(
+      Comparison = label,
+      "Δχ²" = dchisq, "Δdf" = ddf,
+      "p(Δχ²)" = apa_p(p_val), "χ² verdict" = chi_verdict,
+      "ΔCFI" = dcfi,     "CFI verdict" = cfi_verdict,
+      "ΔRMSEA" = drmsea, "RMSEA verdict" = rmsea_verdict,
+      "Overall" = overall, check.names = FALSE,
+      stringsAsFactors = FALSE
+    )
   })
   diff_table <- do.call(rbind, diff_rows)
 
@@ -1531,52 +1557,117 @@ summarise_invariance <- function(inv_fits) {
 
 interpret_invariance <- function(diff_table) {
   levels      <- c("Configural", "Metric", "Scalar", "Strict")
-  comparisons <- c("Configural vs Metric", "Metric vs Scalar", "Scalar vs Strict")
-  supported   <- "Configural"
-  failed_step <- NULL
+  comparisons_new <- c("Configural → Metric", "Metric → Scalar", "Scalar → Strict")
+  comparisons_old <- c("Configural vs Metric", "Metric vs Scalar", "Scalar vs Strict")
+  supported        <- "Configural"
+  prior_rejected   <- FALSE
+  prior_rejected_at <- NULL
 
-  for (i in seq_along(comparisons)) {
-    row <- diff_table[diff_table$Comparison == comparisons[i], ]
-    if (nrow(row) == 0) break
+  level_decisions <- list()
+  level_decisions[["Configural"]] <- list(level = "Configural", status = "supported",
+                                           reason = "Baseline model — always supported")
 
-    # If the diff could not be computed (step failed), flag and stop
-    if (is.na(row$DCFI) && grepl("failed", row$p_dChiSq %||% "")) {
-      failed_step <- levels[i + 1]
-      break
+  for (i in seq_along(comparisons_new)) {
+    next_level <- levels[i + 1]
+    row <- diff_table[diff_table$Comparison %in% c(comparisons_new[i], comparisons_old[i]), ]
+    if (nrow(row) == 0) {
+      level_decisions[[next_level]] <- list(level = next_level, status = "untestable",
+                                             reason = "Comparison not found in results")
+      next
+    }
+    row <- row[1, ]
+
+    overall_col <- if ("Overall" %in% names(row)) row[["Overall"]] else ""
+    if (grepl("Cannot compute", overall_col %||% "")) {
+      level_decisions[[next_level]] <- list(level = next_level, status = "untestable",
+                                             reason = paste(next_level, "model failed to converge"))
+      prior_rejected   <- TRUE
+      prior_rejected_at <- prior_rejected_at %||% levels[i]
+      next
     }
 
-    dcfi  <- suppressWarnings(as.numeric(row$DCFI))
-    # p_dChiSq is already APA-formatted; try to parse back for thresholding
-    p_raw <- if (grepl("< .001", row$p_dChiSq %||% "")) 0.0005
-             else suppressWarnings(as.numeric(paste0("0", row$p_dChiSq)))
+    dcfi_col   <- if ("ΔCFI"   %in% names(row)) row[["ΔCFI"]]   else row[["DCFI"]]
+    drmsea_col <- if ("ΔRMSEA" %in% names(row)) row[["ΔRMSEA"]] else row[["DRMSEA"]]
+    dcfi   <- suppressWarnings(as.numeric(dcfi_col))
+    drmsea <- suppressWarnings(as.numeric(drmsea_col))
 
-    # Primary decision rule: ΔCFI (robust to sample size)
-    # Secondary: chi-sq p-value (use with caution — very sensitive to N)
-    chi_sig <- !is.na(p_raw) && p_raw < .05
-    cfi_sig <- !is.na(dcfi)  && abs(dcfi) > .01
+    # Primary criterion: |ΔCFI| > .01 (Cheung & Rensvold, 2002)
+    # Secondary criterion: ΔRMSEA > .015 (Chen, 2007)
+    # Verdict is NOT based on Δχ² p-value — shown informational only
+    cfi_fail   <- !is.na(dcfi)   && abs(dcfi)  > .01
+    rmsea_fail <- !is.na(drmsea) && drmsea      > .015
 
-    if (cfi_sig) break          # ΔCFI > .01 is the main criterion
-    # If only chi-sq is significant (ΔCFI fine), note but don't reject
-    supported <- levels[i + 1]
+    reason_parts <- character(0)
+    if (!is.na(dcfi))
+      reason_parts <- c(reason_parts,
+        if (cfi_fail) sprintf("ΔCFI = %.3f (|.01| threshold) → REJECT", dcfi)
+        else          sprintf("ΔCFI = %.3f (|.01| threshold) → PASS",   dcfi))
+    if (!is.na(drmsea))
+      reason_parts <- c(reason_parts,
+        if (rmsea_fail) sprintf("ΔRMSEA = %.3f (.015 threshold) → REJECT", drmsea)
+        else            sprintf("ΔRMSEA = %.3f (.015 threshold) → PASS",   drmsea))
+
+    p_col <- if ("p(Δχ²)" %in% names(row)) row[["p(Δχ²)"]] else row[["p_dChiSq"]]
+    p_num <- suppressWarnings(as.numeric(gsub("[<>]\\s*", "", p_col %||% "")))
+    chi_note <- if (!is.na(p_num))
+      sprintf("[Δχ²: p = %s — informational only, N-sensitive, not used for verdict]", apa_p(p_num))
+    else "[Δχ²: not available]"
+    reason_parts <- c(reason_parts, chi_note)
+
+    full_reason <- paste(reason_parts, collapse = "; ")
+
+    if (cfi_fail || rmsea_fail) {
+      level_decisions[[next_level]] <- list(level = next_level, status = "rejected",
+                                             reason = full_reason)
+      prior_rejected    <- TRUE
+      prior_rejected_at <- prior_rejected_at %||% next_level
+    } else if (prior_rejected) {
+      # Test was conducted, criteria passed, but a prior level was rejected —
+      # cannot claim this level of invariance in a sequential framework
+      caution_reason <- paste0(full_reason,
+        sprintf(" [⚠ CAUTION: %s was rejected — this result is shown for completeness but ",
+                prior_rejected_at),
+        "do not claim this level of invariance in a strict sequential interpretation]")
+      level_decisions[[next_level]] <- list(level = next_level, status = "supported_caution",
+                                             reason = caution_reason)
+    } else {
+      level_decisions[[next_level]] <- list(level = next_level, status = "supported",
+                                             reason = full_reason)
+      supported <- next_level
+    }
+  }
+
+  for (lv in levels) {
+    if (is.null(level_decisions[[lv]])) {
+      level_decisions[[lv]] <- list(level = lv, status = "supported", reason = "All criteria passed")
+      supported <- lv
+    }
   }
 
   descs <- list(
     Configural = "Configural invariance only: the same factor structure holds across groups, but loadings and intercepts may differ. Avoid comparing latent means or correlations across groups.",
     Metric     = "Metric (weak) invariance: factor loadings are equal across groups. Latent correlations and regression coefficients can be meaningfully compared, but not latent means.",
-    Scalar     = "Scalar (strong) invariance: loadings and intercepts are equal. Full comparison of latent means and structural paths is justified — this is the minimum for most group comparisons.",
+    Scalar     = "Scalar (strong) invariance: loadings and intercepts are equal. Full comparison of latent means and structural paths is justified.",
     Strict     = "Strict invariance: loadings, intercepts, and residual variances are all equal. Strongest evidence for measurement equivalence across groups."
   )
 
-  cfi_note <- "\n\nNote on chi-square sensitivity: The chi-square difference test is sensitive to sample size — with large N it may reject trivial differences. The primary decision criterion here is ΔCFI (flag if > .01). Rows where only Δχ² is significant but ΔCFI ≤ .01 are flagged in the Note column but do not disqualify the level."
+  criteria_note <- paste0(
+    "\n\nDecision criteria: |ΔCFI| > .01 or ΔRMSEA > .015 indicates the more constrained model ",
+    "fits significantly worse (Cheung & Rensvold, 2002; Chen, 2007). ",
+    "Δχ² is shown for completeness but is N-sensitive and used only informally.")
   partial_note <- if (supported %in% c("Configural","Metric"))
-    "\n\nPartial invariance note: if only a subset of loadings or intercepts are non-invariant, partial invariance testing (freeing specific parameters) may allow meaningful comparisons on the invariant portions."
-  else ""
-  failed_note <- if (!is.null(failed_step))
-    sprintf("\n\nWarning: the %s model failed to converge and could not be evaluated. Results beyond %s should be interpreted with extreme caution.", failed_step, supported)
+    "\n\nPartial invariance note: if only a subset of loadings or intercepts are non-invariant, partial invariance testing may allow meaningful comparisons on the invariant portions."
   else ""
 
-  paste0("Highest supported level of invariance: ", supported, ".\n\n",
-         descs[[supported]], cfi_note, partial_note, failed_note)
+  main_text <- paste0("Highest supported level: ", supported, ".\n\n",
+                       descs[[supported]], criteria_note, partial_note)
+
+  list(
+    text            = main_text,
+    supported       = supported,
+    level_decisions = level_decisions,
+    descs           = descs
+  )
 }
 
 run_structural_comparison <- function(sem_model, df, group_var, ordinal_cols,
