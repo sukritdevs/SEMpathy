@@ -1,3 +1,5 @@
+options(shiny.maxRequestSize = 300 * 1024^2)  # 300 MB upload limit
+
 library(shiny)
 library(DT)
 library(lavaan)
@@ -5,7 +7,7 @@ library(semPlot)
 library(modsem)
 
 # Auto-install optional packages that degrade gracefully if missing
-for (.pkg in c("nortest", "psych", "semTools", "ggplot2")) {
+for (.pkg in c("readr", "nortest", "psych", "semTools", "ggplot2")) {
   if (!requireNamespace(.pkg, quietly = TRUE))
     install.packages(.pkg, repos = "https://cran.r-project.org", quiet = TRUE)
 }
@@ -16,6 +18,17 @@ source("R/helpers.R")
 
 is_lav <- function(x) inherits(x, "lavaan")
 `%||%`  <- function(a, b) if (!is.null(a)) a else b
+
+# Add a row-number column so users can always sort back to original order
+add_row_order <- function(df) cbind(`#` = seq_len(nrow(df)), df)
+
+# Standard DT options with original-order column
+dt_with_order <- function(df, ...) {
+  datatable(add_row_order(df),
+    options = list(dom = "lfrtip", pageLength = 25,
+                   order = list(list(0, "asc"))),  # sort by # col by default
+    rownames = FALSE, ...)
+}
 
 style_sig <- function(dt_obj, col_name = "Sig") {
   formatStyle(dt_obj, col_name,
@@ -70,7 +83,17 @@ ui <- navbarPage(
               "you've got this \\(^o^)/")
   ),
   id    = "main_tabs",
-  header = tags$head(tags$style(HTML(SEMPATHY_CSS))),
+  header = tags$head(
+    tags$style(HTML(SEMPATHY_CSS)),
+    tags$script(HTML("
+      $(document).on('click', '.navbar-nav > li > a', function() {
+        setTimeout(function() { window.scrollTo({top:0,behavior:'smooth'}); }, 150);
+      });
+      Shiny.addCustomMessageHandler('scrollTop', function(msg) {
+        window.scrollTo({top:0,behavior:'smooth'});
+      });
+    "))
+  ),
 
   # ── Tab 1: Data ────────────────────────────────────────────────────────────
   tabPanel("1 · Data", value = "tab_data",
@@ -115,34 +138,40 @@ ui <- navbarPage(
                            "Both"                   = "both"),
               selected = "both"
             ),
-            actionButton("run_reliability_btn", "Run Reliability Analysis",
+            actionButton("calc_reliability_btn", "Calculate Reliability",
                          class = "btn-info btn-block"),
             hr(),
-            actionButton("confirm_scales_btn", "Confirm Scales  →  Compute Totals",
+            actionButton("confirm_scales_btn", "Confirm Scales",
                          class = "btn-primary btn-block"),
+            tags$p(class = "hint", "Confirms scale definitions and applies reverse coding."),
             br(),
-            div(class = "well well-sm",
-              style = "background:#fff3cd;border-color:#ffc107;padding:8px;",
-              tags$small(
-                tags$b("Want to skip straight to CFA?"),
-                " This bypasses Compute Totals (③) and Descriptives (④)."
+            fluidRow(
+              column(6,
+                actionButton("goto_totals_btn", "Next: Totals →",
+                             class = "btn-default btn-block btn-sm")
               ),
-              br(), br(),
-              actionButton("skip_to_cfa_btn", "Skip → Go directly to CFA",
-                           class = "btn-warning btn-block btn-sm")
+              column(6,
+                actionButton("goto_cfa_from_scales_btn", "Skip to CFA →",
+                             class = "btn-default btn-block btn-sm")
+              )
             ),
-            br(),
-            uiOutput("reliability_results_ui")
+            hr(),
+            h5("Create custom latent variable"),
+            textInput("custom_lv_name", "Factor name:", placeholder = "e.g. CustomFactor"),
+            uiOutput("custom_lv_items_ui"),
+            actionButton("add_custom_lv_btn", "+ Add custom LV",
+                         class = "btn-default btn-block")
           ),
           mainPanel(
             uiOutput("reverse_coding_ui"),
-            uiOutput("scales_ui")
+            uiOutput("lv_accordion_ui"),
+            uiOutput("reliability_results_ui")
           )
         )
       ),
 
       # Sub-tab 2: Compute Totals
-      tabPanel("② Compute Totals",
+      tabPanel("② Compute Totals", value = "tab_scales_totals",
         br(),
         fluidRow(
           column(4,
@@ -171,7 +200,12 @@ ui <- navbarPage(
           column(8,
             h5("Added columns preview"),
             p(class = "hint", "Showing newly added total columns only."),
-            DTOutput("totals_preview_table")
+            DTOutput("totals_preview_table"),
+            br(),
+            div(style = "text-align:right;",
+              actionButton("goto_desc_btn", "Next: Descriptives →",
+                           class = "btn-primary")
+            )
           )
         )
       ),
@@ -361,10 +395,10 @@ ui <- navbarPage(
             br(),
             h5("Model-implied reliability (semTools):"),
             tags$p(class = "hint",
-              HTML("<b>Alpha (model-implied):</b> ≥.70 acceptable, ≥.80 good, ≥.90 excellent.<br>"),
-              HTML("<b>Omega_h (hierarchical ω):</b> variance in the total score due to the general factor alone. ≥.50 acceptable; lower values mean subfactor variance dominates.<br>"),
-              HTML("<b>Omega_t (total ω):</b> total composite reliability across all common factors — like alpha but respects factor structure. ≥.70 acceptable, ≥.80 good. Should be ≥ alpha.<br>"),
-              HTML("<b>AVE (Average Variance Extracted):</b> proportion of indicator variance captured by the latent factor vs. measurement error. ≥.50 = convergent validity (Fornell-Larcker, 1981). AVE < .50 but Omega_t ≥ .60 is sometimes still acceptable.")
+              HTML("<b>α (Cronbach):</b> model-implied alpha ≥.70 acceptable, ≥.80 good, ≥.90 excellent.<br>"),
+              HTML("<b>ω_h (hierarchical):</b> variance in the composite due to the general factor alone. ≥.50 acceptable; lower values mean subfactor variance dominates.<br>"),
+              HTML("<b>ω_t (total):</b> total composite reliability including all common factors — like alpha but respects factor structure. ≥.70 acceptable, ≥.80 good. Should be ≥ ω_h.<br>"),
+              HTML("<b>AVE (Average Variance Extracted):</b> proportion of indicator variance captured by the latent factor vs. measurement error. ≥.50 = convergent validity (Fornell-Larcker, 1981).")
             ),
             DTOutput("model_implied_rel_table"),
             br(),
@@ -878,10 +912,27 @@ server <- function(input, output, session) {
     options = list(scrollX = TRUE, pageLength = 10), rownames = FALSE
   )
 
+  nav_and_scroll <- function(tab) {
+    updateNavbarPage(session, "main_tabs", selected = tab)
+    session$sendCustomMessage("scrollTop", list())
+  }
+
+  # ── Extra navigation buttons ──────────────────────────────────────────────
+  observeEvent(input$goto_desc_btn, {
+    updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_desc")
+    session$sendCustomMessage("scrollTop", list())
+  })
+  observeEvent(input$goto_cfa_from_desc_btn, { nav_and_scroll("tab_cfa") })
+  observeEvent(input$goto_perfactor_btn, {
+    updateTabsetPanel(session, "cfa_phase_tabs", selected = "cfa_per_factor")
+    session$sendCustomMessage("scrollTop", list())
+  })
+  observeEvent(input$goto_export_btn, { nav_and_scroll("tab_export") })
+
   observeEvent(input$confirm_data_btn, {
     req(rv$df)
     rv$ordinal_cols <- input$ordinal_cols %||% character(0)
-    updateNavbarPage(session, "main_tabs", selected = "tab_scales")
+    nav_and_scroll("tab_scales")
   })
 
   # ── Tab 2: Scales & Reliability ───────────────────────────────────────────
@@ -956,7 +1007,8 @@ server <- function(input, output, session) {
     sg <- scale_groups_r()
     if (length(sg) == 0) { showNotification("No scales detected.", type = "warning"); return() }
 
-    df <- rv$df
+    # Always start from the original data so repeated confirms don't double-reverse
+    df <- rv$df_original %||% rv$df
     for (prefix in names(sg)) {
       to_rev <- input[[paste0("reverse_", prefix)]]
       for (col in to_rev) if (col %in% names(df)) df[[col]] <- reverse_item(df[[col]])
@@ -966,7 +1018,8 @@ server <- function(input, output, session) {
     lv_new <- list(); lv_parents <- list()
     for (i in seq_along(sg)) {
       prefix   <- names(sg)[i]
-      included <- isTRUE(input[[paste0("lv_include_", i)]])
+      # Hidden scales are treated as excluded, same as unchecking Include
+      included <- isTRUE(input[[paste0("lv_include_", i)]]) && !prefix %in% rv$hidden_vars
       if (!included) next
       items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
       multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
@@ -986,94 +1039,12 @@ server <- function(input, output, session) {
           }
         }
       } else {
-        lv_name   <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
-        if (nchar(lv_name) == 0) lv_name <- prefix
-        extra_sel <- input[[paste0("lv_extra_items_", i)]] %||% character(0)
-        all_items <- unique(c(items_sel, extra_sel))
-        if (length(all_items) >= 2) lv_new[[lv_name]] <- all_items
-      }
-    }
-
-    if (length(lv_new) == 0) {
-      showNotification("No valid scales defined.", type = "warning"); return()
-    }
-    rv$latent_vars   <- lv_new
-    rv$lv_parents    <- lv_parents
-    rv$factor_fits   <- list()
-    rv$factor_extras <- list()
-    rv$cfa_fit       <- NULL
-
-    rel_method <- input$reliability_type %||% "both"
-    rv$reliability_results <- run_reliability(df, lv_new, rel_method)
-    showNotification(sprintf("%d latent variable(s) confirmed.", length(lv_new)), type = "message")
-    updateTabsetPanel(session, "scales_tabs", selected = "② Compute Totals")
-  })
-
-  observeEvent(input$run_reliability_btn, {
-    sg <- scale_groups_r()
-    if (length(sg) == 0) { showNotification("No scales detected.", type = "warning"); return() }
-    df <- rv$df
-    if (is.null(df)) { showNotification("Upload data first.", type = "warning"); return() }
-    lv_tmp <- list()
-    for (i in seq_along(sg)) {
-      prefix    <- names(sg)[i]
-      included  <- isTRUE(input[[paste0("lv_include_", i)]])
-      if (!included) next
-      items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
-      extra_sel <- input[[paste0("lv_extra_items_", i)]] %||% character(0)
-      all_items <- unique(c(items_sel, extra_sel))
-      multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
-      if (!multi && length(all_items) >= 2) {
         lv_name <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
         if (nchar(lv_name) == 0) lv_name <- prefix
-        lv_tmp[[lv_name]] <- all_items
+        if (length(items_sel) >= 2) lv_new[[lv_name]] <- items_sel
       }
     }
-    if (length(lv_tmp) == 0) { showNotification("No valid scales to analyse.", type = "warning"); return() }
-    rel_method <- input$reliability_type %||% "both"
-    rv$reliability_results <- run_reliability(df, lv_tmp, rel_method)
-    showNotification("Reliability analysis complete.", type = "message")
-  })
 
-  observeEvent(input$skip_to_cfa_btn, {
-    sg <- scale_groups_r()
-    if (length(sg) == 0) { showNotification("No scales detected.", type = "warning"); return() }
-    df <- rv$df
-    for (prefix in names(sg)) {
-      to_rev <- input[[paste0("reverse_", prefix)]]
-      for (col in to_rev) if (col %in% names(df)) df[[col]] <- reverse_item(df[[col]])
-    }
-    rv$df <- df
-    lv_new <- list(); lv_parents <- list()
-    for (i in seq_along(sg)) {
-      prefix   <- names(sg)[i]
-      included <- isTRUE(input[[paste0("lv_include_", i)]])
-      if (!included) next
-      items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
-      multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
-      if (multi) {
-        raw_text <- input[[paste0("lv_subfactors_", i)]] %||% ""
-        for (line in strsplit(raw_text, "\n")[[1]]) {
-          parts <- strsplit(trimws(line), "\\s*:\\s*")[[1]]
-          if (length(parts) == 2) {
-            sf_name  <- trimws(parts[1])
-            sf_items <- Filter(function(x) nchar(x) > 0,
-                               trimws(strsplit(parts[2], "\\s*,\\s*")[[1]]))
-            sf_items <- sf_items[sf_items %in% names(df)]
-            if (nchar(sf_name) > 0 && length(sf_items) >= 2) {
-              lv_new[[sf_name]]     <- sf_items
-              lv_parents[[sf_name]] <- prefix
-            }
-          }
-        }
-      } else {
-        lv_name   <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
-        if (nchar(lv_name) == 0) lv_name <- prefix
-        extra_sel <- input[[paste0("lv_extra_items_", i)]] %||% character(0)
-        all_items <- unique(c(items_sel, extra_sel))
-        if (length(all_items) >= 2) lv_new[[lv_name]] <- all_items
-      }
-    }
     if (length(lv_new) == 0) {
       showNotification("No valid scales defined.", type = "warning"); return()
     }
@@ -1082,11 +1053,27 @@ server <- function(input, output, session) {
     rv$factor_fits   <- list()
     rv$factor_extras <- list()
     rv$cfa_fit       <- NULL
-    rel_method <- input$reliability_type %||% "both"
-    rv$reliability_results <- run_reliability(df, lv_new, rel_method)
-    showNotification(sprintf("%d latent variable(s) confirmed. Skipping to CFA.", length(lv_new)), type = "message")
-    updateNavbarPage(session, "main_tabs", selected = "tab_cfa")
+    showNotification(sprintf("%d latent variable(s) confirmed. Click 'Calculate Reliability' or proceed to next step.", length(lv_new)), type = "message")
   })
+
+  observeEvent(input$calc_reliability_btn, {
+    req(rv$latent_vars, rv$df)
+    if (length(rv$latent_vars) == 0) {
+      showNotification("Confirm scales first before calculating reliability.", type = "warning"); return()
+    }
+    rel_method <- input$reliability_type %||% "both"
+    withProgress(message = "Calculating reliability...", value = 0.5, {
+      rv$reliability_results <- run_reliability(rv$df, rv$latent_vars, rel_method)
+    })
+    session$sendCustomMessage("scrollTop", list())
+    showNotification("Reliability calculated. Results shown below.", type = "message")
+  })
+
+  observeEvent(input$goto_totals_btn, {
+    updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_totals")
+    session$sendCustomMessage("scrollTop", list())
+  })
+  observeEvent(input$goto_cfa_from_scales_btn, { nav_and_scroll("tab_cfa") })
 
   output$reliability_results_ui <- renderUI({
     req(rv$reliability_results)
@@ -1107,7 +1094,77 @@ server <- function(input, output, session) {
       Rating_w = sapply(res$Omega, interpret_reliability),
       check.names = FALSE, stringsAsFactors = FALSE
     )
-    datatable(display, options = list(dom = "t", pageLength = 30), rownames = FALSE)
+    datatable(add_row_order(display),
+              options = list(dom = "t", pageLength = 30, order = list(list(0, "asc"))),
+              rownames = FALSE)
+  })
+
+  # Feature 1: Custom LV items selector
+  output$custom_lv_items_ui <- renderUI({
+    req(rv$df)
+    checkboxGroupInput("custom_lv_items", "Items:", choices = names(rv$df), inline = FALSE)
+  })
+
+  observeEvent(input$add_custom_lv_btn, {
+    nm    <- trimws(input$custom_lv_name %||% "")
+    items <- input$custom_lv_items
+    if (!nzchar(nm)) { showNotification("Enter a factor name.", type = "warning"); return() }
+    if (is.null(items) || length(items) < 2) {
+      showNotification("Select at least 2 items.", type = "warning"); return()
+    }
+    rv$latent_vars[[nm]] <- items
+    showNotification(paste("Added custom LV:", nm), type = "message")
+  })
+
+  # Accordion toggle / hide / show observers (driven by scale_groups_r)
+  observe({
+    sg <- scale_groups_r()
+    for (prefix in names(sg)) {
+      local({
+        pfx     <- prefix
+        safe_id <- make.names(pfx)
+        tid     <- paste0("lv_toggle_", safe_id)
+        hid     <- paste0("hide_var_",  safe_id)
+        sid     <- paste0("show_var_",  safe_id)
+        observeEvent(input[[tid]], {
+          if (pfx %in% rv$lv_expanded)
+            rv$lv_expanded <- setdiff(rv$lv_expanded, pfx)
+          else
+            rv$lv_expanded <- c(rv$lv_expanded, pfx)
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+        observeEvent(input[[hid]], {
+          rv$hidden_vars <- unique(c(rv$hidden_vars, pfx))
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+        observeEvent(input[[sid]], {
+          rv$hidden_vars <- setdiff(rv$hidden_vars, pfx)
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      })
+    }
+  })
+
+  # When extra items are selected, append them to the main items checkgroup
+  observe({
+    sg <- scale_groups_r()
+    for (prefix in names(sg)) {
+      local({
+        pfx      <- prefix
+        i_local  <- which(names(sg) == pfx)
+        safe_id  <- make.names(pfx)
+        extra_id <- paste0("lv_extra_items_", safe_id)
+        items_id <- paste0("lv_items_", i_local)
+        observeEvent(input[[extra_id]], {
+          extra <- input[[extra_id]]
+          if (length(extra) == 0) return()
+          current  <- input[[items_id]] %||% sg[[pfx]]
+          all_chk  <- union(sg[[pfx]], extra)
+          selected <- union(current, extra)
+          updateCheckboxGroupInput(session, items_id,
+            choices  = all_chk,
+            selected = selected,
+            inline   = TRUE)
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      })
+    }
   })
 
   # ── Tab 2: Compute Totals ─────────────────────────────────────────────────
@@ -1363,7 +1420,10 @@ server <- function(input, output, session) {
     if (is.null(fi_data) || !is.null(fi_data$error)) return(datatable(data.frame()))
     ld <- get_factor_loadings(fi_data$fit)
     if (is.null(ld)) return(datatable(data.frame()))
-    datatable(ld, options = list(dom = "t", pageLength = 30), rownames = FALSE) |>
+    datatable(add_row_order(ld),
+              options = list(dom = "t", pageLength = 30,
+                             order = list(list(0, "asc"))),
+              rownames = FALSE) |>
       formatStyle("Strength",
         color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
         fontWeight = "bold") |>
@@ -1388,7 +1448,7 @@ server <- function(input, output, session) {
     lv_single <- list(); lv_single[[fac]] <- rv$latent_vars[[fac]]
     mi <- get_within_factor_mi(fi_data$fit, lv_single, rv$factor_extras[[fac]] %||% character(0))
     if (is.null(mi)) return(datatable(data.frame(Info = "No MI > threshold.")))
-    datatable(mi, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+    dt_with_order(mi)
   })
 
   output$per_factor_mi_carry_ui <- renderUI({
@@ -1438,7 +1498,7 @@ server <- function(input, output, session) {
                    stringsAsFactors = FALSE)
       }
     })
-    datatable(do.call(rbind, rows), options = list(dom = "t", pageLength = 30), rownames = FALSE)
+    dt_with_order(do.call(rbind, rows))
   })
 
   observeEvent(input$carry_to_joint_btn, {
@@ -1499,7 +1559,10 @@ server <- function(input, output, session) {
     req(rv$cfa_fit)
     ld <- get_factor_loadings(rv$cfa_fit)
     if (is.null(ld)) return(datatable(data.frame()))
-    datatable(ld, options = list(dom = "t", pageLength = 50), rownames = FALSE) |>
+    datatable(add_row_order(ld),
+              options = list(dom = "t", pageLength = 50,
+                             order = list(list(0, "asc"))),
+              rownames = FALSE) |>
       formatStyle("Strength",
         color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
         fontWeight = "bold") |>
@@ -1511,14 +1574,17 @@ server <- function(input, output, session) {
     res <- get_model_implied_reliability(rv$cfa_fit)
     if (!is.null(res$error))
       return(datatable(data.frame(Note = res$error), options = list(dom = "t"), rownames = FALSE))
-    datatable(res, options = list(dom = "t", pageLength = 20), rownames = FALSE)
+    datatable(add_row_order(res),
+              options = list(dom = "t", pageLength = 20,
+                             order = list(list(0, "asc"))),
+              rownames = FALSE)
   })
 
   output$joint_mi_table <- renderDT({
     req(rv$cfa_fit)
     mi <- get_within_factor_mi(rv$cfa_fit, rv$latent_vars, rv$cfa_extra)
     if (is.null(mi)) return(datatable(data.frame(Info = "No MI > threshold.")))
-    datatable(mi, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+    dt_with_order(mi)
   })
 
   observeEvent(input$run_mi_joint_btn, {
@@ -1587,19 +1653,19 @@ server <- function(input, output, session) {
     rv$sem_extra <- character(0)
     rv$gui_paths <- character(0)
     updateTextAreaInput(session, "sem_paths", value = "")
-    updateNavbarPage(session, "main_tabs", selected = "tab_sem")
+    nav_and_scroll("tab_sem")
   })
 
   # ── Tab 4: SEM ─────────────────────────────────────────────────────────────
 
   output$sem_path_pred_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("sem_pred", "Predictor(s):", choices = names(rv$latent_vars), multiple = TRUE)
+    selectInput("sem_pred", "From / Predictor(s):", choices = names(rv$latent_vars), multiple = TRUE)
   })
 
   output$sem_path_out_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("sem_out", "Outcome:", choices = rev(names(rv$latent_vars)))
+    selectInput("sem_out", "To / Outcome:", choices = rev(names(rv$latent_vars)))
   })
 
   observeEvent(input$add_path_btn, {
@@ -1668,15 +1734,14 @@ server <- function(input, output, session) {
     req(rv$sem_fit)
     sp <- get_sem_paths(rv$sem_fit, names(rv$latent_vars))
     if (is.null(sp)) return(datatable(data.frame(Info = "No structural paths found.")))
-    datatable(sp, options = list(dom = "t", pageLength = 30), rownames = FALSE) |>
-      style_sig("Sig")
+    dt_with_order(sp) |> style_sig("Sig")
   })
 
   output$sem_mi_table <- renderDT({
     req(rv$sem_fit)
     mi <- get_structural_mi(rv$sem_fit, names(rv$latent_vars), rv$sem_extra)
     if (is.null(mi)) return(datatable(data.frame(Info = "No structural MI > threshold.")))
-    datatable(mi, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+    dt_with_order(mi)
   })
 
   observeEvent(input$run_sem_mi_btn, {
@@ -1989,7 +2054,9 @@ server <- function(input, output, session) {
 
   output$mediation_table <- renderDT({
     req(rv$med_result, !is.null(rv$med_result$table))
-    datatable(rv$med_result$table, options = list(dom = "t", pageLength = 20), rownames = FALSE) |>
+    datatable(add_row_order(rv$med_result$table),
+              options = list(dom = "t", pageLength = 20, order = list(list(0, "asc"))),
+              rownames = FALSE) |>
       style_sig("Sig")
   })
 
@@ -2000,9 +2067,7 @@ server <- function(input, output, session) {
     })
   }, height = 680, res = 100)
 
-  observeEvent(input$proceed_to_mod_btn, {
-    updateNavbarPage(session, "main_tabs", selected = "tab_moderation")
-  })
+  observeEvent(input$proceed_to_mod_btn, { nav_and_scroll("tab_moderation") })
 
   # ── Tab 5: Moderation ──────────────────────────────────────────────────────
 
