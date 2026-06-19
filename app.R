@@ -211,7 +211,7 @@ ui <- navbarPage(
       ),
 
       # Sub-tab 3: Descriptives
-      tabPanel("③ Descriptives",
+      tabPanel("③ Descriptives", value = "tab_scales_desc",
         br(),
         fluidRow(
           column(4,
@@ -254,7 +254,32 @@ ui <- navbarPage(
               " Anderson-Darling: powerful across sample sizes, especially sensitive to tail deviations (requires nortest).",
               " Kolmogorov-Smirnov: least powerful; included for completeness.",
               " Sig = Yes when p < .05 (reject normality). Skewness and excess kurtosis also shown."),
-            DTOutput("normality_table")
+            DTOutput("normality_table"),
+            br(),
+            h5("Directional correlation tests"),
+            p(class = "hint",
+              "One-tailed p-values testing each correlation in the specified direction.",
+              " Auto mode tests each pair in the direction of the observed r.",
+              " * = p < .05 one-tailed.",
+              " Note: dividing a two-tailed p by 2 gives the one-tailed p only when the sign of r matches the hypothesised direction."),
+            radioButtons("cor_dir_mode", NULL,
+              choices = c(
+                "Auto (test each pair in its observed direction)" = "auto",
+                "All positive (H₁: r > 0)"                  = "positive",
+                "All negative (H₁: r < 0)"                  = "negative"
+              ),
+              selected = "auto", inline = TRUE
+            ),
+            h6("Pearson — directional"),
+            DTOutput("pearson_dir_table"),
+            br(),
+            h6("Spearman — directional"),
+            DTOutput("spearman_dir_table"),
+            br(),
+            div(style = "text-align:right;",
+              actionButton("goto_cfa_from_desc_btn", "Next: CFA →",
+                           class = "btn-primary")
+            )
           )
         )
       )
@@ -271,11 +296,25 @@ ui <- navbarPage(
           column(4,
             h5("Estimator"),
             radioButtons("estimator_choice", NULL,
-              choices  = c("WLSMV (ordinal, recommended)" = "WLSMV",
-                           "MLR (continuous, robust)"     = "MLR",
-                           "ML (continuous)"              = "ML",
-                           "ULSMV"                        = "ULSMV"),
+              choices  = c("WLSMV" = "WLSMV",
+                           "MLR"   = "MLR",
+                           "ML"    = "ML",
+                           "ULSMV" = "ULSMV"),
               selected = "WLSMV"
+            ),
+            tags$p(class = "hint",
+              tags$b("WLSMV:"), "Weighted Least Squares Mean and Variance adjusted. For ordinal/categorical indicators. Uses polychoric correlations ",
+              tags$a(href = "https://doi.org/10.1037/1082-989X.9.4.466", target = "_blank",
+                     style = "color:inherit;", "(Flora & Curran, 2004)"), ".", tags$br(),
+              tags$b("MLR:"), "Maximum Likelihood with robust (Huber-White) SEs. For continuous data with non-normality ",
+              tags$a(href = "https://doi.org/10.1007/978-1-4612-4380-5_15", target = "_blank",
+                     style = "color:inherit;", "(Satorra & Bentler, 1994)"), ".", tags$br(),
+              tags$b("ML:"), "Standard Maximum Likelihood. Assumes multivariate normality; required for bootstrapping ",
+              tags$a(href = "https://doi.org/10.1002/9781118619179", target = "_blank",
+                     style = "color:inherit;", "(Bollen, 1989)"), ".", tags$br(),
+              tags$b("ULSMV:"), "Unweighted Least Squares Mean and Variance adjusted. Alternative for ordinal data; more stable with sparse cells ",
+              tags$a(href = "https://www.statmodel.com", target = "_blank",
+                     style = "color:inherit;", "(Muthén & Muthén, 2017)"), "."
             )
           ),
           column(4,
@@ -285,6 +324,17 @@ ui <- navbarPage(
                            "Listwise deletion" = "listwise",
                            "FIML (ML/MLR only)" = "fiml"),
               selected = "pairwise"
+            ),
+            tags$p(class = "hint",
+              tags$b("Pairwise deletion:"), "Uses all available data for each pair of variables. Retains more data but can produce inconsistent covariance matrices ",
+              tags$a(href = "https://doi.org/10.1521/9781609381080", target = "_blank",
+                     style = "color:inherit;", "(Enders, 2010)"), ".", tags$br(),
+              tags$b("Listwise deletion:"), "Removes any case with missing data on any variable. Simple but biased unless data is MCAR ",
+              tags$a(href = "https://doi.org/10.1002/9781119013563", target = "_blank",
+                     style = "color:inherit;", "(Little & Rubin, 2002)"), ".", tags$br(),
+              tags$b("FIML:"), "Full Information Maximum Likelihood — gold standard for missing data. Uses all available information without imputation. Requires ML or MLR ",
+              tags$a(href = "https://doi.org/10.1207/S15328007SEM0803_5", target = "_blank",
+                     style = "color:inherit;", "(Enders & Bandalos, 2001)"), "."
             )
           ),
           column(4,
@@ -295,9 +345,25 @@ ui <- navbarPage(
                            "Higher-order factor"          = "higher_order"),
               selected = "correlated"
             ),
+            tags$p(class = "hint",
+              tags$b("Correlated:"), "Factors allowed to covary. Default in most social science CFA ",
+              tags$a(href = "https://doi.org/10.1521/9781462523153", target = "_blank",
+                     style = "color:inherit;", "(Brown, 2015)"), ".", tags$br(),
+              tags$b("Orthogonal:"), "Forces factors to be uncorrelated (r = 0). Rarely justified empirically ",
+              tags$a(href = "https://doi.org/10.1037/1082-989X.4.3.272", target = "_blank",
+                     style = "color:inherit;", "(Fabrigar et al., 1999)"), ".", tags$br(),
+              tags$b("Higher-order:"), "A second-order factor explains covariance among first-order factors. Requires ≥ 3 first-order factors ",
+              tags$a(href = "https://doi.org/10.1146/annurev-clinpsy-050718-095453", target = "_blank",
+                     style = "color:inherit;", "(Markon, 2019)"), "."
+            ),
             conditionalPanel("input.factor_structure == 'higher_order'",
-              textInput("hof_name", "Higher-order factor name:", "HOF"),
-              uiOutput("hof_indicators_ui")
+              h6("Add higher-order factor:"),
+              textInput("hof_name_new", "HOF name:", "HOF"),
+              uiOutput("hof_indicators_new_ui"),
+              actionButton("add_hof_btn", "Add HOF", class = "btn-default btn-sm"),
+              br(), br(),
+              h6("Defined HOFs:"),
+              uiOutput("hof_list_ui")
             )
           )
         ),
@@ -308,6 +374,10 @@ ui <- navbarPage(
           column(3, textInput("combined_factor_name", "New factor name:", "")),
           column(3, br(), actionButton("combine_scales_btn", "Combine",
                                        class = "btn-default btn-block"))
+        ),
+        br(),
+        div(style = "text-align:right;",
+          actionButton("goto_perfactor_btn", "Next: Per-Factor CFA →", class = "btn-primary")
         )
       ),
 
@@ -320,6 +390,9 @@ ui <- navbarPage(
               uiOutput("per_factor_select_ui"),
               actionButton("fit_per_factor_btn", "Fit This Factor",
                            class = "btn-info btn-block"),
+              br(),
+              h6("Correlation with other factors:"),
+              uiOutput("per_factor_corr_ui"),
               hr(),
               h6("Remove item from this factor:"),
               uiOutput("remove_item_ui"),
@@ -342,8 +415,8 @@ ui <- navbarPage(
             br(),
             h5("Model-implied reliability (semTools):"),
             tags$p(class = "hint",
-              HTML("<b>Omega_h:</b> variance due to general factor ≥.50 acceptable. &nbsp;"),
-              HTML("<b>Omega_t:</b> total composite reliability ≥.70 acceptable. &nbsp;"),
+              HTML("<b>ω_h:</b> hierarchical omega ≥.50 acceptable. &nbsp;"),
+              HTML("<b>ω_t:</b> total omega ≥.70 acceptable. &nbsp;"),
               HTML("<b>AVE:</b> convergent validity — ≥.50 meets Fornell-Larcker criterion.")
             ),
             DTOutput("per_factor_rel_table"),
@@ -491,11 +564,14 @@ ui <- navbarPage(
         textAreaInput("sem_paths", NULL, value = "", rows = 7, width = "100%"),
         br(),
         fluidRow(
-          column(6, actionButton("fit_sem_btn",    "Fit SEM",
+          column(4, actionButton("fit_sem_btn",    "Fit SEM",
                                   class = "btn-success btn-block")),
-          column(6, actionButton("run_sem_mi_btn", "Add Top MI",
-                                  class = "btn-warning btn-block"))
+          column(4, actionButton("run_sem_mi_btn", "Add Top MI",
+                                  class = "btn-warning btn-block")),
+          column(4, actionButton("undo_sem_mi_btn", "Undo Last MI",
+                                  class = "btn-danger btn-block"))
         ),
+        uiOutput("sem_mi_added_ui"),
         br(),
         h6("Structural modification indices:"),
         DTOutput("sem_mi_table")
@@ -840,6 +916,7 @@ server <- function(input, output, session) {
     sem_fit             = NULL,
     sem_model           = "",
     sem_extra           = character(0),
+    sem_model_history   = list(),
     modsem_result       = NULL,
     reliability_results = NULL,
     simple_slopes       = NULL,
@@ -861,7 +938,19 @@ server <- function(input, output, session) {
     mp_diff_test        = NULL,
     mp_slope_path_obj   = NULL,
     removed_items       = list(),
-    invariance_result   = NULL
+    invariance_result   = NULL,
+    # Feature 1: hidden variables in Scales tab
+    hidden_vars         = character(0),
+    # Feature 2: multiple higher-order factors
+    hof_definitions     = list(),
+    # Feature 3: per-factor correlation settings
+    factor_corr_settings = list(),
+    # Feature 5: correlation hypotheses (kept for session restore compatibility)
+    cor_hypotheses      = list(),
+    # Accordion state: character vector of currently expanded factor names
+    lv_expanded         = character(0),
+    # Original unmodified data frame (for idempotent reverse coding)
+    df_original         = NULL
   )
 
   # ── Tab 1 ─────────────────────────────────────────────────────────────────
@@ -871,7 +960,8 @@ server <- function(input, output, session) {
     df <- tryCatch(read_data_file(input$file_upload$datapath),
                    error = function(e) { showNotification(e$message, type = "error"); NULL })
     if (is.null(df)) return()
-    rv$df <- df
+    rv$df          <- df
+    rv$df_original <- df
     rv$ordinal_cols <- detect_ordinal_candidates(df)
     updateCheckboxGroupInput(session, "ordinal_cols",
                              choices = names(df), selected = rv$ordinal_cols)
@@ -1306,12 +1396,111 @@ server <- function(input, output, session) {
         fontWeight = "bold")
   })
 
+  # ── Directional correlation tables ───────────────────────────────────────────
+  render_dir_cor_table <- function(cor_result, mode) {
+    if (is.null(cor_result) || is.null(cor_result$r))
+      return(datatable(data.frame(Info = "Run descriptive analyses first.")))
+    r   <- cor_result$r
+    p   <- cor_result$p
+    n   <- nrow(r)
+    nms <- rownames(r)
+    display <- as.data.frame(matrix("", n, n + 1,
+                                    dimnames = list(NULL, c("Variable", nms))))
+    display[, "Variable"] <- nms
+
+    # APA r format: no leading zero, negative sign only for negative values
+    apa_r <- function(v) {
+      if (is.na(v)) return("—")
+      s <- sub("^0\\.", ".", sub("^-0\\.", "-.", sprintf("%.2f", v)))
+      s
+    }
+
+    for (i in seq_len(n)) {
+      for (j in seq_len(n)) {
+        if (i == j) { display[i, j + 1] <- "—"; next }
+        if (j <= i) next   # upper triangle only
+        r_val <- r[i, j]
+        p_two <- if (!is.null(p)) p[i, j] else NA
+
+        # One-tailed p depends on mode and observed sign
+        p_one <- if (is.na(p_two) || is.na(r_val)) {
+          NA
+        } else if (mode == "auto") {
+          p_two / 2   # test in the observed direction
+        } else if (mode == "positive") {
+          if (r_val > 0) p_two / 2 else 1 - p_two / 2
+        } else {  # negative
+          if (r_val < 0) p_two / 2 else 1 - p_two / 2
+        }
+
+        sig <- if (!is.na(p_one)) {
+          if      (p_one < .001) "***"
+          else if (p_one < .01)  "**"
+          else if (p_one < .05)  "*"
+          else                   ""
+        } else ""
+
+        # Coefficient unchanged; stars appended after value
+        display[i, j + 1] <- paste0(apa_r(r_val), sig)
+      }
+    }
+    datatable(display, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE)
+  }
+
+  output$pearson_dir_table <- renderDT({
+    req(rv$pearson_result, rv$pearson_result$r)
+    render_dir_cor_table(rv$pearson_result, input$cor_dir_mode %||% "auto")
+  })
+  output$spearman_dir_table <- renderDT({
+    req(rv$spearman_result, rv$spearman_result$r)
+    render_dir_cor_table(rv$spearman_result, input$cor_dir_mode %||% "auto")
+  })
+
   # ── Tab 3 ─────────────────────────────────────────────────────────────────
 
-  output$hof_indicators_ui <- renderUI({
+  output$hof_indicators_new_ui <- renderUI({
     req(rv$latent_vars)
-    checkboxGroupInput("hof_indicators", "First-order factors under HOF:",
-                       choices = names(rv$latent_vars), selected = names(rv$latent_vars))
+    checkboxGroupInput("hof_indicators_new", "First-order factors under HOF:",
+                       choices = names(rv$latent_vars), selected = NULL)
+  })
+
+  observeEvent(input$add_hof_btn, {
+    nm   <- trimws(input$hof_name_new %||% "")
+    inds <- input$hof_indicators_new %||% character(0)
+    if (!nzchar(nm)) { showNotification("Enter HOF name.", type = "warning"); return() }
+    if (length(inds) < 2) { showNotification("Select >= 2 indicators.", type = "warning"); return() }
+    rv$hof_definitions <- Filter(function(h) h$name != nm, rv$hof_definitions)
+    rv$hof_definitions <- c(rv$hof_definitions, list(list(name = nm, indicators = inds)))
+    showNotification(paste("HOF added:", nm), type = "message")
+  })
+
+  output$hof_list_ui <- renderUI({
+    hofs <- rv$hof_definitions
+    if (length(hofs) == 0) return(p(class = "hint", "No HOFs defined yet."))
+    tagList(lapply(seq_along(hofs), function(i) {
+      h <- hofs[[i]]
+      div(class = "result-card",
+        fluidRow(
+          column(8, tags$b(h$name), ": ",
+                 tags$small(paste(h$indicators, collapse = " + "))),
+          column(4, actionButton(paste0("remove_hof_", i), "Remove",
+                                 class = "btn-xs btn-danger"))
+        )
+      )
+    }))
+  })
+
+  observe({
+    hofs <- rv$hof_definitions
+    for (i in seq_along(hofs)) {
+      local({
+        idx <- i
+        observeEvent(input[[paste0("remove_hof_", idx)]], {
+          rv$hof_definitions <- rv$hof_definitions[-idx]
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      })
+    }
   })
 
   output$combine_scales_from_ui <- renderUI({
@@ -1334,6 +1523,27 @@ server <- function(input, output, session) {
   output$per_factor_select_ui <- renderUI({
     req(rv$latent_vars)
     selectInput("per_factor_choice", NULL, choices = names(rv$latent_vars))
+  })
+
+  output$per_factor_corr_ui <- renderUI({
+    fac <- input$per_factor_choice
+    req(fac)
+    cur <- rv$factor_corr_settings[[fac]] %||% "correlated"
+    tagList(
+      radioButtons(paste0("fcorr_", make.names(fac)),
+        label = NULL,
+        choices = c("Correlated (default)" = "correlated", "Orthogonal" = "orthogonal"),
+        selected = cur, inline = TRUE),
+      actionButton("save_factor_corr_btn", "Save setting", class = "btn-xs btn-default")
+    )
+  })
+
+  observeEvent(input$save_factor_corr_btn, {
+    fac <- input$per_factor_choice
+    req(fac)
+    val <- input[[paste0("fcorr_", make.names(fac))]] %||% "correlated"
+    rv$factor_corr_settings[[fac]] <- val
+    showNotification(paste(fac, "set to", val), type = "message")
   })
 
   output$remove_item_ui <- renderUI({
@@ -1509,10 +1719,26 @@ server <- function(input, output, session) {
     rv$higher_order   <- isTRUE(input$factor_structure == "higher_order")
     rv$cfa_extra      <- unlist(rv$factor_extras, use.names = FALSE) %||% character(0)
     mdl <- build_model_string(rv$latent_vars, rv$cfa_extra)
-    if (rv$higher_order) {
-      hof <- trimws(input$hof_name); inds <- input$hof_indicators %||% character(0)
-      if (nchar(hof) > 0 && length(inds) >= 2)
-        mdl <- paste0(mdl, "\n", hof, " =~ ", paste(inds, collapse = " + "))
+    for (hof_def in rv$hof_definitions) {
+      mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
+                    paste(hof_def$indicators, collapse = " + "))
+    }
+    # Feature 3: orthogonal constraints for per-factor settings
+    orth_factors <- names(rv$factor_corr_settings)[
+      sapply(rv$factor_corr_settings, function(v) identical(v, "orthogonal"))
+    ]
+    if (length(orth_factors) >= 1) {
+      all_factors   <- names(rv$latent_vars)
+      other_factors <- setdiff(all_factors, orth_factors)
+      orth_lines    <- character(0)
+      if (length(orth_factors) >= 2) {
+        pairs      <- combn(orth_factors, 2, simplify = FALSE)
+        orth_lines <- c(orth_lines, sapply(pairs, function(pr) paste0(pr[1], " ~~ 0*", pr[2])))
+      }
+      for (of in orth_factors)
+        for (cf in other_factors)
+          orth_lines <- c(orth_lines, paste0(of, " ~~ 0*", cf))
+      mdl <- paste(c(mdl, orth_lines), collapse = "\n")
     }
     rv$cfa_model <- mdl
     updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
@@ -1523,10 +1749,26 @@ server <- function(input, output, session) {
   observeEvent(input$sync_cfa_syntax_btn, {
     req(rv$latent_vars)
     mdl <- build_model_string(rv$latent_vars, rv$cfa_extra)
-    if (rv$higher_order) {
-      hof <- trimws(input$hof_name); inds <- input$hof_indicators %||% character(0)
-      if (nchar(hof) > 0 && length(inds) >= 2)
-        mdl <- paste0(mdl, "\n", hof, " =~ ", paste(inds, collapse = " + "))
+    for (hof_def in rv$hof_definitions) {
+      mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
+                    paste(hof_def$indicators, collapse = " + "))
+    }
+    # Feature 3: orthogonal constraints for per-factor settings
+    orth_factors <- names(rv$factor_corr_settings)[
+      sapply(rv$factor_corr_settings, function(v) identical(v, "orthogonal"))
+    ]
+    if (length(orth_factors) >= 1) {
+      all_factors   <- names(rv$latent_vars)
+      other_factors <- setdiff(all_factors, orth_factors)
+      orth_lines    <- character(0)
+      if (length(orth_factors) >= 2) {
+        pairs      <- combn(orth_factors, 2, simplify = FALSE)
+        orth_lines <- c(orth_lines, sapply(pairs, function(pr) paste0(pr[1], " ~~ 0*", pr[2])))
+      }
+      for (of in orth_factors)
+        for (cf in other_factors)
+          orth_lines <- c(orth_lines, paste0(of, " ~~ 0*", cf))
+      mdl <- paste(c(mdl, orth_lines), collapse = "\n")
     }
     rv$cfa_model <- mdl
     updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
@@ -1594,10 +1836,9 @@ server <- function(input, output, session) {
     new_p        <- mi$Parameter[1]
     rv$cfa_extra <- c(rv$cfa_extra, new_p)
     mdl <- paste(c(rv$cfa_model, new_p), collapse = "\n")
-    if (rv$higher_order) {
-      hof <- trimws(input$hof_name); inds <- input$hof_indicators %||% character(0)
-      if (nchar(hof) > 0 && length(inds) >= 2)
-        mdl <- paste0(mdl, "\n", hof, " =~ ", paste(inds, collapse = " + "))
+    for (hof_def in rv$hof_definitions) {
+      mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
+                    paste(hof_def$indicators, collapse = " + "))
     }
     rv$cfa_model <- mdl
     updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
@@ -1748,15 +1989,50 @@ server <- function(input, output, session) {
     req(rv$sem_fit)
     mi <- get_structural_mi(rv$sem_fit, names(rv$latent_vars), rv$sem_extra)
     if (is.null(mi)) { showNotification("No MI above threshold.", type = "message"); return() }
-    new_p         <- mi$Parameter[1]
-    rv$sem_extra  <- c(rv$sem_extra, new_p)
-    new_model     <- paste(c(rv$sem_model, new_p), collapse = "\n")
+    new_p     <- mi$Parameter[1]
+    # Save current state to history before modifying
+    rv$sem_model_history <- c(rv$sem_model_history,
+      list(list(model = rv$sem_model, fit = rv$sem_fit,
+                extra = rv$sem_extra, added = new_p)))
+    rv$sem_extra <- c(rv$sem_extra, new_p)
+    new_model    <- paste(c(rv$sem_model, new_p), collapse = "\n")
     result <- fit_sem_model(new_model, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice)
     if (is_lav(result)) {
       rv$sem_fit   <- result
       rv$sem_model <- new_model
       showNotification(paste("Added:", new_p), type = "message")
-    } else showNotification(paste("Error:", result$error), type = "error", duration = 20)
+    } else {
+      rv$sem_model_history <- rv$sem_model_history[-length(rv$sem_model_history)]
+      rv$sem_extra <- rv$sem_extra[-length(rv$sem_extra)]
+      showNotification(paste("Error:", result$error), type = "error", duration = 20)
+    }
+  })
+
+  observeEvent(input$undo_sem_mi_btn, {
+    hist <- rv$sem_model_history
+    if (length(hist) == 0) {
+      showNotification("Nothing to undo — no modification indices have been added.", type = "warning"); return()
+    }
+    prev <- hist[[length(hist)]]
+    rv$sem_model_history <- hist[-length(hist)]
+    rv$sem_model  <- prev$model
+    rv$sem_fit    <- prev$fit
+    rv$sem_extra  <- prev$extra
+    showNotification(paste("Undone:", prev$added), type = "message")
+  })
+
+  output$sem_mi_added_ui <- renderUI({
+    hist <- rv$sem_model_history
+    if (length(hist) == 0) return(NULL)
+    added_params <- sapply(hist, `[[`, "added")
+    tagList(
+      br(),
+      div(class = "alert alert-info",
+        tags$b("Parameters added via MI (most recent last):"), " ",
+        paste(added_params, collapse = " → "),
+        " — click 'Undo Last MI' to remove the most recent one."
+      )
+    )
   })
 
   # ── Model Registry ─────────────────────────────────────────────────────────
