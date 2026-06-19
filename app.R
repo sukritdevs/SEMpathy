@@ -1401,19 +1401,52 @@ server <- function(input, output, session) {
 
   output$desc_var_select_ui <- renderUI({
     req(rv$df)
-    # Offer computed totals first, then raw items from latent vars
-    total_cols <- rv$totals_added[rv$totals_added %in% names(rv$df)]
-    raw_cols   <- if (length(rv$latent_vars) > 0) unlist(rv$latent_vars) else character(0)
-    raw_cols   <- raw_cols[raw_cols %in% names(rv$df)]
-    all_choices <- unique(c(total_cols, raw_cols))
-    if (length(all_choices) == 0) {
-      # Fall back to numeric columns
-      all_choices <- names(rv$df)[sapply(rv$df, is.numeric)]
+    all_num  <- names(rv$df)[sapply(rv$df, is.numeric)]
+    tot_cols <- character(0)
+    if (length(rv$totals_added) > 0)
+      tot_cols <- rv$totals_added[rv$totals_added %in% all_num]
+
+    lv_items <- character(0)
+    if (length(rv$latent_vars) > 0) {
+      lv_items <- unique(unlist(rv$latent_vars, use.names = FALSE))
+      lv_items <- lv_items[lv_items %in% all_num]
     }
-    selected_default <- if (length(total_cols) > 0) total_cols
-                        else head(all_choices, min(8, length(all_choices)))
-    checkboxGroupInput("desc_vars", "Variables to include:", choices = all_choices,
-                       selected = selected_default)
+    other_num <- setdiff(all_num, c(tot_cols, lv_items))
+
+    # Build flat named vector (more reliable than nested list in all Shiny versions)
+    make_group <- function(label, vars) {
+      if (length(vars) == 0) return(character(0))
+      setNames(vars, paste0("[", label, "] ", vars))
+    }
+    flat_choices <- c(
+      make_group("Scale total", tot_cols),
+      make_group("Other", other_num),
+      make_group("Scale item", lv_items)
+    )
+    if (length(flat_choices) == 0) {
+      return(p(class = "hint", "No numeric variables found. Upload data and compute totals first."))
+    }
+
+    selected_default <- if (length(tot_cols) > 0) tot_cols
+                        else head(unname(flat_choices), min(8, length(flat_choices)))
+
+    tagList(
+      checkboxGroupInput("desc_vars", NULL, choices = flat_choices,
+                         selected = selected_default),
+      fluidRow(
+        column(6, actionButton("desc_sel_all_btn",  "Select all",  class = "btn-xs btn-default btn-block")),
+        column(6, actionButton("desc_desel_all_btn","Deselect all",class = "btn-xs btn-default btn-block"))
+      )
+    )
+  })
+
+  observeEvent(input$desc_sel_all_btn, {
+    req(rv$df)
+    all_num <- names(rv$df)[sapply(rv$df, is.numeric)]
+    updateCheckboxGroupInput(session, "desc_vars", selected = all_num)
+  })
+  observeEvent(input$desc_desel_all_btn, {
+    updateCheckboxGroupInput(session, "desc_vars", selected = character(0))
   })
 
   observeEvent(input$run_desc_btn, {
@@ -1466,10 +1499,17 @@ server <- function(input, output, session) {
         if (i == j) {
           display[i, j + 1] <- "—"
         } else if (j > i) {
-          r_val <- round(r[i, j], 3)
+          r_val <- r[i, j]
           p_val <- if (!is.null(p)) p[i, j] else NA
-          sig   <- if (!is.na(p_val) && p_val < .05) "*" else ""
-          display[i, j + 1] <- paste0(sprintf("%.3f", r_val), sig)
+          sig   <- if (!is.na(p_val)) {
+            if      (p_val < .001) "***"
+            else if (p_val < .01)  "**"
+            else if (p_val < .05)  "*"
+            else                   ""
+          } else ""
+          # APA: no leading zero
+          r_str <- sub("^0\\.", ".", sub("^-0\\.", "-.", sprintf("%.2f", r_val)))
+          display[i, j + 1] <- paste0(r_str, sig)
         }
       }
     }
@@ -3037,8 +3077,58 @@ server <- function(input, output, session) {
   })
   output$cfa_inv_interpret_ui <- renderUI({
     req(rv$invariance_result, rv$invariance_result$conclusion)
-    txt <- rv$invariance_result$conclusion
-    div(class = "alert alert-info", style = "white-space: pre-wrap;", txt)
+    txt  <- rv$invariance_result$conclusion
+    decs <- rv$invariance_result$inv_level_decisions
+    descs_local <- list(
+      Configural = "Same factor structure across groups; loadings/intercepts may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and intercepts equal; latent mean comparisons valid.",
+      Strict     = "Loadings, intercepts, and residual variances all equal across groups."
+    )
+    make_inv_level_cards <- function(decs) {
+      if (is.null(decs)) return(NULL)
+      tagList(lapply(names(decs), function(lv) {
+        d      <- decs[[lv]]
+        status <- d$status %||% "untestable"
+        icon_lbl <- switch(status,
+          supported         = "✓ Supported (ΔCFI/ΔRMSEA criteria met)",
+          supported_caution = "⚠ Criteria met but prior level rejected — see caution",
+          rejected          = "✗ Not supported (ΔCFI/ΔRMSEA criteria — NOT Δχ² p-value)",
+          untestable        = "— Not testable (model failed or not tested)"
+        )
+        bg_col     <- switch(status,
+          supported         = "#e8f5e9",
+          supported_caution = "#fff8e1",
+          rejected          = "#ffebee",
+          "#f5f5f5")
+        border_col <- switch(status,
+          supported         = "#2e7d32",
+          supported_caution = "#f57f17",
+          rejected          = "#c62828",
+          "#9e9e9e")
+        div(style = sprintf(
+              "background:%s; border-left:4px solid %s; padding:8px 12px; margin:4px 0; border-radius:4px;",
+              bg_col, border_col),
+          tags$b(lv), " — ", icon_lbl, br(),
+          tags$small(descs_local[[lv]] %||% ""),
+          if (!is.null(d$reason) && nzchar(d$reason))
+            tags$small(class = "hint", style = "display:block; margin-top:3px;",
+                       paste0("[", d$reason, "]"))
+        )
+      }))
+    }
+    level_cards <- make_inv_level_cards(decs)
+    crit_note   <- div(class = "alert alert-warning", style = "font-size:0.85em; padding:6px 10px;",
+      tags$b("Decision criteria:"),
+      " Verdict is based on |ΔCFI| > .01 (Cheung & Rensvold, 2002) and ΔRMSEA > .015 (Chen, 2007). ",
+      tags$b("Δχ² p-value is NOT used for the verdict"), " — it is shown for completeness only, ",
+      "as it is sensitive to sample size."
+    )
+    tagList(
+      crit_note,
+      div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
+      if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
+    )
   })
 
   # Post-invariance structural comparison panel (CFA tab)
@@ -3136,10 +3226,58 @@ server <- function(input, output, session) {
   })
   output$sem_inv_interpret_ui <- renderUI({
     req(rv$invariance_result, rv$invariance_result$conclusion)
+    txt  <- rv$invariance_result$conclusion
+    decs <- rv$invariance_result$inv_level_decisions
+    descs_local <- list(
+      Configural = "Same factor structure across groups; loadings/intercepts may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and intercepts equal; latent mean comparisons valid.",
+      Strict     = "Loadings, intercepts, and residual variances all equal across groups."
+    )
+    make_inv_level_cards <- function(decs) {
+      if (is.null(decs)) return(NULL)
+      tagList(lapply(names(decs), function(lv) {
+        d      <- decs[[lv]]
+        status <- d$status %||% "untestable"
+        icon_lbl <- switch(status,
+          supported         = "✓ Supported (ΔCFI/ΔRMSEA criteria met)",
+          supported_caution = "⚠ Criteria met but prior level rejected — see caution",
+          rejected          = "✗ Not supported (ΔCFI/ΔRMSEA criteria — NOT Δχ² p-value)",
+          untestable        = "— Not testable (model failed or not tested)"
+        )
+        bg_col     <- switch(status,
+          supported         = "#e8f5e9",
+          supported_caution = "#fff8e1",
+          rejected          = "#ffebee",
+          "#f5f5f5")
+        border_col <- switch(status,
+          supported         = "#2e7d32",
+          supported_caution = "#f57f17",
+          rejected          = "#c62828",
+          "#9e9e9e")
+        div(style = sprintf(
+              "background:%s; border-left:4px solid %s; padding:8px 12px; margin:4px 0; border-radius:4px;",
+              bg_col, border_col),
+          tags$b(lv), " — ", icon_lbl, br(),
+          tags$small(descs_local[[lv]] %||% ""),
+          if (!is.null(d$reason) && nzchar(d$reason))
+            tags$small(class = "hint", style = "display:block; margin-top:3px;",
+                       paste0("[", d$reason, "]"))
+        )
+      }))
+    }
+    level_cards <- make_inv_level_cards(decs)
+    crit_note   <- div(class = "alert alert-warning", style = "font-size:0.85em; padding:6px 10px;",
+      tags$b("Decision criteria:"),
+      " Verdict is based on |ΔCFI| > .01 (Cheung & Rensvold, 2002) and ΔRMSEA > .015 (Chen, 2007). ",
+      tags$b("Δχ² p-value is NOT used for the verdict"), " — it is shown for completeness only, ",
+      "as it is sensitive to sample size."
+    )
     tagList(
       h6("Interpretation:"),
-      div(class = "alert alert-info", style = "white-space: pre-wrap;",
-          rv$invariance_result$conclusion)
+      crit_note,
+      div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
+      if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
     )
   })
   output$sem_struct_compare_ui <- renderUI({
