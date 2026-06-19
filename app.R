@@ -3,7 +3,7 @@ options(shiny.maxRequestSize = 300 * 1024^2)  # 300 MB upload limit
 library(shiny)
 library(DT)
 library(lavaan)
-library(semPlot)
+tryCatch(library(semPlot), error = function(e) NULL)  # optional: not available in WebAssembly
 library(modsem)
 
 # Auto-install optional packages that degrade gracefully if missing

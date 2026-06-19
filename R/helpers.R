@@ -1151,6 +1151,13 @@ test_moderated_path <- function(cfa_model, df, ordinal_cols, y_var, x_var, w_var
 # ── Shared semPlot helper ─────────────────────────────────────────────────────
 
 draw_sem_diagram <- function(fit_obj) {
+  if (!requireNamespace("semPlot", quietly = TRUE)) {
+    plot.new()
+    text(0.5, 0.5,
+         "Path diagram unavailable.\nsemPlot requires XML and OpenMx\nwhich are not supported in the browser.",
+         cex = 0.9, col = "#555555", adj = 0.5)
+    return(invisible(NULL))
+  }
   old_par <- par(mar = c(1, 1, 1, 1))
   on.exit(par(old_par))
   semPlot::semPaths(
