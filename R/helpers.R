@@ -30,34 +30,40 @@ sig_stars <- function(p) {
 
 check_reverse_coding <- function(df, scale_groups) {
   rows <- lapply(names(scale_groups), function(prefix) {
-    items <- scale_groups[[prefix]]
-    avail <- items[items %in% names(df)]
-    if (length(avail) < 2) return(NULL)
+    tryCatch({
+      items <- scale_groups[[prefix]]
+      avail <- items[!is.na(items) & items %in% names(df)]
+      if (length(avail) < 2) return(NULL)
 
-    r_items   <- avail[grepl("\\d[rR]$", avail, perl = TRUE)]
-    neg_items <- character(0)
+      r_items   <- avail[grepl("\\d[rR]$", avail, perl = TRUE)]
+      neg_items <- character(0)
 
-    item_df <- df[, avail, drop = FALSE]
-    cors    <- tryCatch(cor(item_df, use = "pairwise.complete.obs"), error = function(e) NULL)
-    if (!is.null(cors)) {
-      diag(cors) <- NA
-      neg_items <- avail[!is.na(rowMeans(cors, na.rm = TRUE)) & rowMeans(cors, na.rm = TRUE) < 0]
-    }
+      item_df <- df[, avail, drop = FALSE]
+      item_df <- item_df[, vapply(item_df, is.numeric, logical(1)), drop = FALSE]
+      if (ncol(item_df) >= 2) {
+        cors <- tryCatch(cor(item_df, use = "pairwise.complete.obs"), error = function(e) NULL)
+        if (!is.null(cors) && nrow(cors) == ncol(item_df)) {
+          diag(cors) <- NA
+          rm_cors   <- rowMeans(cors, na.rm = TRUE)
+          neg_items <- colnames(item_df)[!is.na(rm_cors) & rm_cors < 0]
+        }
+      }
 
-    flagged <- unique(c(r_items, neg_items))
-    if (length(flagged) == 0) return(NULL)
+      flagged <- unique(c(r_items, neg_items))
+      if (length(flagged) == 0) return(NULL)
 
-    data.frame(
-      Scale  = prefix,
-      Item   = flagged,
-      Reason = sapply(flagged, function(it) {
-        paste(Filter(nchar, c(
-          if (it %in% r_items)   "R-suffix in name",
-          if (it %in% neg_items) "negative inter-item correlation"
-        )), collapse = " + ")
-      }),
-      stringsAsFactors = FALSE
-    )
+      data.frame(
+        Scale  = prefix,
+        Item   = flagged,
+        Reason = vapply(flagged, function(it) {
+          paste(Filter(nchar, c(
+            if (it %in% r_items)   "R-suffix in name",
+            if (it %in% neg_items) "negative inter-item correlation"
+          )), collapse = " + ")
+        }, character(1)),
+        stringsAsFactors = FALSE
+      )
+    }, error = function(e) NULL)
   })
   out <- do.call(rbind, Filter(Negate(is.null), rows))
   if (is.null(out) || nrow(out) == 0) NULL else out
