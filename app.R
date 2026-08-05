@@ -7,7 +7,7 @@ tryCatch(library(semPlot), error = function(e) NULL)  # optional: not available 
 library(modsem)
 
 # Auto-install optional packages that degrade gracefully if missing
-for (.pkg in c("readr", "nortest", "psych", "semTools", "ggplot2")) {
+for (.pkg in c("readr", "nortest", "psych", "semTools", "ggplot2", "officer", "flextable")) {
   if (!requireNamespace(.pkg, quietly = TRUE))
     install.packages(.pkg, repos = "https://cran.r-project.org", quiet = TRUE)
 }
@@ -1079,8 +1079,9 @@ server <- function(input, output, session) {
 
   # ── Unified LV accordion ─────────────────────────────────────────────────────
   output$lv_accordion_ui <- renderUI({
-    sg <- scale_groups_r()
-    if (length(sg) == 0)
+    sg     <- scale_groups_r()
+    custom <- rv$custom_lvs
+    if (length(sg) == 0 && length(custom) == 0)
       return(p("Upload data first. No detectable scale prefixes found."))
 
     hidden   <- rv$hidden_vars
@@ -1657,6 +1658,11 @@ server <- function(input, output, session) {
     lv     <- rv$latent_vars[!names(rv$latent_vars) %in% from]
     lv[[nm]] <- merged
     rv$latent_vars <- lv
+    # If any merged-away scale was a manually-added custom LV, drop it from custom_lvs
+    # too (and register the merged result there if it's not an auto-detected prefix)
+    # so a later 'Confirm Scales' doesn't resurrect the old, now-merged-away variable.
+    for (old_nm in from) rv$custom_lvs[[old_nm]] <- NULL
+    if (!nm %in% names(scale_groups_r())) rv$custom_lvs[[nm]] <- merged
     showNotification(paste("Merged into", nm), type = "message")
   })
 
@@ -1710,6 +1716,7 @@ server <- function(input, output, session) {
     item <- input$readd_item_choice; req(item)
     rv$removed_items[[fac]] <- setdiff(rv$removed_items[[fac]] %||% character(0), item)
     rv$latent_vars[[fac]]   <- c(rv$latent_vars[[fac]], item)
+    if (fac %in% names(rv$custom_lvs)) rv$custom_lvs[[fac]] <- rv$latent_vars[[fac]]
     items <- rv$latent_vars[[fac]]
     extra <- rv$factor_extras[[fac]] %||% character(0)
     mdl   <- paste(c(paste0(fac, " =~ ", paste(items, collapse = " + ")), extra), collapse = "\n")
@@ -1729,6 +1736,7 @@ server <- function(input, output, session) {
     }
     rv$removed_items[[fac]] <- c(rv$removed_items[[fac]] %||% character(0), item)
     rv$latent_vars[[fac]] <- setdiff(cur, item)
+    if (fac %in% names(rv$custom_lvs)) rv$custom_lvs[[fac]] <- rv$latent_vars[[fac]]
     extra <- rv$factor_extras[[fac]] %||% character(0)
     extra <- extra[!grepl(paste0("\\b", item, "\\b"), extra)]
     rv$factor_extras[[fac]] <- extra
@@ -3057,7 +3065,10 @@ server <- function(input, output, session) {
            inv_level_decisions   = inv_interp$level_decisions,
            structural_comparison = NULL,
            group_var             = group_var,
-           step_errors           = summ$step_errors)
+           step_errors           = summ$step_errors,
+           categorical           = inv$categorical,
+           model                 = inv$model,
+           type                  = inv$type)
     )
     n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
     n_total <- nrow(rv$invariance_result$fit_table)
@@ -3190,7 +3201,10 @@ server <- function(input, output, session) {
            inv_level_decisions   = inv_interp$level_decisions,
            structural_comparison = NULL,
            group_var             = group_var,
-           step_errors           = summ$step_errors)
+           step_errors           = summ$step_errors,
+           categorical           = inv$categorical,
+           model                 = inv$model,
+           type                  = inv$type)
     )
     n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
     n_total <- nrow(rv$invariance_result$fit_table)
