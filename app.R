@@ -1722,13 +1722,32 @@ server <- function(input, output, session) {
   output$per_factor_corr_ui <- renderUI({
     fac <- input$per_factor_choice
     req(fac)
-    cur <- rv$factor_corr_settings[[fac]] %||% "correlated"
+    safe_id <- make.names(fac)
+    cur     <- rv$factor_corr_settings[[fac]] %||% "correlated"
+    other_factors <- setdiff(names(rv$latent_vars), fac)
+    dont_correlate <- intersect(rv$factor_pair_settings[[fac]] %||% character(0), other_factors)
+    correlate_with_default <- setdiff(other_factors, dont_correlate)
+
     tagList(
-      radioButtons(paste0("fcorr_", make.names(fac)),
+      radioButtons(paste0("fcorr_", safe_id),
         label = NULL,
-        choices = c("Correlated (default)" = "correlated", "Orthogonal" = "orthogonal"),
+        choices = c("Correlated (default)" = "correlated",
+                    "Orthogonal to ALL other factors" = "orthogonal"),
         selected = cur, inline = TRUE),
-      actionButton("save_factor_corr_btn", "Save setting", class = "btn-xs btn-default")
+      conditionalPanel(
+        condition = sprintf("input['fcorr_%s'] == 'correlated'", safe_id),
+        if (length(other_factors) > 0) tagList(
+          tags$small(class = "hint",
+            "Fine-tune: uncheck any factor this one should NOT correlate with — that pair will be",
+            " constrained to 0 (unchecking on either factor's panel is enough)."),
+          checkboxGroupInput(paste0("fcorr_pairs_", safe_id), NULL,
+                             choices = other_factors, selected = correlate_with_default, inline = TRUE)
+        ) else tags$small(class = "hint", "No other factors defined yet.")
+      ),
+      actionButton("save_factor_corr_btn", "Save correlation settings", class = "btn-xs btn-default"),
+      tags$p(class = "hint", style = "margin-top:4px;",
+        "Only applies when the global Factor structure (Configure tab) is not set to 'Orthogonal' —",
+        " that setting forces every factor orthogonal regardless of settings here.")
     )
   })
 
