@@ -131,6 +131,12 @@ ui <- navbarPage(
         br(),
         sidebarLayout(
           sidebarPanel(
+            actionButton("confirm_scales_btn", "① Confirm Scales",
+                         class = "btn-primary btn-block"),
+            tags$p(class = "hint", "Confirms scale definitions and applies reverse coding.",
+                   " Do this first — reliability and everything downstream is computed",
+                   " from the confirmed scales."),
+            hr(),
             h5("Reliability analysis"),
             radioButtons("reliability_type", NULL,
               choices  = c("Cronbach's alpha only" = "alpha",
@@ -138,12 +144,8 @@ ui <- navbarPage(
                            "Both"                   = "both"),
               selected = "both"
             ),
-            actionButton("calc_reliability_btn", "Calculate Reliability",
+            actionButton("calc_reliability_btn", "② Calculate Reliability",
                          class = "btn-info btn-block"),
-            hr(),
-            actionButton("confirm_scales_btn", "Confirm Scales",
-                         class = "btn-primary btn-block"),
-            tags$p(class = "hint", "Confirms scale definitions and applies reverse coding."),
             br(),
             fluidRow(
               column(6,
