@@ -1708,3 +1708,906 @@ run_structural_comparison <- function(sem_model, df, group_var, ordinal_cols,
   list(fit_free = fit_free, fit_constrained = fit_constrained,
        lrt = lrt, params = params, group_var = group_var)
 }
+
+# ── Dimensionality / model comparison ─────────────────────────────────────────
+# Compares 4 competing structures for one construct's items:
+#   Unidimensional  — one general factor, all items
+#   Correlated      — oblique multidimensional (sub-factors allowed to covary freely)
+#   SecondOrder     — sub-factors load onto a single higher-order factor
+#   Bifactor        — general factor + orthogonal group factors, every item loads on both
+#
+# subfactor_items: named list, e.g. list(SF1 = c("i1","i2"), SF2 = c("i3","i4"))
+
+build_dimensionality_models <- function(subfactor_items, general_name = "General",
+                                         higher_name = "Higher") {
+  sf_names  <- names(subfactor_items)
+  all_items <- unique(unlist(subfactor_items, use.names = FALSE))
+
+  uni <- paste0(general_name, " =~ ", paste(all_items, collapse = " + "))
+
+  multi_lines <- mapply(function(nm, items) paste0(nm, " =~ ", paste(items, collapse = " + ")),
+                         sf_names, subfactor_items, SIMPLIFY = TRUE)
+  multi <- paste(multi_lines, collapse = "\n")
+
+  second_order <- paste(c(multi_lines,
+                          paste0(higher_name, " =~ ", paste(sf_names, collapse = " + "))),
+                        collapse = "\n")
+
+  bifactor_lines <- c(paste0(general_name, " =~ ", paste(all_items, collapse = " + ")),
+                      multi_lines)
+  orth_pairs <- utils::combn(c(general_name, sf_names), 2, simplify = FALSE)
+  orth_lines <- sapply(orth_pairs, function(pr) paste0(pr[1], " ~~ 0*", pr[2]))
+  bifactor <- paste(c(bifactor_lines, orth_lines), collapse = "\n")
+
+  list(Unidimensional = uni, Correlated = multi,
+       SecondOrder = second_order, Bifactor = bifactor)
+}
+
+# Check the 'independent cluster basis' assumption required for bifactor/second-order
+# comparisons: no item may belong to more than one selected sub-factor.
+check_dimensionality_item_overlap <- function(subfactor_items) {
+  tab <- table(unlist(subfactor_items, use.names = FALSE))
+  names(tab)[tab > 1]
+}
+
+get_dimensionality_fit_table <- function(fits) {
+  rows <- lapply(names(fits), function(nm) {
+    f    <- fits[[nm]]
+    fi   <- get_fit_indices(f)
+    npar <- tryCatch(unname(lavaan::fitMeasures(f, "npar")), error = function(e) NA_real_)
+    aic  <- tryCatch(unname(lavaan::fitMeasures(f, "aic")),  error = function(e) NA_real_)
+    bic  <- tryCatch(unname(lavaan::fitMeasures(f, "bic")),  error = function(e) NA_real_)
+    data.frame(
+      Model = nm,
+      CFI = round(fi$cfi, 3), TLI = round(fi$tli, 3),
+      RMSEA = round(fi$rmsea, 3), SRMR = round(fi$srmr, 3),
+      ChiSq = round(fi$chisq, 2), df = as.integer(fi$df), p = apa_p(fi$pvalue),
+      AIC = if (is.na(aic)) "—" else round(aic, 1),
+      BIC = if (is.na(bic)) "—" else round(bic, 1),
+      npar = npar, Status = evaluate_fit(fi),
+      stringsAsFactors = FALSE
+    )
+  })
+  do.call(rbind, rows)
+}
+
+# Only the pairs below are validly nested (see build_dimensionality_models):
+#  - Unidimensional is Correlated with all inter-factor correlations fixed to 1
+#  - Unidimensional is Bifactor  with all group-factor loadings fixed to 0
+#  - SecondOrder    is Correlated with inter-factor covariances constrained
+#    proportional through a single higher-order factor
+# Bifactor vs Correlated/SecondOrder is NOT nested (orthogonality vs free covariance),
+# so no chi-square difference test is reported for those pairs — compare via
+# AIC/BIC/CFI/RMSEA instead (Chen, West, & Sousa, 2006).
+run_dimensionality_lrt <- function(fits) {
+  label_pairs <- list(
+    "Unidimensional vs. Correlated (oblique)" = c("Unidimensional", "Correlated"),
+    "Unidimensional vs. Second-order"         = c("Unidimensional", "SecondOrder"),
+    "Second-order vs. Correlated (oblique)"   = c("SecondOrder",    "Correlated"),
+    "Unidimensional vs. Bifactor"             = c("Unidimensional", "Bifactor")
+  )
+  rows <- lapply(names(label_pairs), function(lbl) {
+    pr <- label_pairs[[lbl]]
+    if (!all(pr %in% names(fits))) return(NULL)
+    f1 <- fits[[pr[1]]]; f2 <- fits[[pr[2]]]
+    lrt <- tryCatch(lavaan::lavTestLRT(f1, f2), error = function(e) NULL)
+    if (is.null(lrt) || nrow(lrt) < 2) {
+      return(data.frame(Comparison = lbl, "Δχ²" = NA_real_, "Δdf" = NA_integer_,
+                        p = "—", Verdict = "Could not compute (check model convergence)",
+                        check.names = FALSE, stringsAsFactors = FALSE))
+    }
+    dchisq <- round(lrt[["Chisq diff"]][2], 2)
+    ddf    <- as.integer(lrt[["Df diff"]][2])
+    pval   <- lrt[["Pr(>Chisq)"]][2]
+    verdict <- if (is.na(pval)) "—"
+               else if (pval < .05) sprintf("More complex model fits significantly better (p = %s)", apa_p(pval))
+               else "No significant improvement — simpler model preferred (parsimony)"
+    data.frame(Comparison = lbl, "Δχ²" = dchisq, "Δdf" = ddf, p = apa_p(pval),
+               Verdict = verdict, check.names = FALSE, stringsAsFactors = FALSE)
+  })
+  do.call(rbind, Filter(Negate(is.null), rows))
+}
+
+# ECV (Explained Common Variance): proportion of common variance attributable to the
+# general factor, overall and per subscale (Rodriguez, Reise, & Haviland, 2016).
+compute_ecv <- function(bifactor_fit, general_name, subfactor_items) {
+  ld <- get_factor_loadings(bifactor_fit)
+  if (is.null(ld)) return(list(error = "No loadings available."))
+
+  gen <- ld[ld$Factor == general_name, ]
+  spec_total <- 0
+  per_sub <- lapply(names(subfactor_items), function(sf) {
+    items <- subfactor_items[[sf]]
+    g_s   <- gen[gen$Item %in% items, ]
+    s_s   <- ld[ld$Factor == sf & ld$Item %in% items, ]
+    num_s <- sum(g_s$Beta^2, na.rm = TRUE)
+    spc_s <- sum(s_s$Beta^2, na.rm = TRUE)
+    spec_total <<- spec_total + spc_s
+    den_s <- num_s + spc_s
+    data.frame(Factor = sf, ECV = if (den_s > 0) round(num_s / den_s, 3) else NA_real_,
+               General_Var = round(num_s, 3), Specific_Var = round(spc_s, 3),
+               stringsAsFactors = FALSE)
+  })
+  per_sub_df  <- do.call(rbind, per_sub)
+  overall_num <- sum(gen$Beta^2, na.rm = TRUE)
+  overall_den <- overall_num + spec_total
+  list(overall = if (overall_den > 0) round(overall_num / overall_den, 3) else NA_real_,
+       by_subscale = per_sub_df)
+}
+
+# PUC (Percentage of Uncontaminated Correlations): proportion of item-pair correlations
+# reflecting only one common factor. High PUC (>~.70-.80) means ECV can be trusted as an
+# indicator of (essential) unidimensionality (Rodriguez, Reise, & Haviland, 2016).
+compute_puc <- function(subfactor_items) {
+  sizes <- sapply(subfactor_items, length)
+  p     <- sum(sizes)
+  total_pairs  <- choose(p, 2)
+  within_pairs <- sum(choose(sizes, 2))
+  if (total_pairs == 0) return(NA_real_)
+  round(1 - within_pairs / total_pairs, 3)
+}
+
+# Structured verdict (not prose) — app.R renders the narrative + citations from this.
+interpret_dimensionality <- function(fit_table, lrt_table, ecv_overall, puc, omega_h) {
+  get_row <- function(nm) fit_table[fit_table$Model == nm, ]
+  uni <- get_row("Unidimensional"); cor <- get_row("Correlated")
+
+  dcfi_multi <- if (nrow(uni) == 1 && nrow(cor) == 1) round(cor$CFI - uni$CFI, 3) else NA_real_
+
+  lrt_sig <- {
+    row <- lrt_table[grepl("^Unidimensional vs\\. Correlated", lrt_table$Comparison), ]
+    if (nrow(row) == 1) {
+      p_num <- suppressWarnings(as.numeric(gsub("[<]", "", row$p)))
+      !is.na(p_num) && p_num < .05
+    } else NA
+  }
+
+  multi_meaningfully_better <- isTRUE(lrt_sig) && !is.na(dcfi_multi) && dcfi_multi > .01
+  essentially_unidim <- !is.na(ecv_overall) && ecv_overall >= .70 && !is.na(puc) && puc >= .70
+
+  verdict <- if (!isTRUE(multi_meaningfully_better) && !is.na(multi_meaningfully_better)) "unidimensional"
+             else if (is.na(multi_meaningfully_better)) "inconclusive"
+             else if (essentially_unidim) "essentially_unidimensional"
+             else "multidimensional"
+
+  list(verdict = verdict, dcfi_multi = dcfi_multi,
+       multi_meaningfully_better = multi_meaningfully_better,
+       essentially_unidim = essentially_unidim)
+}
+
+# ── Dimensionality comparison export ──────────────────────────────────────────
+
+generate_dimensionality_output_dir <- function(dim_compare) {
+  tmp <- file.path(tempdir(), paste0("dimcompare_", format(Sys.time(), "%H%M%S")))
+  dir.create(tmp, showWarnings = FALSE)
+
+  write.csv(dim_compare$fit_table, file.path(tmp, "01_fit_comparison.csv"), row.names = FALSE)
+  if (!is.null(dim_compare$lrt_table))
+    write.csv(dim_compare$lrt_table, file.path(tmp, "02_nested_chisq_tests.csv"), row.names = FALSE)
+  if (!is.null(dim_compare$ecv_result) && is.null(dim_compare$ecv_result$error)) {
+    overall_row <- data.frame(Factor = "OVERALL", ECV = dim_compare$ecv_result$overall,
+                              General_Var = NA, Specific_Var = NA, stringsAsFactors = FALSE)
+    write.csv(rbind(overall_row, dim_compare$ecv_result$by_subscale),
+              file.path(tmp, "03_ecv_bifactor_indices.csv"), row.names = FALSE)
+  }
+  if (!is.null(dim_compare$puc) && !is.na(dim_compare$puc))
+    writeLines(sprintf("PUC (Percentage of Uncontaminated Correlations) = %.3f", dim_compare$puc),
+               file.path(tmp, "04_puc.txt"))
+  if (!is.null(dim_compare$omega_tbl) && is.data.frame(dim_compare$omega_tbl))
+    write.csv(dim_compare$omega_tbl, file.path(tmp, "05_omega_reliability.csv"), row.names = FALSE)
+
+  for (nm in names(dim_compare$models))
+    writeLines(dim_compare$models[[nm]], file.path(tmp, sprintf("model_syntax_%s.txt", nm)))
+
+  for (nm in names(dim_compare$fits)) {
+    f <- dim_compare$fits[[nm]]
+    tryCatch({
+      grDevices::png(file.path(tmp, sprintf("diagram_%s.png", nm)), width = 1600, height = 1100, res = 130)
+      draw_sem_diagram(f)
+      grDevices::dev.off()
+    }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
+    tryCatch(
+      writeLines(capture.output(lavaan::summary(f, fit.measures = TRUE, standardized = TRUE)),
+                 file.path(tmp, sprintf("lavaan_summary_%s.txt", nm))),
+      error = function(e) NULL
+    )
+  }
+
+  readme <- c(
+    "SEMpathy — Dimensionality / Model Comparison Export",
+    paste0("Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+    "",
+    "Models compared: Unidimensional, Correlated (oblique multidimensional), Second-order, Bifactor.",
+    "01_fit_comparison.csv        — CFI/TLI/RMSEA/SRMR/chi-square/AIC/BIC per model.",
+    "                                AIC/BIC only available for ML/MLR estimation.",
+    "02_nested_chisq_tests.csv    — Valid nested chi-square difference tests only:",
+    "                                Uni vs Correlated, Uni vs Second-order,",
+    "                                Second-order vs Correlated, Uni vs Bifactor.",
+    "                                Bifactor vs Correlated/Second-order is NOT nested —",
+    "                                compare via AIC/BIC/fit indices instead.",
+    "03_ecv_bifactor_indices.csv  — Explained Common Variance, overall and per subscale.",
+    "04_puc.txt                   — Percentage of Uncontaminated Correlations.",
+    "05_omega_reliability.csv     — Model-implied alpha/omega (semTools) for the bifactor model.",
+    "model_syntax_*.txt           — lavaan syntax for each fitted model.",
+    "diagram_*.png / lavaan_summary_*.txt — path diagram and full lavaan output per model.",
+    "",
+    "Key references: Rodriguez, Reise, & Haviland (2016) doi:10.1037/met0000045;",
+    "Chen, West, & Sousa (2006) doi:10.1207/s15327906mbr4102_5;",
+    "Reise, Bonifay, & Haviland (2013) doi:10.1080/00223891.2012.725437;",
+    "Bonifay, Lane, & Reise (2017) doi:10.1177/2167702616657069."
+  )
+  writeLines(readme, file.path(tmp, "README.txt"))
+
+  tmp
+}
+
+# ── R replication script ───────────────────────────────────────────────────────
+# Builds a runnable, standalone .R script that reproduces whichever analyses were
+# actually performed in this session, in the order they'd naturally be run.
+# Sections are included only when the corresponding rv$ field is populated.
+# `rv` may be either the live reactiveValues object (read inside a reactive
+# context, e.g. a downloadHandler) or a plain list snapshot — both support `$`.
+
+generate_replication_script <- function(rv) {
+  L <- character(0)
+  add <- function(...) L <<- c(L, ...)
+  blank <- function() add("")
+
+  r_vec <- function(x) {
+    if (length(x) == 0) return("character(0)")
+    paste(deparse(x, width.cutoff = 500L), collapse = " ")
+  }
+  r_quote_syntax <- function(s) {
+    s <- gsub("'", "\\\\'", s %||% "")
+    paste0("'\n", s, "\n'")
+  }
+
+  add(
+    "# ══════════════════════════════════════════════════════════════════════",
+    "# SEMpathy — Replication Script",
+    paste0("# Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+    "#",
+    "# Reproduces the analyses run in this SEMpathy session, in order. Some",
+    "# transient options that aren't retained between button clicks (e.g. exact",
+    "# bootstrap N, LMS quadrature nodes) are shown at their SEMpathy defaults —",
+    "# adjust them below if you changed them from the defaults during your session.",
+    "# ══════════════════════════════════════════════════════════════════════",
+    ""
+  )
+
+  add("library(lavaan)")
+  if (!is.null(rv$modsem_result) || !is.null(rv$multipath_result)) add("library(modsem)")
+  add("library(psych)", "library(semTools)")
+  if (!is.null(rv$normality_result)) add('if (requireNamespace("nortest", quietly = TRUE)) library(nortest)')
+  blank()
+
+  add(
+    "# ── 1. Load data ─────────────────────────────────────────────────────────",
+    '# df <- read.csv("your_data.csv")               # if CSV',
+    '# df <- readxl::read_excel("your_data.xlsx")    # if Excel',
+    ""
+  )
+
+  ordinal_cols <- rv$ordinal_cols %||% character(0)
+  if (length(ordinal_cols) > 0) {
+    add(sprintf("ordinal_cols <- %s", r_vec(ordinal_cols)), "")
+  } else {
+    add("ordinal_cols <- NULL", "")
+  }
+
+  if (length(rv$reversed_items %||% character(0)) > 0) {
+    add(
+      "# ── 2. Reverse-code items ────────────────────────────────────────────────",
+      "reverse_item <- function(x) { mn <- min(x, na.rm = TRUE); mx <- max(x, na.rm = TRUE); mn + mx - x }",
+      sprintf("for (col in %s) df[[col]] <- reverse_item(df[[col]])", r_vec(rv$reversed_items)),
+      ""
+    )
+  }
+
+  lv <- rv$latent_vars %||% list()
+  if (length(lv) > 0) {
+    add("# ── 3. Latent variable / scale definitions ──────────────────────────────",
+        "latent_vars <- list(")
+    lv_lines <- mapply(function(nm, items) sprintf("  `%s` = %s", nm, r_vec(items)),
+                       names(lv), lv, SIMPLIFY = TRUE)
+    add(paste(lv_lines, collapse = ",\n"), ")", "")
+  }
+
+  totals_added <- rv$totals_added %||% character(0)
+  if (length(totals_added) > 0 && length(lv) > 0) {
+    add(
+      "# ── 4. Scale totals ──────────────────────────────────────────────────────",
+      sprintf("totals_added <- %s", r_vec(totals_added)),
+      "for (nm in names(latent_vars)) {",
+      "  items <- latent_vars[[nm]]",
+      '  if (paste0(nm, "_mean") %in% totals_added) df[[paste0(nm, "_mean")]] <- rowMeans(df[, items], na.rm = TRUE)',
+      '  if (paste0(nm, "_sum")  %in% totals_added) df[[paste0(nm, "_sum")]]  <- rowSums(df[, items], na.rm = TRUE)',
+      "}", ""
+    )
+  }
+
+  if (!is.null(rv$reliability_results) && length(lv) > 0) {
+    add(
+      "# ── 5. Reliability (Cronbach's alpha / McDonald's omega) ────────────────",
+      "for (nm in names(latent_vars)) {",
+      "  items <- latent_vars[[nm]]",
+      "  cat(\"\\n---\", nm, \"---\\n\")",
+      "  print(psych::alpha(df[, items], check.keys = FALSE))",
+      "  if (length(items) >= 3) print(psych::omega(df[, items], nfactors = 1, plot = FALSE))",
+      "}", ""
+    )
+  }
+
+  if (!is.null(rv$desc_result) && is.data.frame(rv$desc_result) && nrow(rv$desc_result) > 0) {
+    vars <- rv$desc_result$Variable
+    add(
+      "# ── 6. Descriptive statistics, correlations, and normality ──────────────",
+      sprintf("desc_vars <- %s", r_vec(vars)),
+      "print(psych::describe(df[, desc_vars]))",
+      'print(cor(df[, desc_vars], method = "pearson",  use = "pairwise.complete.obs"))',
+      'print(cor(df[, desc_vars], method = "spearman", use = "pairwise.complete.obs"))',
+      "for (v in desc_vars) { cat(\"\\n---\", v, \"---\\n\"); print(shapiro.test(df[[v]])) }",
+      ""
+    )
+  }
+
+  estimator <- rv$estimator %||% "WLSMV"
+  missing_m <- rv$missing_choice %||% "pairwise"
+
+  if (!is.null(rv$cfa_model) && nzchar(trimws(rv$cfa_model)) && !is.null(rv$cfa_fit)) {
+    add(
+      "# ── 7. Confirmatory Factor Analysis (joint measurement model) ───────────",
+      sprintf("cfa_model <- %s", r_quote_syntax(rv$cfa_model)),
+      sprintf('cfa_fit <- lavaan::cfa(cfa_model, data = df, estimator = "%s",', estimator),
+      sprintf('                       ordered = ordinal_cols, missing = "%s")', missing_m),
+      "summary(cfa_fit, fit.measures = TRUE, standardized = TRUE)",
+      "# semTools::reliability() is deprecated (2022); use compRelSEM() + AVE() instead:",
+      'print(semTools::compRelSEM(cfa_fit, tau.eq = TRUE))   # alpha',
+      'print(semTools::compRelSEM(cfa_fit, obs.var = FALSE)) # omega (model-implied denominator)',
+      'print(semTools::compRelSEM(cfa_fit, obs.var = TRUE))  # omega total (observed denominator)',
+      "print(semTools::AVE(cfa_fit))                          # average variance extracted",
+      ""
+    )
+  }
+
+  if (!is.null(rv$dim_compare) && !is.null(rv$dim_compare$models)) {
+    add("# ── 8. Dimensionality / model comparison ─────────────────────────────────")
+    for (nm in names(rv$dim_compare$models)) {
+      add(
+        sprintf("dim_model_%s <- %s", nm, r_quote_syntax(rv$dim_compare$models[[nm]])),
+        sprintf('dim_fit_%s <- lavaan::cfa(dim_model_%s, data = df, estimator = "%s",', nm, nm, estimator),
+        sprintf('                          ordered = ordinal_cols, missing = "%s")', missing_m),
+        sprintf("summary(dim_fit_%s, fit.measures = TRUE, standardized = TRUE)", nm)
+      )
+    }
+    blank()
+    add(
+      "# Valid nested chi-square difference tests only (see in-app notes for why",
+      "# Bifactor vs Correlated/Second-order is NOT included here):",
+      'if (exists("dim_fit_Unidimensional") && exists("dim_fit_Correlated"))',
+      "  print(lavaan::lavTestLRT(dim_fit_Unidimensional, dim_fit_Correlated))",
+      'if (exists("dim_fit_Unidimensional") && exists("dim_fit_SecondOrder"))',
+      "  print(lavaan::lavTestLRT(dim_fit_Unidimensional, dim_fit_SecondOrder))",
+      'if (exists("dim_fit_SecondOrder") && exists("dim_fit_Correlated"))',
+      "  print(lavaan::lavTestLRT(dim_fit_SecondOrder, dim_fit_Correlated))",
+      'if (exists("dim_fit_Unidimensional") && exists("dim_fit_Bifactor"))',
+      "  print(lavaan::lavTestLRT(dim_fit_Unidimensional, dim_fit_Bifactor))",
+      ""
+    )
+  }
+
+  if (!is.null(rv$sem_model) && nzchar(trimws(rv$sem_model)) && !is.null(rv$sem_fit)) {
+    add(
+      "# ── 9. Structural Equation Model ─────────────────────────────────────────",
+      sprintf("sem_model <- %s", r_quote_syntax(rv$sem_model)),
+      sprintf('sem_fit <- lavaan::sem(sem_model, data = df, estimator = "%s",', estimator),
+      sprintf('                       ordered = ordinal_cols, missing = "%s")', missing_m),
+      "summary(sem_fit, fit.measures = TRUE, standardized = TRUE)",
+      ""
+    )
+  }
+
+  if (!is.null(rv$med_result) && is.null(rv$med_result$error) && !is.null(rv$med_result$model_string)) {
+    use_boot <- isTRUE(rv$med_result$use_bootstrap)
+    med_est  <- if (use_boot) "ML" else estimator
+    add("# ── 10. Mediation (indirect effects) ─────────────────────────────────────",
+        sprintf("med_model <- %s", r_quote_syntax(rv$med_result$model_string)))
+    if (use_boot) {
+      add(
+        sprintf('med_fit <- lavaan::sem(med_model, data = df, estimator = "%s",', med_est),
+        '                       se = "bootstrap", bootstrap = 200, parallel = "no")  # adjust bootstrap N if changed',
+        'print(lavaan::parameterEstimates(med_fit, boot.ci.type = "bca.simple", level = 0.95))'
+      )
+    } else {
+      add(
+        sprintf('med_fit <- lavaan::sem(med_model, data = df, estimator = "%s",', med_est),
+        sprintf('                       ordered = ordinal_cols, missing = "%s", se = "standard")', missing_m),
+        "print(lavaan::parameterEstimates(med_fit, level = 0.95))"
+      )
+    }
+    blank()
+  }
+
+  if (!is.null(rv$modsem_result) && is.null(rv$modsem_result$error) && !is.null(rv$modsem_result$model_string)) {
+    mr <- rv$modsem_result
+    add(
+      "# ── 11. Moderation (single path, modsem) ─────────────────────────────────",
+      sprintf("mod_model <- %s", r_quote_syntax(mr$model_string)),
+      sprintf('mod_fit <- modsem::modsem(mod_model, data = df, method = "%s")  # add nodes=, robust.se=TRUE etc. if you changed them',
+              mr$method %||% "qml"),
+      "summary(mod_fit, standardized = TRUE)",
+      ""
+    )
+  }
+
+  if (!is.null(rv$multipath_result) && is.data.frame(rv$multipath_result) && nrow(rv$multipath_result) > 0) {
+    add(
+      "# ── 12. Multi-path moderation ────────────────────────────────────────────",
+      "# Paths tested (see multipath_result table in your exported ZIP for full detail):",
+      paste0("#   ", rv$multipath_result$Path),
+      "# Each path was tested with its own minimal model: Y ~ X + W + X:W, fit via modsem.",
+      "# Re-run test_moderated_path()-style code per path if you need to reproduce these exactly.",
+      ""
+    )
+  }
+
+  if (!is.null(rv$invariance_result) && !is.null(rv$invariance_result$group_var)) {
+    inv <- rv$invariance_result
+    fitter     <- inv$type %||% (if (!is.null(rv$sem_fit) && identical(inv$model %||% "", rv$sem_model %||% "")) "sem" else "cfa")
+    base_model <- inv$model %||% rv$cfa_model %||% ""
+    is_cat     <- isTRUE(inv$categorical)
+    add(
+      "# ── 13. Measurement invariance ───────────────────────────────────────────",
+      sprintf("inv_model <- %s", r_quote_syntax(base_model)),
+      sprintf('group_var <- "%s"', inv$group_var)
+    )
+    if (is_cat) {
+      # Ordinal/categorical indicators: Scalar constrains thresholds (not intercepts),
+      # and Strict needs 'theta' parameterization for residual variances to be
+      # meaningfully constrained (Svetina, Rutkowski, & Rutkowski, 2020).
+      add(
+        sprintf('configural <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s", parameterization = "theta")', missing_m),
+        sprintf('metric     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s", parameterization = "theta",', missing_m),
+        '                        group.equal = "loadings")',
+        sprintf('scalar     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s", parameterization = "theta",', missing_m),
+        '                        group.equal = c("loadings", "thresholds"))',
+        sprintf('strict     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s", parameterization = "theta",', missing_m),
+        '                        group.equal = c("loadings", "thresholds", "residuals"))'
+      )
+    } else {
+      add(
+        sprintf('configural <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s")', missing_m),
+        sprintf('metric     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s", group.equal = "loadings")', missing_m),
+        sprintf('scalar     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s",', missing_m),
+        '                        group.equal = c("loadings", "intercepts"))',
+        sprintf('strict     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
+        sprintf('                        ordered = ordinal_cols, missing = "%s",', missing_m),
+        '                        group.equal = c("loadings", "intercepts", "residuals"))'
+      )
+    }
+    add(
+      "print(lavaan::lavTestLRT(configural, metric, scalar, strict))",
+      ""
+    )
+  }
+
+  if (!is.null(rv$model_registry) && length(rv$model_registry) > 0) {
+    add("# ── 14. Saved model registry (syntax only — refit as needed) ────────────")
+    for (nm in names(rv$model_registry)) {
+      entry <- rv$model_registry[[nm]]
+      add(sprintf("# --- Model: %s ---", nm),
+          sprintf("# %s", gsub("\n", "\n# ", entry$model %||% "")))
+    }
+    blank()
+  }
+
+  add(
+    "# ══════════════════════════════════════════════════════════════════════",
+    "# End of replication script.",
+    "# ══════════════════════════════════════════════════════════════════════"
+  )
+
+  paste(L, collapse = "\n")
+}
+
+# ── APA-style publication-ready report (.docx) ──────────────────────────────────
+# Uses officer + flextable directly (no pandoc dependency, so it doesn't rely on
+# rmarkdown rendering support being available on the deployment host). Produces a
+# Method + Results write-up covering whichever analyses were run, with APA-themed
+# tables and auto-drafted interpretive text (reusing interpret_fit()/
+# interpret_invariance() so the wording matches what's shown in-app).
+# Writes directly to `out_path` and returns it invisibly.
+
+generate_apa_report <- function(rv, out_path) {
+  # Visual style: navy section headings + navy/zebra-striped tables, in the vein of a
+  # polished results-report template (colored header row, alternating row shading, bold
+  # "Table N" + italicized subtitle captions, italicized "Note." lines). All formatting is
+  # applied via direct run-level properties (fp_text) rather than relying on a named
+  # style's built-in appearance — the officer blank template's "heading N" styles exist
+  # (confirmed safe) but their default look is not guaranteed, and "Title"/"Subtitle" don't
+  # exist at all (see prior export-crash fix below), so direct formatting is used throughout.
+  NAVY      <- "1F4E79"
+  ZEBRA     <- "F2F2F2"
+  BODY_FONT <- "Times New Roman"
+
+  heading <- function(doc, txt, level = 1) {
+    size <- switch(as.character(level), "1" = 15, "2" = 13, "3" = 11.5, 11)
+    officer::body_add_fpar(doc, officer::fpar(
+      officer::ftext(txt, officer::fp_text(bold = TRUE, color = NAVY, font.size = size,
+                                           font.family = BODY_FONT))
+    ), style = paste("heading", level))
+  }
+  body_text <- function(doc, txt)
+    officer::body_add_fpar(doc, officer::fpar(
+      officer::ftext(txt, officer::fp_text(font.size = 11, font.family = BODY_FONT))
+    ), style = "Normal")
+  bold_par <- function(doc, txt)
+    officer::body_add_fpar(doc, officer::fpar(
+      officer::ftext(txt, officer::fp_text(bold = TRUE, font.family = BODY_FONT))
+    ))
+  italic_par <- function(doc, txt)
+    officer::body_add_fpar(doc, officer::fpar(
+      officer::ftext(txt, officer::fp_text(italic = TRUE, font.family = BODY_FONT))
+    ))
+
+  refs_used <- character(0)
+  cite <- function(key) refs_used <<- unique(c(refs_used, key))
+
+  tbl_n <- 0L
+  apa_table <- function(doc, df, title, note = NULL) {
+    tbl_n <<- tbl_n + 1L
+    doc <- bold_par(doc, sprintf("Table %d", tbl_n))
+    doc <- italic_par(doc, title)
+    df[] <- lapply(df, function(col) if (is.numeric(col)) col else as.character(col))
+    ft <- flextable::flextable(df)
+    # Navy header (white bold text) + light-gray zebra striping on the body — built on
+    # flextable's documented theme_zebra(), then layered with header text color/weight,
+    # a shared Times New Roman font, centered numeric columns, and a thin outer border.
+    ft <- flextable::theme_zebra(ft, odd_header = NAVY, odd_body = "white", even_body = ZEBRA)
+    ft <- flextable::color(ft, color = "white", part = "header")
+    ft <- flextable::bold(ft, bold = TRUE, part = "header")
+    ft <- flextable::font(ft, fontname = BODY_FONT, part = "all")
+    ft <- flextable::fontsize(ft, size = 10, part = "all")
+    ft <- flextable::align(ft, align = "center", part = "header")
+    ft <- flextable::align(ft, align = "center", part = "body")
+    if (ncol(df) > 0) ft <- flextable::align(ft, j = 1, align = "left", part = "all")
+    ft <- flextable::padding(ft, padding.top = 3, padding.bottom = 3,
+                             padding.left = 6, padding.right = 6, part = "all")
+    ft <- flextable::border_outer(ft, part = "all",
+                                  border = officer::fp_border(color = "BFBFBF", width = 0.75))
+    ft <- flextable::autofit(ft)
+    doc <- flextable::body_add_flextable(doc, ft)
+    if (!is.null(note)) {
+      doc <- officer::body_add_fpar(doc, officer::fpar(
+        officer::ftext("Note. ", officer::fp_text(italic = TRUE, font.size = 9, font.family = BODY_FONT)),
+        officer::ftext(note, officer::fp_text(italic = FALSE, font.size = 9, font.family = BODY_FONT))
+      ))
+    }
+    doc <- officer::body_add_par(doc, "", style = "Normal")
+    doc
+  }
+  fmt_num_cols <- function(df, digits = 3) {
+    for (nm in names(df)) if (is.numeric(df[[nm]])) df[[nm]] <- round(df[[nm]], digits)
+    df
+  }
+
+  doc <- officer::read_docx()
+  doc <- officer::body_add_fpar(doc, officer::fpar(
+    officer::ftext("Results", officer::fp_text(bold = TRUE, color = NAVY, font.size = 22,
+                                               font.family = BODY_FONT))
+  ))
+  doc <- italic_par(doc, "Generated by SEMpathy")
+  doc <- body_text(doc, paste0("Report generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")))
+  doc <- body_text(doc, paste(
+    "This report is an auto-drafted starting point, not a finished manuscript. Review every number,",
+    "statistical claim, and interpretive sentence against your own results before using this text, and",
+    "adjust formatting (margins, font, line spacing, running head, page numbers) to match your target",
+    "journal's exact style — this document follows APA reporting conventions for numbers and structure",
+    "but does not attempt full APA 7 manuscript page formatting."
+  ))
+
+  n_obs <- if (!is.null(rv$df)) nrow(rv$df) else NA_integer_
+  est   <- rv$estimator %||% "WLSMV"
+  miss  <- rv$missing_choice %||% "pairwise"
+  miss_label <- switch(miss,
+    pairwise = "pairwise deletion", listwise = "listwise deletion",
+    fiml     = "full information maximum likelihood (FIML)", miss)
+  has_ordinal <- length(rv$ordinal_cols %||% character(0)) > 0
+  any_lavaan  <- !is.null(rv$cfa_fit) || !is.null(rv$sem_fit) || !is.null(rv$dim_compare)
+
+  est_cite <- ""
+  if (toupper(est) == "WLSMV" || toupper(est) == "ULSMV") { cite("floracurran2004"); est_cite <- " (Flora & Curran, 2004)" }
+  if (toupper(est) == "MLR")                              { cite("satorrabentler1994"); est_cite <- " (Satorra & Bentler, 1994)" }
+  if (toupper(est) == "ML")                                { cite("bollen1989"); est_cite <- " (Bollen, 1989)" }
+
+  lavaan_cite <- ""
+  if (any_lavaan) { cite("rosseel2012"); lavaan_cite <- " (Rosseel, 2012)" }
+  modsem_cite <- ""
+  if (!is.null(rv$modsem_result) || !is.null(rv$multipath_result)) {
+    cite("slupphaug2024"); modsem_cite <- " (Slupphaug et al., 2024)"
+  }
+  hubentler_cite <- ""
+  if (any_lavaan) { cite("hubentler1999"); hubentler_cite <- " (Hu & Bentler, 1999)" }
+
+  doc <- heading(doc, "Method", 1)
+  method_txt <- paste0(
+    "Data were analyzed using structural equation modeling in R",
+    if (any_lavaan) paste0(" with the lavaan package", lavaan_cite) else "",
+    if (nzchar(modsem_cite)) paste0(" and the modsem package", modsem_cite, " for moderation analyses") else "",
+    ". ", if (!is.na(n_obs)) sprintf("The analytic sample consisted of N = %d observations. ", n_obs) else "",
+    "Model parameters were estimated using the ", est, " estimator", est_cite,
+    if (has_ordinal) ", with ordinal indicators treated as ordered categorical variables" else "",
+    ", and missing data were handled via ", miss_label, ". ",
+    "Model fit was evaluated using the comparative fit index (CFI), Tucker-Lewis index (TLI), root mean ",
+    "square error of approximation (RMSEA), and standardized root mean square residual (SRMR); ",
+    "CFI/TLI ≥ .95, RMSEA ≤ .06, and SRMR ≤ .08 indicated good fit, and CFI/TLI ≥ .90 and ",
+    "RMSEA ≤ .08 indicated acceptable fit", hubentler_cite, "."
+  )
+  doc <- body_text(doc, method_txt)
+
+  doc <- heading(doc, "Results", 1)
+
+  # ── Descriptives & reliability ────────────────────────────────────────────
+  if (!is.null(rv$reliability_results) || !is.null(rv$desc_result)) {
+    doc <- heading(doc, "Descriptive Statistics and Reliability", 2)
+
+    rel <- rv$reliability_results
+    if (is.data.frame(rel) && is.null(rel$Error) && nrow(rel) > 0) {
+      rel_disp <- data.frame(
+        Factor      = rel$Factor,
+        `N items`   = rel$N_Items,
+        alpha       = ifelse(is.na(rel$Alpha), "—", sprintf("%.2f", rel$Alpha)),
+        omega       = ifelse(is.na(rel$Omega), "—", sprintf("%.2f", rel$Omega)),
+        check.names = FALSE, stringsAsFactors = FALSE
+      )
+      a_range <- if (any(!is.na(rel$Alpha)))
+        sprintf(" Cronbach's alpha ranged from %.2f to %.2f across scales.",
+                min(rel$Alpha, na.rm = TRUE), max(rel$Alpha, na.rm = TRUE))
+      else ""
+      doc <- body_text(doc, paste0(
+        "Internal consistency reliability was estimated for each scale using Cronbach's alpha and ",
+        "McDonald's omega (see Table ", tbl_n + 1, ").", a_range))
+      doc <- apa_table(doc, rel_disp, "Scale Reliability (Cronbach's Alpha and McDonald's Omega)")
+    }
+
+    if (is.data.frame(rv$desc_result) && nrow(rv$desc_result) > 0) {
+      dvars <- intersect(c("Variable", "N", "Mean", "SD", "Skewness", "Kurtosis"), names(rv$desc_result))
+      desc_disp <- fmt_num_cols(rv$desc_result[, dvars, drop = FALSE], 2)
+      doc <- body_text(doc, paste0(
+        "Descriptive statistics for all study variables are presented in Table ", tbl_n + 1, "."))
+      doc <- apa_table(doc, desc_disp, "Descriptive Statistics for Study Variables")
+    }
+
+    pear <- rv$pearson_result
+    if (!is.null(pear) && !is.null(pear$r)) {
+      r <- pear$r; p <- pear$p; nms <- rownames(r); n <- nrow(r)
+      cor_disp <- as.data.frame(matrix("", n, n + 1), stringsAsFactors = FALSE)
+      names(cor_disp) <- c("Variable", nms)
+      cor_disp$Variable <- nms
+      for (i in seq_len(n)) for (j in seq_len(n)) {
+        if (i == j) { cor_disp[i, j + 1] <- "—"; next }
+        if (j <= i) next
+        rval <- r[i, j]; pval <- if (!is.null(p)) p[i, j] else NA
+        sig  <- if (!is.na(pval)) { if (pval < .001) "***" else if (pval < .01) "**" else if (pval < .05) "*" else "" } else ""
+        rstr <- sub("^0\\.", ".", sub("^-0\\.", "-.", sprintf("%.2f", rval)))
+        cor_disp[i, j + 1] <- paste0(rstr, sig)
+      }
+      doc <- body_text(doc, paste0(
+        "Zero-order Pearson correlations among study variables are presented in Table ", tbl_n + 1, "."))
+      doc <- apa_table(doc, cor_disp, "Pearson Correlations Among Study Variables",
+                       note = "*p < .05. **p < .01. ***p < .001. Lower triangle omitted for clarity.")
+    }
+
+    norm <- rv$normality_result
+    if (is.data.frame(norm) && nrow(norm) > 0 && "SK_Normal" %in% names(norm)) {
+      cite("kim2013")
+      n_flagged_mag <- sum(norm$SK_Normal == "No", na.rm = TRUE)
+      z_usable      <- norm$Z_sig != "—"
+      n_flagged_z   <- sum(norm$Z_sig == "No", na.rm = TRUE)
+      norm_txt <- paste0(
+        "Univariate normality was screened using skewness and excess kurtosis (Table ", tbl_n + 1, "). ",
+        sprintf("%d of %d variables showed a skewness or kurtosis magnitude exceeding conventional flags ",
+                n_flagged_mag, nrow(norm)),
+        "(|skewness| > 2 or |excess kurtosis| > 7). ",
+        if (any(z_usable))
+          sprintf(paste(
+            "For variables with a sample size in the range where the skewness/SE and kurtosis/SE z-test",
+            "is appropriate, %d of %d showed a significant deviation from normality (Kim, 2013)."),
+            n_flagged_z, sum(z_usable))
+        else
+          "The skewness/kurtosis z-test (Kim, 2013) was not applicable for these sample sizes."
+      )
+      doc <- body_text(doc, norm_txt)
+      norm_cols <- intersect(
+        c("Variable", "N", "Skewness", "Kurtosis", "SW_p", "SW_sig", "SK_Normal", "Z_sig"), names(norm))
+      doc <- apa_table(doc, norm[, norm_cols, drop = FALSE], "Univariate Normality Screening",
+                       note = paste(
+                         "SW_sig = Shapiro-Wilk test significant at p < .05. SK_Normal = magnitude-based flag",
+                         "(|skewness| ≤ 2 and |excess kurtosis| ≤ 7 = Yes). Z_sig = skewness/SE and",
+                         "kurtosis/SE z-test flag (Kim, 2013); — indicates the test was not applicable at",
+                         "that sample size."))
+    }
+  }
+
+  # ── CFA ────────────────────────────────────────────────────────────────────
+  if (!is.null(rv$cfa_fit)) {
+    doc <- heading(doc, "Confirmatory Factor Analysis", 2)
+    fi <- get_fit_indices(rv$cfa_fit)
+    doc <- body_text(doc, interpret_fit(fi))
+
+    ld <- get_factor_loadings(rv$cfa_fit)
+    if (!is.null(ld)) {
+      ld_disp <- fmt_num_cols(ld[, intersect(c("Factor","Item","B","SE","p","Beta"), names(ld)), drop = FALSE], 3)
+      doc <- body_text(doc, paste0(
+        "Standardized and unstandardized factor loadings are presented in Table ", tbl_n + 1, "."))
+      doc <- apa_table(doc, ld_disp, "Standardized and Unstandardized Factor Loadings",
+                       note = "B = unstandardized loading. Beta = standardized loading (std.all).")
+    }
+
+    mrel <- get_model_implied_reliability(rv$cfa_fit)
+    if (is.data.frame(mrel)) {
+      doc <- body_text(doc, paste0(
+        "Model-implied reliability and convergent validity indices are presented in Table ", tbl_n + 1, "."))
+      doc <- apa_table(doc, fmt_num_cols(mrel, 3), "Model-Implied Reliability and Convergent Validity (semTools)")
+    }
+
+    if (!is.null(rv$dim_compare)) {
+      doc <- heading(doc, "Dimensionality (Model Comparison)", 3)
+      cite("rodriguez2016"); cite("chenwestsousa2006"); cite("reisebonifay2013")
+      doc <- body_text(doc, paste0(
+        "To evaluate the dimensionality of the scale, four competing measurement structures were ",
+        "compared: unidimensional, correlated (oblique) multidimensional, second-order, and bifactor ",
+        "(Chen, West, & Sousa, 2006; Table ", tbl_n + 1, ")."))
+      doc <- apa_table(doc, fmt_num_cols(rv$dim_compare$fit_table, 3), "Fit Indices for Competing Dimensionality Models",
+                       note = "AIC/BIC available only under ML/MLR estimation.")
+      if (!is.null(rv$dim_compare$lrt_table) && nrow(rv$dim_compare$lrt_table) > 0) {
+        doc <- apa_table(doc, rv$dim_compare$lrt_table, "Nested Chi-Square Difference Tests",
+                         note = "Only pairs that are genuinely nested are tested; see report text for rationale.")
+      }
+      v <- rv$dim_compare$verdict
+      ecv_o <- if (!is.null(rv$dim_compare$ecv_result)) rv$dim_compare$ecv_result$overall else NA_real_
+      puc_o <- rv$dim_compare$puc
+      verdict_txt <- switch(v$verdict,
+        unidimensional = paste(
+          "The more parsimonious unidimensional model was preferred: the more complex structures did",
+          "not fit meaningfully better (non-significant chi-square difference test and/or ΔCFI ≤ .01)."),
+        essentially_unidimensional = sprintf(paste(
+          "Although a more complex structure fit significantly better statistically, the general factor",
+          "accounted for the majority of common variance (ECV = %s, PUC = %s; Rodriguez, Reise, &",
+          "Haviland, 2016), consistent with essential unidimensionality; a single total score is likely",
+          "still defensible (Reise, Bonifay, & Haviland, 2013)."),
+          if (is.na(ecv_o)) "NA" else sprintf("%.2f", ecv_o),
+          if (is.na(puc_o)) "NA" else sprintf("%.2f", puc_o)),
+        multidimensional = sprintf(paste(
+          "The multidimensional/bifactor structure fit meaningfully better than a single-factor model,",
+          "and the general factor explained only a modest share of common variance (ECV = %s, PUC = %s;",
+          "Rodriguez, Reise, & Haviland, 2016), suggesting subscale scores should be reported and",
+          "interpreted separately rather than a single total score (Reise, Bonifay, & Haviland, 2013)."),
+          if (is.na(ecv_o)) "NA" else sprintf("%.2f", ecv_o),
+          if (is.na(puc_o)) "NA" else sprintf("%.2f", puc_o)),
+        "Results were inconclusive; see the fit table above for details."
+      )
+      doc <- body_text(doc, verdict_txt)
+    }
+  }
+
+  # ── SEM ────────────────────────────────────────────────────────────────────
+  if (!is.null(rv$sem_fit)) {
+    doc <- heading(doc, "Structural Equation Model", 2)
+    fi <- get_fit_indices(rv$sem_fit)
+    doc <- body_text(doc, interpret_fit(fi))
+    sp <- get_sem_paths(rv$sem_fit, names(rv$latent_vars %||% list()))
+    if (!is.null(sp)) {
+      sp_disp <- fmt_num_cols(sp[, intersect(c("Path","B","SE","p","Beta"), names(sp)), drop = FALSE], 3)
+      doc <- body_text(doc, paste0(
+        "Standardized and unstandardized structural path coefficients are presented in Table ", tbl_n + 1, "."))
+      doc <- apa_table(doc, sp_disp, "Structural Path Coefficients",
+                       note = "B = unstandardized. Beta = standardized (std.all).")
+    }
+  }
+
+  # ── Mediation ──────────────────────────────────────────────────────────────
+  if (!is.null(rv$med_result) && is.null(rv$med_result$error) && !is.null(rv$med_result$table)) {
+    doc <- heading(doc, "Mediation Analysis", 2)
+    ci_desc <- if (isTRUE(rv$med_result$use_bootstrap))
+      "bootstrapped 95% bias-corrected and accelerated (BCa) confidence intervals"
+    else "delta-method 95% confidence intervals"
+    doc <- body_text(doc, paste0(
+      "Indirect and total effects were estimated using ", ci_desc, "; effects with confidence ",
+      "intervals excluding zero are interpreted as statistically significant (Table ", tbl_n + 1, ")."))
+    med_disp <- rv$med_result$table
+    names(med_disp) <- gsub("`", "", names(med_disp))
+    doc <- apa_table(doc, med_disp, "Indirect and Total Effects")
+    if (!is.null(rv$med_result$estimator_note)) doc <- body_text(doc, rv$med_result$estimator_note)
+  }
+
+  # ── Moderation ─────────────────────────────────────────────────────────────
+  if (!is.null(rv$modsem_result) && is.null(rv$modsem_result$error)) {
+    doc <- heading(doc, "Moderation Analysis", 2)
+    mr <- rv$modsem_result
+    if (!is.null(rv$multipath_result) || !is.null(mr)) cite("slupphaug2024")
+    doc <- body_text(doc, sprintf(
+      "The interaction between %s and %s in predicting %s was tested using the %s estimation method.",
+      mr$x %||% "X", mr$z %||% "Z", mr$y %||% "Y", toupper(mr$method %||% "qml")))
+
+    if (!is.null(rv$simple_slopes) && is.null(rv$simple_slopes$error)) {
+      ss <- rv$simple_slopes
+      bfmt <- function(v) if (is.na(v)) NA_character_ else sprintf("%.3f", v)
+      pfmt <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+      ss_disp <- data.frame(
+        Level = c("Low (−1 SD)", "Mean (0 SD)", "High (+1 SD)"),
+        Slope = c(bfmt(ss$slope_low), bfmt(ss$slope_mean), bfmt(ss$slope_high)),
+        SE    = c(bfmt(ss$se_low), bfmt(ss$se_mean), bfmt(ss$se_high)),
+        p     = c(pfmt(ss$p_low), pfmt(ss$p_mean), pfmt(ss$p_high)),
+        stringsAsFactors = FALSE
+      )
+      doc <- body_text(doc, paste0(
+        "Simple slopes at low, mean, and high levels of the moderator are presented in Table ", tbl_n + 1, "."))
+      doc <- apa_table(doc, ss_disp, "Simple Slopes of the Focal Predictor at Levels of the Moderator")
+    }
+
+    if (!is.null(rv$multipath_result) && is.data.frame(rv$multipath_result) && nrow(rv$multipath_result) > 0) {
+      mp_disp <- rv$multipath_result
+      names(mp_disp) <- gsub("`", "", names(mp_disp))
+      doc <- body_text(doc, paste0(
+        "Results of the multi-path moderation screen are presented in Table ", tbl_n + 1, "."))
+      doc <- apa_table(doc, mp_disp, "Multi-Path Moderation Test Results")
+    }
+  }
+
+  # ── Invariance ─────────────────────────────────────────────────────────────
+  if (!is.null(rv$invariance_result) && !is.null(rv$invariance_result$group_var)) {
+    doc <- heading(doc, "Measurement Invariance", 2)
+    cite("cheungrensvold2002")
+    inv <- rv$invariance_result
+    doc <- body_text(doc, paste0(
+      "Measurement invariance across ", inv$group_var, " was tested using a sequential model comparison ",
+      "approach (configural, metric, scalar, strict; Table ", tbl_n + 1, ")."))
+    doc <- apa_table(doc, fmt_num_cols(inv$fit_table, 3), "Fit Indices for Invariance Models")
+    if (!is.null(inv$diff_table)) {
+      diff_disp <- inv$diff_table
+      names(diff_disp) <- gsub("`", "", names(diff_disp))
+      doc <- apa_table(doc, diff_disp, "Invariance Difference Tests (Δχ², ΔCFI, ΔRMSEA)",
+                       note = paste(
+                         "Primary criterion: |ΔCFI| > .01 indicates non-invariance (Cheung & Rensvold, 2002).",
+                         "Δχ² shown for completeness only (N-sensitive)."))
+    }
+    if (!is.null(inv$conclusion)) doc <- body_text(doc, inv$conclusion)
+  }
+
+  # ── References ─────────────────────────────────────────────────────────────
+  ref_pool <- list(
+    rosseel2012 = "Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. Journal of Statistical Software, 48(2), 1–36. https://doi.org/10.18637/jss.v048.i02",
+    slupphaug2024 = "Slupphaug, K. S., Mehmetoglu, M., & Mittner, M. (2024). modsem: An R package for estimating latent interactions and quadratic effects. Structural Equation Modeling: A Multidisciplinary Journal. https://doi.org/10.1080/10705511.2024.2417409",
+    hubentler1999 = "Hu, L., & Bentler, P. M. (1999). Cutoff criteria for fit indexes in covariance structure analysis: Conventional criteria versus new alternatives. Structural Equation Modeling, 6(1), 1–55. https://doi.org/10.1080/10705519909540118",
+    floracurran2004 = "Flora, D. B., & Curran, P. J. (2004). An empirical evaluation of alternative methods of estimation for confirmatory factor analysis with ordinal data. Psychological Methods, 9(4), 466–491. https://doi.org/10.1037/1082-989X.9.4.466",
+    satorrabentler1994 = "Satorra, A., & Bentler, P. M. (1994). Corrections to test statistics and standard errors in covariance structure analysis. In A. von Eye & C. C. Clogg (Eds.), Latent variables analysis (pp. 399–419). Sage. https://doi.org/10.1007/978-1-4612-4380-5_15",
+    bollen1989 = "Bollen, K. A. (1989). Structural equations with latent variables. Wiley. https://doi.org/10.1002/9781118619179",
+    cheungrensvold2002 = "Cheung, G. W., & Rensvold, R. B. (2002). Evaluating goodness-of-fit indexes for testing measurement invariance. Structural Equation Modeling, 9(2), 233–255. https://doi.org/10.1207/S15328007SEM0902_5",
+    rodriguez2016 = "Rodriguez, A., Reise, S. P., & Haviland, M. G. (2016). Evaluating bifactor models: Calculating and interpreting statistical indices. Psychological Methods, 21(2), 137–150. https://doi.org/10.1037/met0000045",
+    chenwestsousa2006 = "Chen, F. F., West, S. G., & Sousa, K. H. (2006). A comparison of bifactor and second-order models of quality of life. Multivariate Behavioral Research, 41(2), 189–225. https://doi.org/10.1207/s15327906mbr4102_5",
+    reisebonifay2013 = "Reise, S. P., Bonifay, W. E., & Haviland, M. G. (2013). Scoring and modeling psychological measures in the presence of multidimensionality. Journal of Personality Assessment, 95(2), 129–140. https://doi.org/10.1080/00223891.2012.725437",
+    kim2013 = "Kim, H. Y. (2013). Statistical notes for clinical researchers: Assessing normal distribution (2) using skewness and kurtosis. Restorative Dentistry & Endodontics, 38(1), 52–54. https://doi.org/10.5395/rde.2013.38.1.52"
+  )
+  if (!is.null(rv$normality_result) && is.data.frame(rv$normality_result) &&
+      "Z_sig" %in% names(rv$normality_result)) cite("kim2013")
+
+  if (length(refs_used) > 0) {
+    doc <- officer::body_add_break(doc)
+    doc <- heading(doc, "References", 1)
+    for (key in sort(refs_used)) {
+      txt <- ref_pool[[key]]
+      if (!is.null(txt)) doc <- body_text(doc, txt)
+    }
+  }
+
+  print(doc, target = out_path)
+  invisible(out_path)
+}
