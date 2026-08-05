@@ -14,4 +14,6 @@ Imports:
     nortest,
     psych,
     semTools,
-    ggplot2
+    ggplot2,
+    officer,
+    flextable
