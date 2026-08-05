@@ -3157,12 +3157,26 @@ server <- function(input, output, session) {
     req(rv$invariance_result, rv$invariance_result$conclusion)
     txt  <- rv$invariance_result$conclusion
     decs <- rv$invariance_result$inv_level_decisions
-    descs_local <- list(
+    is_cat <- isTRUE(rv$invariance_result$categorical)
+    descs_local <- if (is_cat) list(
+      Configural = "Same factor structure across groups; loadings/thresholds may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and thresholds equal; latent mean comparisons valid.",
+      Strict     = "Loadings, thresholds, and residual variances all equal across groups."
+    ) else list(
       Configural = "Same factor structure across groups; loadings/intercepts may differ.",
       Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
       Scalar     = "Loadings and intercepts equal; latent mean comparisons valid.",
       Strict     = "Loadings, intercepts, and residual variances all equal across groups."
     )
+    param_note <- if (is_cat)
+      div(class = "alert alert-info", style = "font-size:0.85em; padding:6px 10px;",
+        "Ordinal/categorical indicators detected: Scalar constrains ", tags$b("thresholds"),
+        " (not intercepts), and Strict uses ", tags$b("'theta' parameterization"),
+        " so residual variances are meaningfully constrained ",
+        tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
+               style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"), ".")
+    else NULL
     make_inv_level_cards <- function(decs) {
       if (is.null(decs)) return(NULL)
       tagList(lapply(names(decs), function(lv) {
@@ -3203,6 +3217,7 @@ server <- function(input, output, session) {
       "as it is sensitive to sample size."
     )
     tagList(
+      param_note,
       crit_note,
       div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
       if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
@@ -3309,12 +3324,26 @@ server <- function(input, output, session) {
     req(rv$invariance_result, rv$invariance_result$conclusion)
     txt  <- rv$invariance_result$conclusion
     decs <- rv$invariance_result$inv_level_decisions
-    descs_local <- list(
+    is_cat <- isTRUE(rv$invariance_result$categorical)
+    descs_local <- if (is_cat) list(
+      Configural = "Same factor structure across groups; loadings/thresholds may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and thresholds equal; latent mean comparisons valid.",
+      Strict     = "Loadings, thresholds, and residual variances all equal across groups."
+    ) else list(
       Configural = "Same factor structure across groups; loadings/intercepts may differ.",
       Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
       Scalar     = "Loadings and intercepts equal; latent mean comparisons valid.",
       Strict     = "Loadings, intercepts, and residual variances all equal across groups."
     )
+    param_note <- if (is_cat)
+      div(class = "alert alert-info", style = "font-size:0.85em; padding:6px 10px;",
+        "Ordinal/categorical indicators detected: Scalar constrains ", tags$b("thresholds"),
+        " (not intercepts), and Strict uses ", tags$b("'theta' parameterization"),
+        " so residual variances are meaningfully constrained ",
+        tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
+               style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"), ".")
+    else NULL
     make_inv_level_cards <- function(decs) {
       if (is.null(decs)) return(NULL)
       tagList(lapply(names(decs), function(lv) {
@@ -3356,6 +3385,7 @@ server <- function(input, output, session) {
     )
     tagList(
       h6("Interpretation:"),
+      param_note,
       crit_note,
       div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
       if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
