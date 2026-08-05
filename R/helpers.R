@@ -287,6 +287,31 @@ get_correlations <- function(df, vars, method = "pearson") {
 
 # ── Normality tests ───────────────────────────────────────────────────────────
 
+# Standard errors of skewness and excess kurtosis under normality (used for the
+# z-test approach below). Standard formulas (e.g. SPSS); see also
+# Kim (2013), doi:10.5395/rde.2013.38.1.52.
+se_skewness <- function(n) {
+  if (n <= 3) return(NA_real_)
+  sqrt((6 * n * (n - 1)) / ((n - 2) * (n + 1) * (n + 3)))
+}
+se_kurtosis <- function(n) {
+  if (n <= 3) return(NA_real_)
+  sqrt((24 * n * (n - 1)^2) / ((n - 3) * (n - 2) * (n + 3) * (n + 5)))
+}
+
+# z-critical value for the skew/SE and kurtosis/SE test, tiered by N following
+# Kim (2013): small samples use the usual alpha = .05 critical value; the
+# critical value is tightened for moderate samples because SE shrinks as N
+# grows and trivial deviations become "significant"; above n = 300 the z-test
+# is not recommended at all (parallel to why this app already discourages
+# Shapiro-Wilk p-values for n > 200 — same underlying issue).
+z_normality_tier <- function(n) {
+  if (is.na(n) || n < 10)  return(list(crit = NA_real_, usable = FALSE))
+  if (n < 50)              return(list(crit = 1.96, usable = TRUE))
+  if (n < 300)             return(list(crit = 3.29, usable = TRUE))
+  list(crit = NA_real_, usable = FALSE)
+}
+
 run_normality_tests <- function(df, vars) {
   vars <- vars[vars %in% names(df)]
   if (length(vars) == 0) return(data.frame())
@@ -355,6 +380,19 @@ run_normality_tests <- function(df, vars) {
     sig_ad <- if (is.na(ad_p)) "—" else if (ad_p < .05) "Yes" else "No"
     sig_ks <- if (is.na(ks_p)) "—" else if (ks_p < .05) "Yes" else "No"
 
+    # ── Skew/kurtosis magnitude flag (same thresholds as the Descriptives table:
+    #    |skew| > 2 flagged; excess kurtosis > 7 severe) ─────────────────────────
+    sk_normal <- if (is.na(skew) || is.na(kurt)) "—"
+                 else if (abs(skew) > 2 || abs(kurt) > 7) "No" else "Yes"
+
+    # ── Skew/kurtosis z-test (skew/SE, kurtosis/SE), Kim (2013) ─────────────────
+    ses <- se_skewness(n); sek <- se_kurtosis(n)
+    z_skew <- if (!is.na(skew) && !is.na(ses) && ses > 0) skew / ses else NA_real_
+    z_kurt <- if (!is.na(kurt) && !is.na(sek) && sek > 0) kurt / sek else NA_real_
+    tier   <- z_normality_tier(n)
+    z_sig  <- if (!tier$usable || is.na(z_skew) || is.na(z_kurt)) "—"
+              else if (abs(z_skew) > tier$crit || abs(z_kurt) > tier$crit) "No" else "Yes"
+
     data.frame(
       Variable  = v,
       N         = n,
@@ -369,6 +407,12 @@ run_normality_tests <- function(df, vars) {
       KS_D      = sfmt(ks_stat),
       KS_p      = pfmt(ks_p),
       KS_sig    = sig_ks,
+      SES       = if (is.na(ses)) "—" else sprintf("%.4f", ses),
+      SEK       = if (is.na(sek)) "—" else sprintf("%.4f", sek),
+      Z_skew    = if (is.na(z_skew)) "—" else sprintf("%.3f", z_skew),
+      Z_kurt    = if (is.na(z_kurt)) "—" else sprintf("%.3f", z_kurt),
+      Z_sig     = z_sig,
+      SK_Normal = sk_normal,
       stringsAsFactors = FALSE
     )
   })
@@ -1462,20 +1506,39 @@ run_invariance_tests <- function(model, df, group_var, ordinal_cols, estimator,
                                   missing_method, type = "cfa") {
   fitter <- if (type == "sem") lavaan::sem else lavaan::cfa
   ord    <- if (length(ordinal_cols) > 0) ordinal_cols else NULL
+  is_categorical <- length(ord) > 0
 
   safe_fit <- function(...) tryCatch(fitter(...), error = function(e) list(error = e$message))
 
   base_args <- list(model = model, data = df, group = group_var,
                     estimator = estimator, ordered = ord, missing = missing_method)
 
+  # Categorical (ordered) indicators use threshold parameters instead of intercepts,
+  # and lavaan's default 'delta' parameterization does not freely estimate residual
+  # (unique) variances at all — constraining "intercepts"/"residuals" on such a model
+  # is a silent no-op, which is why Scalar and Strict can come out identical to Metric
+  # (and to each other). The fix is to constrain "thresholds" instead of "intercepts",
+  # and to switch to 'theta' parameterization so residual variances are actually free
+  # parameters that "residuals" can meaningfully constrain at the Strict step
+  # (Svetina, Rutkowski, & Rutkowski, 2020).
+  if (is_categorical) {
+    base_args$parameterization <- "theta"
+    metric_eq <- "loadings"
+    scalar_eq <- c("loadings", "thresholds")
+    strict_eq <- c("loadings", "thresholds", "residuals")
+  } else {
+    metric_eq <- "loadings"
+    scalar_eq <- c("loadings", "intercepts")
+    strict_eq <- c("loadings", "intercepts", "residuals")
+  }
+
   fit_config <- do.call(safe_fit, base_args)
-  fit_metric <- do.call(safe_fit, c(base_args, list(group.equal = "loadings")))
-  fit_scalar <- do.call(safe_fit, c(base_args, list(group.equal = c("loadings", "intercepts"))))
-  fit_strict  <- do.call(safe_fit, c(base_args,
-                                      list(group.equal = c("loadings", "intercepts", "residuals"))))
+  fit_metric <- do.call(safe_fit, c(base_args, list(group.equal = metric_eq)))
+  fit_scalar <- do.call(safe_fit, c(base_args, list(group.equal = scalar_eq)))
+  fit_strict <- do.call(safe_fit, c(base_args, list(group.equal = strict_eq)))
 
   list(config = fit_config, metric = fit_metric, scalar = fit_scalar, strict = fit_strict,
-       group_var = group_var, model = model, type = type)
+       group_var = group_var, model = model, type = type, categorical = is_categorical)
 }
 
 summarise_invariance <- function(inv_fits) {

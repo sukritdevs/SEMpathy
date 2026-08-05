@@ -255,7 +255,17 @@ ui <- navbarPage(
               " R's implementation is limited to n ≤ 5000.",
               " Anderson-Darling: powerful across sample sizes, especially sensitive to tail deviations (requires nortest).",
               " Kolmogorov-Smirnov: least powerful; included for completeness.",
-              " Sig = Yes when p < .05 (reject normality). Skewness and excess kurtosis also shown."),
+              " Sig = Yes when p < .05 (reject normality)."),
+            p(class = "hint",
+              tags$b("SK_Normal:"), " magnitude-based flag — 'No' if |skewness| > 2 or |excess kurtosis| > 7",
+              " (same thresholds as the Descriptives table).", tags$br(),
+              tags$b("Z_skew / Z_kurt:"), " skewness/SE(skewness) and kurtosis/SE(kurtosis); SES and SEK are the",
+              " respective standard errors under normality. ", tags$b("Z_sig"), " = 'No' if either |z| exceeds the",
+              " sample-size-adjusted critical value: ±1.96 for n < 50, ±3.29 for 50 ≤ n < 300. For n ≥ 300 the",
+              " z-test is not shown ('—') because SE shrinks with N and trivial deviations become 'significant' —",
+              " the same reasoning already applied to SW above at n > 200 — rely on SK_Normal instead ",
+              tags$a(href = "https://doi.org/10.5395/rde.2013.38.1.52", target = "_blank", style = "color:inherit;",
+                     "(Kim, 2013)"), "."),
             DTOutput("normality_table"),
             br(),
             h5("Directional correlation tests"),
@@ -684,7 +694,11 @@ ui <- navbarPage(
           tags$p(class = "hint",
             "Tests whether the full SEM (measurement + structure) holds equally across groups.",
             " Configural → Metric → Scalar → Strict. Requires at least 2 groups in your data.",
-            " Set up your SEM model above first."),
+            " Set up your SEM model above first.",
+            " Scalar/Strict constrain thresholds instead of intercepts (with 'theta' parameterization)",
+            " when your indicators are ordinal/categorical ",
+            tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
+                   style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"), "."),
           fluidRow(
             column(5,
               selectInput("sem_inv_group_var", "Grouping variable:",
@@ -3751,6 +3765,37 @@ server <- function(input, output, session) {
     }
   )
 
+  output$download_replication_script <- downloadHandler(
+    filename = function() paste0("sempathy_replication_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".R"),
+    content  = function(file) {
+      tryCatch({
+        writeLines(generate_replication_script(rv), file)
+      }, error = function(e) {
+        showNotification(paste("Replication script export error:", e$message), type = "error", duration = 30)
+        writeLines(c("# Export error:", paste("#", e$message)), file)
+      })
+    }
+  )
+
+  output$download_apa_report <- downloadHandler(
+    filename = function() paste0("sempathy_apa_report_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".docx"),
+    content  = function(file) {
+      if (!requireNamespace("officer", quietly = TRUE) || !requireNamespace("flextable", quietly = TRUE)) {
+        showNotification(
+          "The APA report requires the 'officer' and 'flextable' packages, which are not installed.",
+          type = "error", duration = 30)
+        writeLines("APA report unavailable: the 'officer' and 'flextable' R packages are not installed on this server.",
+                   file)
+        return()
+      }
+      tryCatch({
+        generate_apa_report(rv, file)
+      }, error = function(e) {
+        showNotification(paste("APA report export error:", e$message), type = "error", duration = 30)
+      })
+    }
+  )
+
   make_session_list <- function(include_data = TRUE) {
     saved <- reactiveValuesToList(rv)
     if (!include_data) saved$df <- NULL
@@ -3759,6 +3804,11 @@ server <- function(input, output, session) {
       saved$model_registry <- lapply(saved$model_registry, function(e) {
         e$fit <- NULL; e
       })
+    }
+    # Same for the dimensionality comparison — drop the 4 fitted lavaan objects;
+    # re-run 'Run Model Comparison' after restoring to regenerate diagrams/exports.
+    if (!is.null(saved$dim_compare)) {
+      saved$dim_compare$fits <- NULL
     }
     saved
   }
