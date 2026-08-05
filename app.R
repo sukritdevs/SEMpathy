@@ -1189,8 +1189,31 @@ server <- function(input, output, session) {
       )
     } else NULL
 
+    custom_cards <- lapply(names(custom), function(nm) {
+      items   <- custom[[nm]]
+      safe_id <- make.names(nm)
+      div(class = "result-card", style = "margin-bottom:6px; background:#eef1fb; border-left:4px solid #3949ab;",
+        fluidRow(
+          column(10,
+            tags$b(style = "color:#1a237e;", nm),
+            tags$small(class = "hint", sprintf(" — %d items (custom, manually added)", length(items)))
+          ),
+          column(2,
+            div(style = "text-align:right;",
+              actionButton(paste0("remove_custom_lv_", safe_id), "Remove", class = "btn-xs btn-danger")
+            )
+          )
+        ),
+        tags$small(style = "color:#555;", paste(items, collapse = ", "))
+      )
+    })
+    custom_section <- if (length(custom_cards) > 0) {
+      tagList(h6("Custom latent variables (manually added):"), tagList(custom_cards), hr())
+    } else NULL
+
     tagList(
       h5("Scale configuration"),
+      custom_section,
       tagList(active_cards),
       hidden_section
     )
@@ -1305,8 +1328,31 @@ server <- function(input, output, session) {
     if (is.null(items) || length(items) < 2) {
       showNotification("Select at least 2 items.", type = "warning"); return()
     }
+    if (nm %in% names(scale_groups_r())) {
+      showNotification("That name matches an auto-detected scale prefix. Choose a different name.",
+                        type = "warning")
+      return()
+    }
+    # Track separately (survives 'Confirm Scales') and reflect immediately in latent_vars.
+    rv$custom_lvs[[nm]]  <- items
     rv$latent_vars[[nm]] <- items
     showNotification(paste("Added custom LV:", nm), type = "message")
+  })
+
+  # Remove a custom LV (button rendered inside the accordion, see lv_accordion_ui)
+  observe({
+    custom <- rv$custom_lvs
+    for (nm in names(custom)) {
+      local({
+        lv_name <- nm
+        safe_id <- make.names(lv_name)
+        observeEvent(input[[paste0("remove_custom_lv_", safe_id)]], {
+          rv$custom_lvs[[lv_name]]  <- NULL
+          rv$latent_vars[[lv_name]] <- NULL
+          showNotification(paste("Removed custom LV:", lv_name), type = "message")
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      })
+    }
   })
 
   # Accordion toggle / hide / show observers (driven by scale_groups_r)
