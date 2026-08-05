@@ -526,8 +526,13 @@ ui <- navbarPage(
               br(),
               tags$p(class = "hint",
                 "Tests: Configural → Metric → Scalar → Strict.",
-                " Each step adds equality constraints (loadings, then intercepts, then residuals).",
-                " Δχ² and ΔCFI determine the highest supportable level.")
+                " For continuous indicators, each step adds equality constraints (loadings, then",
+                " intercepts, then residuals). For ordinal/categorical indicators, Scalar constrains",
+                " thresholds instead of intercepts, and Strict switches to 'theta' parameterization so",
+                " residual variances are meaningfully constrained ",
+                tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
+                       style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"),
+                ". Δχ² and ΔCFI determine the highest supportable level.")
             )
           ),
           column(8,
@@ -545,6 +550,82 @@ ui <- navbarPage(
             uiOutput("cfa_inv_interpret_ui"),
             br(),
             uiOutput("cfa_struct_compare_ui")
+          )
+        )
+      ),
+
+      # ── Tab 3⑤: Dimensionality / model comparison ─────────────────────────
+      tabPanel("⑤ Dimensionality", value = "cfa_dimensionality",
+        br(),
+        fluidRow(
+          column(4,
+            wellPanel(
+              h5("Compare competing structures for a scale"),
+              tags$p(class = "hint",
+                "Select 2+ already-defined factors that represent sub-dimensions of one overall ",
+                "construct (e.g. subscales of a single questionnaire). Items must not be shared ",
+                "across the selected factors (independent cluster basis)."),
+              uiOutput("dim_subfactor_select_ui"),
+              textInput("dim_general_name", "General/overall factor name:", "General"),
+              textInput("dim_higher_name",  "Second-order factor name:",    "Higher"),
+              actionButton("run_dim_compare_btn", "Run Model Comparison", class = "btn-success btn-block"),
+              hr(),
+              tags$p(class = "hint",
+                tags$b("Models fitted:"), tags$br(),
+                "1. ", tags$b("Unidimensional"), " — all items load on one general factor.", tags$br(),
+                "2. ", tags$b("Correlated (oblique)"), " — sub-factors kept separate, allowed to correlate.", tags$br(),
+                "3. ", tags$b("Second-order"), " — sub-factors load onto a single higher-order factor.", tags$br(),
+                "4. ", tags$b("Bifactor"), " — a general factor plus orthogonal group factors; every item loads on both."
+              )
+            )
+          ),
+          column(8,
+            h5("Fit comparison"),
+            DTOutput("dim_fit_table"),
+            tags$p(class = "hint",
+              "AIC/BIC are only available under ML/MLR estimation (shown as — otherwise). Lower is better; ",
+              "a difference of ~4-7 indicates considerably less support for the higher-AIC model, >10 = essentially none ",
+              tags$a(href = "https://doi.org/10.1177/0049124104268644", target = "_blank", style = "color:inherit;",
+                     "(Burnham & Anderson, 2004)"), "."),
+            br(),
+            h5("Nested model comparisons (χ² difference tests)"),
+            tags$p(class = "hint",
+              "Reported only where one model is a genuine constrained special case of the other — see the note ",
+              "below. Bifactor vs. Correlated/Second-order is ", tags$b("not"), " nested, so no χ² test is shown for ",
+              "those pairs ",
+              tags$a(href = "https://doi.org/10.1207/s15327906mbr4102_5", target = "_blank", style = "color:inherit;",
+                     "(Chen, West, & Sousa, 2006)"), "."),
+            DTOutput("dim_lrt_table"),
+            br(),
+            h5("Bifactor-specific indices"),
+            tags$p(class = "hint",
+              tags$b("ECV"), " (Explained Common Variance): proportion of common variance attributable to the ",
+              "general factor. ",
+              tags$a(href = "https://doi.org/10.1037/met0000045", target = "_blank", style = "color:inherit;",
+                     "(Rodriguez, Reise, & Haviland, 2016)"), tags$br(),
+              tags$b("PUC"), " (Percentage of Uncontaminated Correlations): share of item-pair correlations ",
+              "reflecting only one common factor. When PUC is high (≥ ~.70-.80), ECV can be trusted as a signal of ",
+              "essential unidimensionality ",
+              tags$a(href = "https://doi.org/10.1037/met0000045", target = "_blank", style = "color:inherit;",
+                     "(Rodriguez et al., 2016)"), ".", tags$br(),
+              tags$b("ωH"), " (omega hierarchical): reliability of the general-factor variance in the total score ",
+              tags$a(href = "https://doi.org/10.1007/s11336-003-0974-7", target = "_blank", style = "color:inherit;",
+                     "(Zinbarg, Revelle, Yovel, & Li, 2005)"), "; see also the fuller treatment in ",
+              tags$a(href = "https://doi.org/10.1080/00273171.2012.715555", target = "_blank", style = "color:inherit;",
+                     "Reise (2012)"), "."
+            ),
+            DTOutput("dim_ecv_table"),
+            uiOutput("dim_omega_ui"),
+            br(),
+            h5("Interpretation & recommendation"),
+            uiOutput("dim_interpretation_ui"),
+            br(),
+            h5("Path diagrams"),
+            selectInput("dim_diagram_choice", "Show diagram for:", choices = character(0)),
+            plotOutput("dim_diagram_plot", height = "600px"),
+            br(),
+            downloadButton("download_dim_results", "Export Dimensionality Comparison (ZIP)",
+                           class = "btn-default")
           )
         )
       )
@@ -907,8 +988,29 @@ ui <- navbarPage(
           h6("CFA results only"),
           downloadButton("download_cfa_zip", "Download CFA ZIP", class = "btn-default btn-block")
         )
+      ),
+      column(4,
+        wellPanel(
+          h6("Replication script"),
+          tags$p(class = "hint",
+            "A standalone, runnable .R script reproducing whichever analyses you've run this",
+            " session (reverse coding, scales, reliability, descriptives, CFA, dimensionality",
+            " comparison, SEM, mediation, moderation, invariance) — for your methods appendix",
+            " or a public repository."),
+          downloadButton("download_replication_script", "Download Replication Script (.R)",
+                         class = "btn-default btn-block")
+        )
       )
     ),
+    hr(),
+    h4("Publication-Ready Report"),
+    tags$p(class = "hint",
+      "Generates an APA 7-style Method/Results write-up (Word .docx) covering whichever analyses",
+      " you've run — descriptives, reliability, CFA (+ dimensionality comparison), SEM, mediation,",
+      " moderation, and invariance — with formatted tables and auto-drafted interpretive text.",
+      " Treat this as a strong first draft: review all numbers and wording, and adjust page",
+      " margins/font/spacing to your target journal's exact style before submission."),
+    downloadButton("download_apa_report", "Download APA Report (.docx)", class = "btn-success"),
     hr(),
     h4("Session Save / Restore"),
     tags$p(class = "hint",
@@ -974,6 +1076,10 @@ server <- function(input, output, session) {
     invariance_result   = NULL,
     # Feature 1: hidden variables in Scales tab
     hidden_vars         = character(0),
+    # Manually-added custom latent variables (not derived from column-prefix scale
+    # groups). Tracked separately so 'Confirm Scales' can preserve them instead of
+    # wiping them out when it rebuilds latent_vars from auto-detected groups.
+    custom_lvs          = list(),
     # Feature 2: multiple higher-order factors
     hof_definitions     = list(),
     # Feature 3: per-factor correlation settings
@@ -983,7 +1089,16 @@ server <- function(input, output, session) {
     # Accordion state: character vector of currently expanded factor names
     lv_expanded         = character(0),
     # Original unmodified data frame (for idempotent reverse coding)
-    df_original         = NULL
+    df_original         = NULL,
+    # Dimensionality / model comparison (unidimensional vs correlated vs
+    # second-order vs bifactor) results — see cfa_dimensionality tab
+    dim_compare         = NULL,
+    # Items reverse-coded on last 'Confirm Scales' (for the replication script export)
+    reversed_items      = character(0),
+    # Pairwise "do NOT correlate with" overrides for Per-Factor CFA (Feature 3
+    # extension) — named list: factor name -> character vector of other factor
+    # names it should be constrained orthogonal to
+    factor_pair_settings = list()
   )
 
   # ── Tab 1 ─────────────────────────────────────────────────────────────────
@@ -1768,9 +1883,21 @@ server <- function(input, output, session) {
   observeEvent(input$save_factor_corr_btn, {
     fac <- input$per_factor_choice
     req(fac)
-    val <- input[[paste0("fcorr_", make.names(fac))]] %||% "correlated"
+    safe_id <- make.names(fac)
+    val <- input[[paste0("fcorr_", safe_id)]] %||% "correlated"
     rv$factor_corr_settings[[fac]] <- val
-    showNotification(paste(fac, "set to", val), type = "message")
+
+    if (val == "correlated") {
+      other_factors  <- setdiff(names(rv$latent_vars), fac)
+      checked        <- input[[paste0("fcorr_pairs_", safe_id)]] %||% character(0)
+      dont_correlate <- setdiff(other_factors, checked)
+      if (length(dont_correlate) > 0) rv$factor_pair_settings[[fac]] <- dont_correlate
+      else rv$factor_pair_settings[[fac]] <- NULL
+    } else {
+      # Blanket orthogonal already covers every pair for this factor.
+      rv$factor_pair_settings[[fac]] <- NULL
+    }
+    showNotification(paste(fac, "correlation settings saved."), type = "message")
   })
 
   output$remove_item_ui <- renderUI({
@@ -1952,23 +2079,11 @@ server <- function(input, output, session) {
       mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
                     paste(hof_def$indicators, collapse = " + "))
     }
-    # Feature 3: orthogonal constraints for per-factor settings
-    orth_factors <- names(rv$factor_corr_settings)[
-      sapply(rv$factor_corr_settings, function(v) identical(v, "orthogonal"))
-    ]
-    if (length(orth_factors) >= 1) {
-      all_factors   <- names(rv$latent_vars)
-      other_factors <- setdiff(all_factors, orth_factors)
-      orth_lines    <- character(0)
-      if (length(orth_factors) >= 2) {
-        pairs      <- combn(orth_factors, 2, simplify = FALSE)
-        orth_lines <- c(orth_lines, sapply(pairs, function(pr) paste0(pr[1], " ~~ 0*", pr[2])))
-      }
-      for (of in orth_factors)
-        for (cf in other_factors)
-          orth_lines <- c(orth_lines, paste0(of, " ~~ 0*", cf))
-      mdl <- paste(c(mdl, orth_lines), collapse = "\n")
-    }
+    # Feature 3: blanket + pairwise orthogonal constraints for per-factor settings
+    orth_pairs <- get_orthogonal_pairs(names(rv$latent_vars), rv$factor_corr_settings,
+                                       rv$factor_pair_settings)
+    orth_lines <- build_orthogonal_lines(orth_pairs)
+    if (length(orth_lines) > 0) mdl <- paste(c(mdl, orth_lines), collapse = "\n")
     rv$cfa_model <- mdl
     updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
     updateTabsetPanel(session, "cfa_phase_tabs", selected = "cfa_joint")
@@ -1982,23 +2097,11 @@ server <- function(input, output, session) {
       mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
                     paste(hof_def$indicators, collapse = " + "))
     }
-    # Feature 3: orthogonal constraints for per-factor settings
-    orth_factors <- names(rv$factor_corr_settings)[
-      sapply(rv$factor_corr_settings, function(v) identical(v, "orthogonal"))
-    ]
-    if (length(orth_factors) >= 1) {
-      all_factors   <- names(rv$latent_vars)
-      other_factors <- setdiff(all_factors, orth_factors)
-      orth_lines    <- character(0)
-      if (length(orth_factors) >= 2) {
-        pairs      <- combn(orth_factors, 2, simplify = FALSE)
-        orth_lines <- c(orth_lines, sapply(pairs, function(pr) paste0(pr[1], " ~~ 0*", pr[2])))
-      }
-      for (of in orth_factors)
-        for (cf in other_factors)
-          orth_lines <- c(orth_lines, paste0(of, " ~~ 0*", cf))
-      mdl <- paste(c(mdl, orth_lines), collapse = "\n")
-    }
+    # Feature 3: blanket + pairwise orthogonal constraints for per-factor settings
+    orth_pairs <- get_orthogonal_pairs(names(rv$latent_vars), rv$factor_corr_settings,
+                                       rv$factor_pair_settings)
+    orth_lines <- build_orthogonal_lines(orth_pairs)
+    if (length(orth_lines) > 0) mdl <- paste(c(mdl, orth_lines), collapse = "\n")
     rv$cfa_model <- mdl
     updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
     showNotification("Syntax synced from scale definitions.", type = "message")

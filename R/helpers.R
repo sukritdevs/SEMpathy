@@ -140,32 +140,62 @@ interpret_reliability <- function(v) {
 }
 
 # Model-implied reliability via semTools
+#
+# semTools::reliability() was deprecated in 2022 in favor of compRelSEM() (composite
+# reliability: alpha / omega) and AVE() (average variance extracted, now a standalone
+# function). This helper reproduces the same four-column output (alpha, omega
+# hierarchical, omega total, AVE) that reliability() used to return, computed instead
+# from the replacement functions:
+#   - alpha        : compRelSEM(..., tau.eq = TRUE)          — classic Cronbach's alpha
+#   - omega_h       : compRelSEM(..., obs.var = FALSE)        — model-implied denominator
+#   - omega_t       : compRelSEM(..., obs.var = TRUE)         — observed-covariance denominator
+#   - AVE           : AVE()                                   — NA for cross-loaded items, by design
+#
+# Bifactor models (e.g. the Dimensionality tab's Bifactor fit) need special handling for
+# omega_h: by default compRelSEM() treats every factor that loads on a composite's items as
+# contributing "true score" variance, which would incorrectly fold each specific/group
+# factor's contribution into the general factor's omega. This is auto-detected below (any
+# factor whose indicator set spans literally every item in the model, with >= 2 factors
+# total) and corrected via compRelSEM's `true =` argument so that omega hierarchical for the
+# general factor reflects only the general factor's own variance
+# (Rodriguez, Reise, & Haviland, 2016, doi:10.1037/met0000045; Reise, 2012, doi:10.1080/00273171.2012.715555).
 get_model_implied_reliability <- function(cfa_fit) {
   if (!requireNamespace("semTools", quietly = TRUE))
     return(list(error = "semTools not installed. Run: install.packages('semTools')"))
   tryCatch({
-    rel <- semTools::reliability(cfa_fit)
-    # rel is a matrix: rows = metrics (alpha, omega, ...), cols = factors
-    # Transpose so factors are rows, metrics are columns
-    rel_df <- as.data.frame(t(rel))
-    rel_df$Factor <- rownames(rel_df)
-    rownames(rel_df) <- NULL
+    pt        <- lavaan::parTable(cfa_fit)
+    load_rows <- pt[pt$op == "=~", ]
+    if (nrow(load_rows) == 0) return(list(error = "No measurement (=~) paths found in this model."))
 
-    # semTools versions differ in exact names; handle both alpha and alpha.ord
-    # omega3 = omega_t (total); omega = omega_h (hierarchical); omega2 = partial hierarchical (omit)
-    # Prefer "alpha" column, fall back to "alpha.ord"
-    if (!"alpha" %in% names(rel_df) && "alpha.ord" %in% names(rel_df))
-      names(rel_df)[names(rel_df) == "alpha.ord"] <- "alpha"
+    item_map     <- split(load_rows$rhs, load_rows$lhs)
+    all_items    <- unique(unlist(item_map))
+    factor_names <- names(item_map)
 
-    # Keep only the meaningful columns; drop omega2 (partial hierarchical — confusing for users)
-    cols_want   <- c("Factor", "alpha", "omega", "omega3", "avevar")
-    cols_keep   <- intersect(cols_want, names(rel_df))
-    rel_df      <- rel_df[, cols_keep, drop = FALSE]
+    general_candidates <- factor_names[vapply(factor_names, function(f)
+      length(factor_names) >= 2 && setequal(item_map[[f]], all_items), logical(1))]
+    true_override <- if (length(general_candidates) > 0)
+      stats::setNames(as.list(general_candidates), general_candidates) else list()
 
-    col_rename  <- c(alpha = "α (Cronbach)", omega = "ω_h (hierarchical)",
-                     omega3 = "ω_t (total)", avevar = "AVE")
-    names(rel_df) <- ifelse(names(rel_df) %in% names(col_rename),
-                            col_rename[names(rel_df)], names(rel_df))
+    alpha_vec   <- suppressWarnings(tryCatch(
+      semTools::compRelSEM(cfa_fit, tau.eq = TRUE, simplify = TRUE), error = function(e) NULL))
+    omega_t_vec <- suppressWarnings(tryCatch(
+      semTools::compRelSEM(cfa_fit, obs.var = TRUE, simplify = TRUE), error = function(e) NULL))
+    omega_h_vec <- suppressWarnings(tryCatch(
+      semTools::compRelSEM(cfa_fit, obs.var = FALSE, true = true_override, simplify = TRUE),
+      error = function(e) NULL))
+    ave_vec     <- suppressWarnings(tryCatch(semTools::AVE(cfa_fit), error = function(e) NULL))
+
+    get_val <- function(vec, f) if (!is.null(vec) && f %in% names(vec)) unname(vec[[f]]) else NA_real_
+
+    rel_df <- data.frame(
+      Factor = factor_names,
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    rel_df[["α (Cronbach)"]]       <- vapply(factor_names, function(f) get_val(alpha_vec, f), numeric(1))
+    rel_df[["ω_h (hierarchical)"]] <- vapply(factor_names, function(f) get_val(omega_h_vec, f), numeric(1))
+    rel_df[["ω_t (total)"]]        <- vapply(factor_names, function(f) get_val(omega_t_vec, f), numeric(1))
+    rel_df[["AVE"]]                <- vapply(factor_names, function(f) get_val(ave_vec, f), numeric(1))
+
     for (nm in setdiff(names(rel_df), "Factor"))
       rel_df[[nm]] <- round(suppressWarnings(as.numeric(rel_df[[nm]])), 3)
     rel_df
@@ -426,6 +456,52 @@ build_model_string <- function(latent_vars, extra_params = character(0)) {
     paste0(name, " =~ ", paste(items, collapse = " + "))
   }, names(latent_vars), latent_vars, SIMPLIFY = TRUE)
   paste(c(lines, extra_params), collapse = "\n")
+}
+
+# ── Factor correlation constraints (blanket + pairwise) ───────────────────────
+# Combines two independent controls into one de-duplicated set of factor pairs
+# that should be constrained orthogonal (~~ 0*) in the CFA model:
+#   factor_corr_settings : named list, factor -> "correlated" | "orthogonal"
+#                           ("orthogonal" = orthogonal to ALL other factors)
+#   factor_pair_settings : named list, factor -> character vector of OTHER
+#                           factor names it should NOT correlate with
+#                           (fine-grained override; unchecking on EITHER side
+#                           of a pair is enough to decorrelate that pair)
+get_orthogonal_pairs <- function(factor_names, factor_corr_settings = list(),
+                                  factor_pair_settings = list()) {
+  pairs <- character(0)
+  add_pair <- function(a, b) {
+    if (identical(a, b)) return(invisible(NULL))
+    key <- paste(sort(c(a, b)), collapse = "__")
+    pairs <<- unique(c(pairs, key))
+  }
+
+  orth_factors <- names(factor_corr_settings)[
+    vapply(factor_corr_settings, function(v) identical(v, "orthogonal"), logical(1))
+  ]
+  orth_factors <- intersect(orth_factors, factor_names)
+  if (length(orth_factors) >= 1) {
+    other_factors <- setdiff(factor_names, orth_factors)
+    if (length(orth_factors) >= 2) {
+      cmb <- utils::combn(orth_factors, 2, simplify = FALSE)
+      for (pr in cmb) add_pair(pr[1], pr[2])
+    }
+    for (of in orth_factors) for (cf in other_factors) add_pair(of, cf)
+  }
+
+  for (fac in names(factor_pair_settings)) {
+    if (!fac %in% factor_names) next
+    excl <- intersect(factor_pair_settings[[fac]], factor_names)
+    for (other in excl) add_pair(fac, other)
+  }
+
+  pairs
+}
+
+build_orthogonal_lines <- function(orth_pair_keys) {
+  if (length(orth_pair_keys) == 0) return(character(0))
+  parts <- strsplit(orth_pair_keys, "__", fixed = TRUE)
+  vapply(parts, function(pr) paste0(pr[1], " ~~ 0*", pr[2]), character(1))
 }
 
 # ── Fit evaluation ────────────────────────────────────────────────────────────

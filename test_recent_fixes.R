@@ -15,6 +15,13 @@ record <- function(name, passed, ...) {
 
 hr <- function(title) cat("\n== ", title, " ", strrep("=", max(0, 70 - nchar(title))), "\n", sep = "")
 
+## ============================================================================
+## PART 1: Normality z-test helpers (se_skewness / se_kurtosis / z_normality_tier
+##         / run_normality_tests) — sanity-checked as a warm-up, since they sit
+##         right next to the other Normality-tab changes touched this session.
+## ============================================================================
+hr("PART 1: Normality helpers")
+
 n_test <- 150
 se_s <- se_skewness(n_test)
 se_k <- se_kurtosis(n_test)
@@ -77,6 +84,9 @@ simulate_two_group_data <- function(n_per_group = 400, ordinal = FALSE) {
 }
 
 model_1f <- build_model_string(list(F1 = c("x1", "x2", "x3")))
+
+## ---- 2a. Continuous indicators: sanity check the (already-working) path ----
+df_cont <- simulate_two_group_data(400, ordinal = FALSE)
 inv_cont <- run_invariance_tests(
   model = model_1f, df = df_cont, group_var = "group",
   ordinal_cols = character(0), estimator = "ML", missing_method = "listwise",
@@ -138,6 +148,14 @@ if (ord_all_fit) {
     record(k, FALSE, "Skipped: ordinal models did not all fit.")
 }
 
+# 3a. Static check: make sure no risky named styles remain in the source
+helpers_src <- readLines(helpers_path, warn = FALSE)
+risky_style_lines <- grep('style\\s*=\\s*"(Title|Subtitle)"', helpers_src, value = TRUE)
+record("3a_no_risky_named_styles_in_source", length(risky_style_lines) == 0,
+       if (length(risky_style_lines) > 0)
+         paste("Found risky style= references:", paste(risky_style_lines, collapse = " | "))
+       else "No 'Title'/'Subtitle' style references found in R/helpers.R.")
+
 # 3b. Dynamic check: actually build a minimal rv and call generate_apa_report()
 tmp_docx <- tempfile(fileext = ".docx")
 
@@ -159,10 +177,36 @@ apa_ok <- tryCatch({
   TRUE
 }, error = function(e) { apa_error <<- conditionMessage(e); FALSE })
 
+# A .docx is a zip archive; confirm it's structurally a real docx, not just a
+# non-empty file (catches "wrote garbage but didn't crash" false positives).
+docx_readback_ok <- FALSE
+if (file_valid) {
+  docx_readback_ok <- tryCatch({
+    d <- officer::read_docx(tmp_docx)
+    TRUE
+  }, error = function(e) FALSE)
+}
+
 record("3b_generate_apa_report_no_crash", apa_ok,
        if (!apa_ok) paste("generate_apa_report() raised an error:", apa_error) else "generate_apa_report() completed without error.")
 
 if (!apa_ok) unlink(tmp_docx, force = TRUE)
+
+
+## ============================================================================
+## PART 4: semTools::reliability() deprecation fix
+##   Bug: get_model_implied_reliability() called the deprecated semTools::reliability(),
+##   which triggers a deprecation warning (and will eventually stop working entirely).
+##   Fix: replaced with semTools::compRelSEM() (alpha/omega) + semTools::AVE(), with
+##   auto-detected bifactor general-factor handling so omega-hierarchical is still correct.
+## ============================================================================
+hr("PART 4: semTools::reliability() -> compRelSEM()/AVE() migration")
+
+deprecated_calls <- grep("semTools::reliability\\s*\\(", helpers_src, value = TRUE)
+record("4a_no_deprecated_reliability_calls", length(deprecated_calls) == 0,
+       if (length(deprecated_calls) > 0)
+         paste("Found semTools::reliability( calls:", paste(deprecated_calls, collapse = " | "))
+       else "No semTools::reliability( calls remain in R/helpers.R.")
 
 # 4b. Simple structure (single factor, no cross-loadings): should behave like the old function.
 mrel_simple <- tryCatch(get_model_implied_reliability(inv_cont$config), error = function(e) list(error = conditionMessage(e)))
@@ -173,6 +217,12 @@ record("4b_simple_structure_reliability_table", simple_ok,
        if (is.data.frame(mrel_simple)) paste("Columns:", paste(names(mrel_simple), collapse = ", "),
                                               "| alpha =", mrel_simple[["α (Cronbach)"]][1])
        else paste("Returned:", if (!is.null(mrel_simple$error)) mrel_simple$error else "unexpected result"))
+
+# 4c. Bifactor structure: General factor loads on every item; S1/S2 are orthogonal specific
+# factors. omega-hierarchical for General should be LOWER than omega-total for General,
+# since ωH excludes the specific factors' contribution -- this is the auto-detection this
+# fix depends on (previously handled automatically inside the now-deprecated function).
+bi_df <- simulate_two_group_data(400, ordinal = FALSE)
 bi_df <- bi_df[bi_df$group == "A", c("x1","x2","x3")]
 bi_df$x4 <- 0.7 * rnorm(nrow(bi_df)) + rnorm(nrow(bi_df), sd = 0.7)
 bi_df$x5 <- 0.65 * rnorm(nrow(bi_df)) + rnorm(nrow(bi_df), sd = 0.75)
@@ -213,4 +263,20 @@ if (!is.null(bi_fit)) {
 ## Summary
 ## ============================================================================
 hr("SUMMARY")
+
+for (nm in names(results)) {
+  status <- if (results[[nm]]) "PASS" else "FAIL"
+  cat(sprintf("[%s] %s\n", status, nm))
+  for (line in notes[[nm]]) cat("       ", line, "\n", sep = "")
+}
+
+n_pass <- sum(unlist(results))
 n_total <- length(results)
+cat("\n", n_pass, "/", n_total, " checks passed.\n", sep = "")
+
+if (n_pass < n_total) {
+  cat("\nSome checks FAILED -- see details above before trusting the invariance/APA-report fixes.\n")
+} else {
+  cat("\nAll checks passed. Remember this only covers the two fixes from this session --\n")
+  cat("please still click through the Invariance tab and Export tab in the live app once.\n")
+}
