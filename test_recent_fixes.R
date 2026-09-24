@@ -1,7 +1,52 @@
+## ============================================================================
+## test_recent_fixes.R
+##
+## Standalone regression test for the two most recent SEMpathy fixes:
+##   1. Measurement invariance: Scalar/Strict no longer collapse to Metric
+##      for categorical (ordinal) indicators (thresholds + theta parameterization).
+##   2. APA report export: no longer crashes on a missing "Title" style.
+##
+## Usage:
+##   Run from the project root (the folder containing app.R / R / config.R):
+##     setwd("D:/1 Work/1 Coding Project/SEM Automation/SEMpathy_standalone")
+##     source("test_recent_fixes.R")
+##   or from a terminal:
+##     Rscript test_recent_fixes.R
+##
+## This script does NOT touch app.R / shiny. It sources R/helpers.R directly
+## and drives the underlying functions with synthetic data, so it runs in a
+## few seconds without needing to open the app.
+## ============================================================================
+
+# ---- 0. Setup ---------------------------------------------------------------
+
+`%||%` <- function(a, b) if (!is.null(a)) a else b
+
+PROJECT_ROOT <- getwd()
+config_path  <- file.path(PROJECT_ROOT, "config.R")
+helpers_path <- file.path(PROJECT_ROOT, "R", "helpers.R")
+if (!file.exists(helpers_path) || !file.exists(config_path)) {
+  stop(
+    "Could not find config.R / R/helpers.R relative to the current working directory (",
+    PROJECT_ROOT, "). setwd() into the SEMpathy_standalone project folder first."
+  )
+}
+
+required_pkgs <- c("lavaan", "semTools", "officer", "flextable", "psych")
+missing_pkgs  <- required_pkgs[!vapply(required_pkgs, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing_pkgs) > 0) {
+  stop(
+    "Missing required package(s): ", paste(missing_pkgs, collapse = ", "),
+    ". Install them (e.g. via install_dependencies.R) before running this test."
+  )
+}
 
 suppressMessages({
   library(lavaan)
 })
+
+source(config_path)
+source(helpers_path)
 
 set.seed(2026)
 
@@ -93,6 +138,22 @@ inv_cont <- run_invariance_tests(
   type = "cfa"
 )
 
+cont_all_fit <- all(vapply(inv_cont[c("config","metric","scalar","strict")], inherits, logical(1), "lavaan"))
+record("2a_continuous_models_fit", cont_all_fit,
+       "All four continuous-data invariance models (config/metric/scalar/strict) should fit without error.")
+
+if (cont_all_fit) {
+  npar_cont <- vapply(inv_cont[c("config","metric","scalar","strict")], function(f) lavInspect(f, "npar"), numeric(1))
+  # npar should be strictly non-increasing as more equality constraints are added
+  cont_npar_decreasing <- all(diff(npar_cont) <= 0) && npar_cont["scalar"] < npar_cont["metric"] &&
+                           npar_cont["strict"] < npar_cont["scalar"]
+  record("2b_continuous_npar_decreasing", cont_npar_decreasing,
+         paste("npar by step:", paste(names(npar_cont), npar_cont, sep = "=", collapse = ", ")),
+         "Each invariance step should add real constraints (fewer free parameters) relative to the previous step.")
+} else {
+  record("2b_continuous_npar_decreasing", FALSE, "Skipped: continuous models did not all fit.")
+}
+
 record("2c_continuous_categorical_flag", isTRUE(inv_cont$categorical == FALSE),
        sprintf("inv_cont$categorical = %s (expected FALSE)", inv_cont$categorical))
 
@@ -148,6 +209,32 @@ if (ord_all_fit) {
     record(k, FALSE, "Skipped: ordinal models did not all fit.")
 }
 
+## ---- 2i. summarise_invariance() + the rv$invariance_result shape used by app.R
+summ_ord <- summarise_invariance(inv_ord)
+inv_result_shape <- c(
+  summ_ord[c("fit_table", "diff_table", "fits")],
+  list(conclusion = "test", inv_level_decisions = NULL, structural_comparison = NULL,
+       group_var = "group", step_errors = summ_ord$step_errors,
+       categorical = inv_ord$categorical, model = inv_ord$model, type = inv_ord$type)
+)
+record("2j_rv_invariance_result_shape",
+       !is.null(inv_result_shape$categorical) && !is.null(inv_result_shape$group_var) &&
+       is.data.frame(inv_result_shape$fit_table),
+       "Confirms categorical/model/type survive being packed into rv$invariance_result the same way app.R does.")
+
+
+## ============================================================================
+## PART 3: APA report export fix + navy/zebra restyle
+##   Bug: officer::body_add_par(doc, "Results", style = "Title") crashed because
+##   the blank officer template has no "Title" style.
+##   Fix: title is now direct bold/20pt formatting via fpar/ftext, no named style.
+##   The dynamic check below (3b/3c) also exercises the full report generator end to
+##   end, including the navy-header/zebra-striped table theme and colored section
+##   headings added afterward -- if any flextable/officer call in that styling layer
+##   is wrong, this will surface as a crash or an invalid .docx here.
+## ============================================================================
+hr("PART 3: APA report export ('Title' style crash) + table/heading restyle")
+
 # 3a. Static check: make sure no risky named styles remain in the source
 helpers_src <- readLines(helpers_path, warn = FALSE)
 risky_style_lines <- grep('style\\s*=\\s*"(Title|Subtitle)"', helpers_src, value = TRUE)
@@ -177,6 +264,8 @@ apa_ok <- tryCatch({
   TRUE
 }, error = function(e) { apa_error <<- conditionMessage(e); FALSE })
 
+file_valid <- apa_ok && file.exists(tmp_docx) && file.info(tmp_docx)$size > 0
+
 # A .docx is a zip archive; confirm it's structurally a real docx, not just a
 # non-empty file (catches "wrote garbage but didn't crash" false positives).
 docx_readback_ok <- FALSE
@@ -189,6 +278,10 @@ if (file_valid) {
 
 record("3b_generate_apa_report_no_crash", apa_ok,
        if (!apa_ok) paste("generate_apa_report() raised an error:", apa_error) else "generate_apa_report() completed without error.")
+record("3c_docx_file_written_and_valid", file_valid && docx_readback_ok,
+       sprintf("Output file: %s (exists=%s, size=%s bytes, re-readable as docx=%s)",
+               tmp_docx, file.exists(tmp_docx),
+               if (file.exists(tmp_docx)) file.info(tmp_docx)$size else NA, docx_readback_ok))
 
 if (!apa_ok) unlink(tmp_docx, force = TRUE)
 
@@ -279,4 +372,9 @@ if (n_pass < n_total) {
 } else {
   cat("\nAll checks passed. Remember this only covers the two fixes from this session --\n")
   cat("please still click through the Invariance tab and Export tab in the live app once.\n")
+}
+
+if (exists("tmp_docx") && file.exists(tmp_docx)) {
+  cat("\nGenerated test APA report at:", tmp_docx, "\n")
+  cat("(Open it in Word to visually confirm the title/heading formatting looks right.)\n")
 }

@@ -1,25 +1,21 @@
-# R session artifacts
-.RData
+# R session / workspace
 .Rhistory
+.RData
+.RDataTmp*
 .Rproj.user/
 *.Rproj
 
-# Old deployment snapshots (keep only root app)
-1 Deployed/
+# rsconnect deployment credentials (contains account tokens)
+rsconnect/
 
-# shinylive export output (if ever generated)
-site/
+# Real respondent data -- never commit participant data
+/data/
+*.sav
+outputs/
+*.docx
+*.log
 
-# OS
+# OS cruft
 .DS_Store
 Thumbs.db
-
-# Large data files users might upload locally
-*.csv
-*.xlsx
-*.xls
-*.sav
-*.dta
-*.rds
-*.RDS
 

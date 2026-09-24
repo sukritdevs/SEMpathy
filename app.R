@@ -1350,15 +1350,22 @@ server <- function(input, output, session) {
 
   observeEvent(input$confirm_scales_btn, {
     sg <- scale_groups_r()
-    if (length(sg) == 0) { showNotification("No scales detected.", type = "warning"); return() }
+    if (length(sg) == 0 && length(rv$custom_lvs) == 0) {
+      showNotification("No scales detected.", type = "warning"); return()
+    }
 
     # Always start from the original data so repeated confirms don't double-reverse
     df <- rv$df_original %||% rv$df
+    reversed <- character(0)
     for (prefix in names(sg)) {
       to_rev <- input[[paste0("reverse_", prefix)]]
-      for (col in to_rev) if (col %in% names(df)) df[[col]] <- reverse_item(df[[col]])
+      for (col in to_rev) if (col %in% names(df)) {
+        df[[col]] <- reverse_item(df[[col]])
+        reversed  <- c(reversed, col)
+      }
     }
     rv$df <- df
+    rv$reversed_items <- reversed
 
     lv_new <- list(); lv_parents <- list()
     for (i in seq_along(sg)) {
@@ -1388,6 +1395,15 @@ server <- function(input, output, session) {
         if (nchar(lv_name) == 0) lv_name <- prefix
         if (length(items_sel) >= 2) lv_new[[lv_name]] <- items_sel
       }
+    }
+
+    # Merge in manually-added custom latent variables so they survive re-confirmation
+    # instead of being wiped out by the rebuild above (which only covers auto-detected
+    # column-prefix scale groups).
+    for (nm in names(rv$custom_lvs)) {
+      items <- rv$custom_lvs[[nm]]
+      items <- items[items %in% names(df)]
+      if (length(items) >= 2) lv_new[[nm]] <- items
     }
 
     if (length(lv_new) == 0) {
@@ -1711,6 +1727,14 @@ server <- function(input, output, session) {
         fontWeight = "bold") |>
       formatStyle("KS_sig",
         color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
+        fontWeight = "bold") |>
+      # SK_Normal / Z_sig are phrased as "is it normal?", so the color mapping is
+      # inverted relative to the *_sig columns above ("is the test significant?").
+      formatStyle("SK_Normal",
+        color = styleEqual(c("Yes", "No", "—"), c("#1b5e20", "#c62828", "#aaaaaa")),
+        fontWeight = "bold") |>
+      formatStyle("Z_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#1b5e20", "#c62828", "#aaaaaa")),
         fontWeight = "bold")
   })
 
