@@ -1421,7 +1421,7 @@ test_moderated_path <- function(cfa_model, df, ordinal_cols, y_var, x_var, w_var
 
 # ── Shared semPlot helper ─────────────────────────────────────────────────────
 
-draw_sem_diagram <- function(fit_obj) {
+draw_sem_diagram <- function(fit_obj, settings = list(), variable_labels = NULL) {
   if (!requireNamespace("semPlot", quietly = TRUE)) {
     plot.new()
     text(0.5, 0.5,
@@ -1429,23 +1429,54 @@ draw_sem_diagram <- function(fit_obj) {
          cex = 0.9, col = "#555555", adj = 0.5)
     return(invisible(NULL))
   }
+  defaults <- list(layout = "tree2", labels = "std", edge_size = 0.72, label_length = 24,
+                   node_size = 5, latent_size = 9, show_residuals = FALSE,
+                   show_intercepts = FALSE, fade = FALSE)
+  settings <- utils::modifyList(defaults, settings %||% list())
   old_par <- par(mar = c(1, 1, 1, 1))
   on.exit(par(old_par))
+  node_labels <- NULL
+  if (!is.null(variable_labels) && length(variable_labels)) {
+    node_labels <- tryCatch({
+      spm <- semPlot::semPlotModel(fit_obj)
+      node_names <- spm@Vars$name
+      shown <- unname(variable_labels[node_names])
+      shown[is.na(shown) | !nzchar(shown)] <- node_names[is.na(shown) | !nzchar(shown)]
+      shown
+    }, error = function(e) NULL)
+  }
   semPlot::semPaths(
     fit_obj,
     what         = "std",
-    layout       = "tree2",
+    whatLabels   = settings$labels,
+    layout       = settings$layout,
     style        = "lisrel",
-    edge.label.cex = 0.72,
-    nCharNodes   = 0,
+    edge.label.cex = settings$edge_size,
+    nCharNodes   = settings$label_length,
     title        = FALSE,
-    fade         = FALSE,
-    residuals    = FALSE,
-    intercepts   = FALSE,
-    sizeMan      = 5,
-    sizeLat      = 9,
+    fade         = settings$fade,
+    residuals    = settings$show_residuals,
+    intercepts   = settings$show_intercepts,
+    nodeLabels   = node_labels,
+    sizeMan      = settings$node_size,
+    sizeLat      = settings$latent_size,
     curve        = 1.5,
     rotation     = 2
+  )
+}
+
+diagram_settings_from_input <- function(input, prefix) {
+  read <- function(suffix, default) input[[paste0(prefix, "_diagram_", suffix)]] %||% default
+  list(
+    layout = read("layout", "tree2"),
+    labels = read("labels", "std"),
+    edge_size = as.numeric(read("edge_size", 0.72)),
+    node_size = as.numeric(read("node_size", 5)),
+    latent_size = as.numeric(read("latent_size", 9)),
+    label_length = as.numeric(read("label_length", 24)),
+    show_residuals = isTRUE(read("residuals", FALSE)),
+    show_intercepts = isTRUE(read("intercepts", FALSE)),
+    fade = isTRUE(read("fade", FALSE))
   )
 }
 
