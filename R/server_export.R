@@ -1,3 +1,5 @@
+#' @include app_init.R
+NULL
 
 server_export <- function(server_env) {
   eval(substitute({
@@ -24,6 +26,8 @@ server_export <- function(server_env) {
       )
     }))
   })
+    dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+    issues <- character(0)
     copy_component <- function(source_dir, prefix) {
       if (is.null(source_dir) || !dir.exists(source_dir)) return(invisible(NULL))
       files <- list.files(source_dir, full.names = TRUE, recursive = FALSE)
@@ -55,6 +59,54 @@ server_export <- function(server_env) {
       names(data) <- make.unique(labels)
       utils::write.csv(data, file.path(out_dir, "analysis_data_labeled.csv"), row.names = FALSE)
     }
+    if (is.data.frame(snapshot$reliability_results))
+      utils::write.csv(snapshot$reliability_results, file.path(out_dir, "scale_reliability.csv"), row.names = FALSE)
+    if (is.data.frame(snapshot$desc_result)) {
+      desc <- snapshot$desc_result
+      if ("Variable" %in% names(desc)) desc$Variable <- display_variable_labels(desc$Variable, snapshot$variable_labels)
+      utils::write.csv(desc, file.path(out_dir, "descriptive_statistics.csv"), row.names = FALSE)
+    }
+    if (!is.null(snapshot$pearson_result$r)) {
+      r <- snapshot$pearson_result$r
+      if (!is.null(dimnames(r))) dimnames(r) <- lapply(dimnames(r), display_variable_labels, labels = snapshot$variable_labels)
+      utils::write.csv(r, file.path(out_dir, "pearson_correlations.csv"), row.names = TRUE)
+    }
+    if (!is.null(snapshot$spearman_result$r)) {
+      r <- snapshot$spearman_result$r
+      if (!is.null(dimnames(r))) dimnames(r) <- lapply(dimnames(r), display_variable_labels, labels = snapshot$variable_labels)
+      utils::write.csv(r, file.path(out_dir, "spearman_correlations.csv"), row.names = TRUE)
+    }
+    if (is.data.frame(snapshot$normality_result)) {
+      norm <- snapshot$normality_result
+      if ("Variable" %in% names(norm)) norm$Variable <- display_variable_labels(norm$Variable, snapshot$variable_labels)
+      utils::write.csv(norm, file.path(out_dir, "normality_checks.csv"), row.names = FALSE)
+    }
+    if (!is.null(snapshot$cfa_fit)) {
+      run_component("cfa", generate_cfa_output_dir(
+        snapshot$cfa_fit, snapshot$latent_vars, snapshot$cfa_extra %||% character(0),
+        snapshot$estimator %||% "WLSMV", snapshot$missing_choice %||% "pairwise",
+        diagram_settings_from_input(input, "cfa"), snapshot$variable_labels
+      ))
+    }
+    if (!is.null(snapshot$sem_fit)) {
+      run_component("sem", generate_output_dir(
+        list(fit = snapshot$sem_fit, model_string = snapshot$sem_model %||% "",
+             estimator = snapshot$estimator, missing_method = snapshot$missing_choice),
+        snapshot$cfa_extra %||% character(0),
+        modsem_result = snapshot$modsem_result, med_result = snapshot$med_result,
+        multipath_result = snapshot$multipath_result, slopes_result = snapshot$simple_slopes,
+        jn_result = snapshot$jn_result, invariance_result = snapshot$invariance_result,
+        diagram_settings = diagram_settings_from_input(input, "sem"),
+        variable_labels = snapshot$variable_labels
+      ))
+    }
+    if (!is.null(snapshot$dim_compare)) {
+      run_component("dimensionality", generate_dimensionality_output_dir(
+        snapshot$dim_compare, diagram_settings_from_input(input, "dim"), snapshot$variable_labels
+      ))
+    }
+    tryCatch(writeLines(generate_replication_script(snapshot), file.path(out_dir, "replication_script.R")),
+      error = function(e) issues <<- c(issues, paste("Replication script:", conditionMessage(e))))
     if (requireNamespace("officer", quietly = TRUE) && requireNamespace("flextable", quietly = TRUE)) {
       report_path <- file.path(out_dir, "apa_report.docx")
       tryCatch(generate_apa_report(snapshot, report_path), error = function(e) {
@@ -75,6 +127,8 @@ server_export <- function(server_env) {
       "Included files:", paste0("- ", files),
       if (length(issues)) c("", "Notes:", paste0("- ", issues)) else character(0)
     )
+    writeLines(readme, file.path(out_dir, "README.txt"))
+    out_dir
 
   output$download_analysis_data <- downloadHandler(
     filename = function() paste0("sempathy_data_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
@@ -121,6 +175,16 @@ server_export <- function(server_env) {
     if (!is.null(saved$dim_compare)) saved$dim_compare$fits <- NULL
     saved
   }
+
+  output$save_session_with_data <- downloadHandler(
+    filename = function() paste0("sempathy_session_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
+    content = function(file) saveRDS(make_session_list(TRUE), file)
+  )
+
+  output$save_session_without_data <- downloadHandler(
+    filename = function() paste0("sempathy_session_nodata_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
+    content = function(file) saveRDS(make_session_list(FALSE), file)
+  )
 
   fit_row_ui <- function(fi, label = "") {
     status <- evaluate_fit(fi)
