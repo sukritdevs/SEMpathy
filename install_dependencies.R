@@ -1,9 +1,12 @@
 required_packages <- c(
-  "shiny", "DT", "lavaan", "semPlot", "modsem",
-  "readr", "readxl", "nortest", "psych", "semTools", "ggplot2",
-  "zip", # fallback for ZIP export when the system 'zip' binary is unavailable
-  "officer", "flextable" # APA report export (Export tab)
+  "golem", "pkgload", "shiny", "bslib", "DT", "lavaan", "semPlot", "modsem",
+  "readr", "readxl", "nortest", "psych", "semTools", "ggplot2", "dplyr",
+  "officer", "flextable", "zip"
 )
+
+if (is.null(getOption("repos")) || identical(getOption("repos")["CRAN"], "@CRAN@")) {
+  options(repos = c(CRAN = "https://cloud.r-project.org"))
+}
 
 installed <- rownames(installed.packages())
 missing <- setdiff(required_packages, installed)

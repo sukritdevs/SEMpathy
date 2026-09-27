@@ -1,10 +1,42 @@
 #' @include app_init.R
 NULL
 
+server_scales <- function(server_env) {
+  eval(substitute({
+  # ── Tab 2: Scales & Reliability ───────────────────────────────────────────
+
+  scale_groups_r <- reactive({
+    req(rv$df)
+    get_prefix_groups(rv$df)$scale_groups
+  })
+
   observe({
     sg <- scale_groups_r()
     req(length(sg) > 0)
     rv$reverse_flagged <- check_reverse_coding(rv$df, sg)
+  })
+
+  output$reverse_coding_ui <- renderUI({
+    flagged <- rv$reverse_flagged
+    if (is.null(flagged) || nrow(flagged) == 0) return(NULL)
+    items_by_scale <- split(flagged$Item, flagged$Scale)
+    boxes <- lapply(names(items_by_scale), function(sc) {
+      items <- items_by_scale[[sc]]
+      wellPanel(style = "background:#fff8e1; border-left:4px solid #f9a825; margin-bottom:8px;",
+        tags$b(paste("Potential reverse-coded items —", sc, ":")),
+        checkboxGroupInput(paste0("reverse_", sc), NULL,
+                           choices = variable_choice_map(items, rv$variable_labels),
+                           selected = items, inline = TRUE),
+        tags$small(class = "hint",
+          "Checked items will be reversed (min + max - x) when you click Confirm Scales.")
+      )
+    })
+    tagList(
+      div(class = "alert alert-warning",
+          tags$b("Reverse coding check:"),
+          " Items flagged by R/r suffix in name or negative mean inter-item correlation."),
+      tagList(boxes), hr()
+    )
   })
 
   # ── Unified LV accordion ─────────────────────────────────────────────────────
@@ -18,6 +50,69 @@ NULL
 
     active_prefixes <- names(sg)[!names(sg) %in% hidden]
     hidden_prefixes <- names(sg)[ names(sg) %in% hidden]
+
+    make_active_card <- function(i, prefix) {
+      items       <- sg[[prefix]]
+      is_expanded <- prefix %in% expanded
+      safe_id     <- make.names(prefix)
+      toggle_id   <- paste0("lv_toggle_", safe_id)
+      hide_id     <- paste0("hide_var_",  safe_id)
+
+      other_items <- unique(unlist(sg[names(sg) != prefix]))
+      avail_extra <- setdiff(names(rv$df %||% list()), c(items, other_items))
+
+      header <- fluidRow(
+        column(10,
+          actionButton(toggle_id,
+            label = paste0(if (is_expanded) "▼ " else "► ", prefix,
+                           " — ", length(items), " items"),
+            class = "btn-link",
+            style = "font-weight:bold; font-size:13px; padding:0; text-align:left; color:#1a237e;"
+          )
+        ),
+        column(2,
+          div(style = "text-align:right;",
+            actionButton(hide_id, "Hide", class = "btn-xs btn-default")
+          )
+        )
+      )
+
+      body <- if (is_expanded) {
+        tagList(
+          textInput(paste0("lv_name_", i), "LV name:", value = prefix),
+          checkboxGroupInput(paste0("lv_items_", i), "Items to include:",
+                             choices = variable_choice_map(items, rv$variable_labels),
+                             selected = items, inline = TRUE),
+          if (length(avail_extra) > 0) {
+            tagList(
+              checkboxInput(paste0("lv_add_items_open_", safe_id),
+                            "+ Add more items from dataset", FALSE),
+              conditionalPanel(
+                condition = sprintf("input['lv_add_items_open_%s'] == true", safe_id),
+                checkboxGroupInput(paste0("lv_extra_items_", safe_id),
+                                   "Dataset columns not in any scale:",
+                                   choices = variable_choice_map(avail_extra, rv$variable_labels), inline = TRUE)
+              )
+            )
+          } else NULL,
+          checkboxInput(paste0("lv_include_", i), "Include this scale", TRUE),
+          checkboxInput(paste0("lv_multi_", i),
+                        "✓ This scale has multiple sub-factors", FALSE),
+          conditionalPanel(
+            condition = sprintf("input['lv_multi_%d'] == true", i),
+            helpText("One sub-factor per line:  SubfactorName: item1, item2, item3"),
+            textAreaInput(paste0("lv_subfactors_", i), NULL, rows = 3, width = "100%",
+              value = paste0(prefix, "_F1: ",
+                             paste(head(items, ceiling(length(items)/2)), collapse = ", "),
+                             "\n", prefix, "_F2: ",
+                             paste(tail(items, floor(length(items)/2)), collapse = ", "))
+            )
+          )
+        )
+      } else NULL
+
+      div(class = "result-card sem-scale-card", header, body)
+    }
 
     make_hidden_card <- function(prefix) {
       items   <- sg[[prefix]]
@@ -178,6 +273,75 @@ NULL
   })
   observeEvent(input$goto_cfa_from_scales_btn, { nav_and_scroll("tab_cfa") })
 
+  output$reliability_results_ui <- renderUI({
+    req(rv$reliability_results)
+    div(class = "sem-card reliability-results-card",
+      h4("Reliability results"),
+      p(class = "hint", "Alpha uses pairwise available data and its standard-error interval. Omega uses complete rows and a percentile bootstrap interval."),
+      DTOutput("reliability_table_inline"))
+  })
+
+  output$reliability_table_inline <- renderDT({
+    req(rv$reliability_results)
+    res <- rv$reliability_results
+    if (!is.null(res$Error)) return(datatable(data.frame(Message = res$Error[1])))
+    n_complete <- res$N_Complete %||% rep(NA_integer_, nrow(res))
+    alpha_ci <- res$Alpha_95_CI %||% rep("Not available", nrow(res))
+    omega_ci <- res$Omega_95_CI %||% rep("Not available", nrow(res))
+    notes <- res$Note %||% rep("", nrow(res))
+    display <- data.frame(
+      Measure = res$Factor,
+      Items = res$N_Items,
+      `Complete N` = n_complete,
+      `Cronbach's alpha` = ifelse(is.finite(res$Alpha), sprintf("%.3f", res$Alpha), "Not estimated"),
+      `Alpha 95% CI` = alpha_ci,
+      `Alpha interpretation` = vapply(res$Alpha, interpret_reliability, character(1)),
+      `McDonald's omega` = ifelse(is.finite(res$Omega), sprintf("%.3f", res$Omega), "Not estimated"),
+      `Omega 95% CI` = omega_ci,
+      `Omega interpretation` = vapply(res$Omega, interpret_reliability, character(1)),
+      Note = notes,
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    datatable(add_row_order(display),
+              options = list(scrollX = TRUE, dom = "t", pageLength = 30, order = list(list(0, "asc"))),
+              rownames = FALSE)
+  })
+
+  # A searchable multi-select keeps the name, item selection, and add control
+  # together without making users scroll through a long checkbox list.
+  output$custom_lv_items_ui <- renderUI({
+    req(rv$df)
+    selectizeInput("custom_lv_items", "Search and select items",
+      choices = variable_choice_map(names(rv$df), rv$variable_labels),
+      selected = character(0), multiple = TRUE,
+      options = list(plugins = list("remove_button"), placeholder = "Search by label or variable ID..."))
+  })
+
+  observeEvent(input$add_custom_lv_btn, {
+    typed_name <- trimws(input$custom_lv_name %||% "")
+    nm    <- lavaan_safe_name(typed_name)
+    items <- input$custom_lv_items
+    if (!nzchar(typed_name)) { showNotification("Enter a factor name before adding the measure.", type = "warning"); return() }
+    if (is.null(items) || length(items) < 2) {
+      showNotification("Select at least 2 items.", type = "warning"); return()
+    }
+    if (nm %in% c(names(scale_groups_r()), names(rv$custom_lvs))) {
+      showNotification("That name matches an auto-detected scale prefix. Choose a different name.",
+                        type = "warning")
+      return()
+    }
+    if (!identical(nm, typed_name))
+      showNotification(paste0("Stored the factor as ", nm, " so it is valid in lavaan syntax."),
+                        type = "message", duration = 5)
+    # Track separately (survives 'Confirm Scales') and reflect immediately in latent_vars.
+    rv$custom_lvs[[nm]]  <- items
+    rv$latent_vars[[nm]] <- items
+    rv$reliability_results <- NULL
+    updateTextInput(session, "custom_lv_name", value = "")
+    updateSelectizeInput(session, "custom_lv_items", selected = character(0), server = TRUE)
+    showNotification(paste("Added custom LV:", nm), type = "message")
+  })
+
   # Remove a custom LV (button rendered inside the accordion, see lv_accordion_ui)
   observe({
     custom <- rv$custom_lvs
@@ -216,6 +380,31 @@ NULL
         }, ignoreInit = TRUE, ignoreNULL = TRUE)
         observeEvent(input[[sid]], {
           rv$hidden_vars <- setdiff(rv$hidden_vars, pfx)
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      })
+    }
+  })
+
+  # When extra items are selected, append them to the main items checkgroup
+  observe({
+    sg <- scale_groups_r()
+    for (prefix in names(sg)) {
+      local({
+        pfx      <- prefix
+        i_local  <- which(names(sg) == pfx)
+        safe_id  <- make.names(pfx)
+        extra_id <- paste0("lv_extra_items_", safe_id)
+        items_id <- paste0("lv_items_", i_local)
+        observeEvent(input[[extra_id]], {
+          extra <- input[[extra_id]]
+          if (length(extra) == 0) return()
+          current  <- input[[items_id]] %||% sg[[pfx]]
+          all_chk  <- union(sg[[pfx]], extra)
+          selected <- union(current, extra)
+          updateCheckboxGroupInput(session, items_id,
+            choices  = variable_choice_map(all_chk, rv$variable_labels),
+            selected = selected,
+            inline   = TRUE)
         }, ignoreInit = TRUE, ignoreNULL = TRUE)
       })
     }
@@ -274,6 +463,55 @@ NULL
       write.csv(rv$df, file, row.names = FALSE)
     }
   )
+
+  # ── Tab 2: Descriptives ───────────────────────────────────────────────────
+
+  output$desc_var_select_ui <- renderUI({
+    req(rv$df)
+    all_num  <- names(rv$df)[sapply(rv$df, is.numeric)]
+    tot_cols <- character(0)
+    if (length(rv$totals_added) > 0)
+      tot_cols <- rv$totals_added[rv$totals_added %in% all_num]
+
+    lv_items <- character(0)
+    if (length(rv$latent_vars) > 0) {
+      lv_items <- unique(unlist(rv$latent_vars, use.names = FALSE))
+      lv_items <- lv_items[lv_items %in% all_num]
+    }
+    other_num <- setdiff(all_num, c(tot_cols, lv_items))
+
+    # Build flat named vector (more reliable than nested list in all Shiny versions)
+     make_group <- function(label, vars) {
+      if (length(vars) == 0) return(character(0))
+      choices <- variable_choice_map(vars, rv$variable_labels)
+      names(choices) <- paste0("[", label, "] ", names(choices))
+      choices
+    }
+    flat_choices <- c(
+      make_group("Scale total", tot_cols),
+      make_group("Other", other_num),
+      make_group("Scale item", lv_items)
+    )
+    if (length(flat_choices) == 0) {
+      return(p(class = "hint", "No numeric variables found. Upload data and compute totals first."))
+    }
+
+    selected_default <- if (length(tot_cols) > 0) tot_cols
+                        else head(unname(flat_choices), min(8, length(flat_choices)))
+
+    selectizeInput("desc_vars", NULL, choices = flat_choices,
+      selected = selected_default, multiple = TRUE,
+      options = list(plugins = list("remove_button"), placeholder = "Search variables..."))
+  })
+
+  observeEvent(input$desc_sel_all_btn, {
+    req(rv$df)
+    all_num <- names(rv$df)[sapply(rv$df, is.numeric)]
+    updateSelectizeInput(session, "desc_vars", selected = all_num, server = TRUE)
+  })
+  observeEvent(input$desc_desel_all_btn, {
+    updateSelectizeInput(session, "desc_vars", selected = character(0), server = TRUE)
+  })
 
   observeEvent(input$run_desc_btn, {
     req(rv$df)
@@ -354,7 +592,93 @@ NULL
   output$pearson_cor_table  <- renderDT({ render_cor_table(rv$pearson_result)  })
   output$spearman_cor_table <- renderDT({ render_cor_table(rv$spearman_result) })
 
+  output$normality_table <- renderDT({
+    req(rv$normality_result)
+    if (nrow(rv$normality_result) == 0) return(datatable(data.frame(Info = "No data.")))
+    display <- rv$normality_result
+    if ("Variable" %in% names(display))
+      display$Variable <- display_variable_labels(display$Variable, rv$variable_labels)
+    datatable(display, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE) |>
+      formatStyle("SW_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
+        fontWeight = "bold") |>
+      formatStyle("AD_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
+        fontWeight = "bold") |>
+      formatStyle("KS_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
+        fontWeight = "bold") |>
+      # SK_Normal / Z_sig are phrased as "is it normal?", so the color mapping is
+      # inverted relative to the *_sig columns above ("is the test significant?").
+      formatStyle("SK_Normal",
+        color = styleEqual(c("Yes", "No", "—"), c("#1b5e20", "#c62828", "#aaaaaa")),
+        fontWeight = "bold") |>
+      formatStyle("Z_sig",
+        color = styleEqual(c("Yes", "No", "—"), c("#1b5e20", "#c62828", "#aaaaaa")),
+        fontWeight = "bold")
+  })
+
+  # ── Directional correlation tables ───────────────────────────────────────────
+  render_dir_cor_table <- function(cor_result, mode) {
+    if (is.null(cor_result) || is.null(cor_result$r))
+      return(datatable(data.frame(Info = "Run descriptive analyses first.")))
+    r   <- cor_result$r
+    p   <- cor_result$p
+    n   <- nrow(r)
+    nms <- display_variable_labels(rownames(r), rv$variable_labels)
+    display <- as.data.frame(matrix("", n, n + 1,
+                                    dimnames = list(NULL, c("Variable", nms))))
+    display[, "Variable"] <- nms
+
+    # APA r format: no leading zero, negative sign only for negative values
+    apa_r <- function(v) {
+      if (is.na(v)) return("—")
+      s <- sub("^0\\.", ".", sub("^-0\\.", "-.", sprintf("%.2f", v)))
+      s
+    }
+
+    for (i in seq_len(n)) {
+      for (j in seq_len(n)) {
+        if (i == j) { display[i, j + 1] <- "—"; next }
+        if (j <= i) next   # upper triangle only
+        r_val <- r[i, j]
+        p_two <- if (!is.null(p)) p[i, j] else NA
+
+        # One-tailed p depends on mode and observed sign
+        p_one <- if (is.na(p_two) || is.na(r_val)) {
+          NA
+        } else if (mode == "auto") {
+          p_two / 2   # test in the observed direction
+        } else if (mode == "positive") {
+          if (r_val > 0) p_two / 2 else 1 - p_two / 2
+        } else {  # negative
+          if (r_val < 0) p_two / 2 else 1 - p_two / 2
+        }
+
+        sig <- if (!is.na(p_one)) {
+          if      (p_one < .001) "***"
+          else if (p_one < .01)  "**"
+          else if (p_one < .05)  "*"
+          else                   ""
+        } else ""
+
+        # Coefficient unchanged; stars appended after value
+        display[i, j + 1] <- paste0(apa_r(r_val), sig)
+      }
+    }
+    datatable(display, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE)
+  }
+
   output$pearson_dir_table <- renderDT({
     req(rv$pearson_result, rv$pearson_result$r)
     render_dir_cor_table(rv$pearson_result, input$cor_dir_mode %||% "auto")
   })
+  output$spearman_dir_table <- renderDT({
+    req(rv$spearman_result, rv$spearman_result$r)
+    render_dir_cor_table(rv$spearman_result, input$cor_dir_mode %||% "auto")
+  })
+
+  }), envir = server_env)
+}

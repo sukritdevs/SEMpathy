@@ -11,6 +11,18 @@ server_cfa <- function(server_env) {
                        choices = names(rv$latent_vars), selected = NULL)
   })
 
+  observeEvent(input$add_hof_btn, {
+    typed_nm <- trimws(input$hof_name_new %||% "")
+    nm   <- lavaan_safe_name(typed_nm)
+    inds <- input$hof_indicators_new %||% character(0)
+    if (!nzchar(typed_nm)) { showNotification("Enter HOF name.", type = "warning"); return() }
+    if (length(inds) < 2) { showNotification("Select >= 2 indicators.", type = "warning"); return() }
+    if (!identical(nm, typed_nm)) showNotification(paste("Stored the factor as", nm, "for lavaan syntax."), type = "message")
+    rv$hof_definitions <- Filter(function(h) h$name != nm, rv$hof_definitions)
+    rv$hof_definitions <- c(rv$hof_definitions, list(list(name = nm, indicators = inds)))
+    showNotification(paste("HOF added:", nm), type = "message")
+  })
+
   output$hof_list_ui <- renderUI({
     hofs <- rv$hof_definitions
     if (length(hofs) == 0) return(p(class = "hint", "No HOFs defined yet."))
@@ -42,6 +54,25 @@ server_cfa <- function(server_env) {
   output$combine_scales_from_ui <- renderUI({
     req(rv$latent_vars)
     checkboxGroupInput("combine_from", "Scales to merge:", names(rv$latent_vars), inline = TRUE)
+  })
+
+  observeEvent(input$combine_scales_btn, {
+    from <- input$combine_from; typed_nm <- trimws(input$combined_factor_name)
+    nm <- lavaan_safe_name(typed_nm)
+    if (length(from) < 2 || nchar(typed_nm) == 0) {
+      showNotification("Select >= 2 scales and provide a name.", type = "warning"); return()
+    }
+    if (!identical(nm, typed_nm)) showNotification(paste("Stored the factor as", nm, "for lavaan syntax."), type = "message")
+    merged <- unique(unlist(rv$latent_vars[from]))
+    lv     <- rv$latent_vars[!names(rv$latent_vars) %in% from]
+    lv[[nm]] <- merged
+    rv$latent_vars <- lv
+    # If any merged-away scale was a manually-added custom LV, drop it from custom_lvs
+    # too (and register the merged result there if it's not an auto-detected prefix)
+    # so a later 'Confirm Scales' doesn't resurrect the old, now-merged-away variable.
+    for (old_nm in from) rv$custom_lvs[[old_nm]] <- NULL
+    if (!nm %in% names(scale_groups_r())) rv$custom_lvs[[nm]] <- merged
+    showNotification(paste("Merged into", nm), type = "message")
   })
 
   output$per_factor_select_ui <- renderUI({

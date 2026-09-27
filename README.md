@@ -1,0 +1,53 @@
+# SEMpathy v4
+
+SEMpathy is a local Shiny workspace for the SEM workflow: prepare data and scales, assess measurement models, estimate structural paths, run follow-up analyses, and assemble publication-ready results.
+
+## Start on Windows
+
+Double-click **Setup and Run SEMpathy (Windows).bat**. The launcher finds the installed R version, installs any missing packages from CRAN, and starts SEMpathy in your browser. Keep the terminal window open while using the app; closing it stops the local server.
+
+You can also run these commands from the project folder:
+
+```r
+source("install_dependencies.R")
+source("app.R")
+```
+
+R 4.1 or newer is required. The first setup may take a few minutes while R installs packages; later launches only check what is missing.
+
+## Workflow
+
+1. Import and review a dataset.
+2. Define scales and inspect reliability and descriptive statistics.
+3. Fit and review CFA measurement models.
+4. Specify structural paths and test mediation.
+5. Run moderation and model follow-up analyses.
+6. Export the analysis bundle, replication script, or APA-style Word report.
+
+The Overview page shows progress and shortcuts to each step. Use the left navigation to move between pages, **Ctrl/Cmd + K** to find a workflow step, and **Ctrl/Cmd + S** to save the current project.
+
+## Save and open projects
+
+Use **Projects** in the left sidebar or **Open project** in the top bar to manage named projects. SEMpathy autosaves the current analysis and offers to restore it when the same browser opens the same installation again. Named projects remain in the SEMpathy data folder returned by `tools::R_user_dir("SEMpathy", "data")`.
+
+Download a `.sempathy` project file to move a complete project between computers or hosted installations. The file includes the data and saved analysis state. Existing `.rds` SEMpathy session files can also be opened from the project manager or restored from the Data page. Hosted services may clear server-side project storage when an app instance is recycled, so keep portable project files for long-term backups.
+
+## APA report and reproducibility
+
+The **Reports & export** page creates an APA-style `.docx` draft from the analyses available in the current session. It can include descriptive results, reliability, CFA, SEM, mediation, moderation, invariance, formatted tables, and interpretive text. Review model assumptions, estimates, and the generated write-up before sharing or submitting it.
+
+The same page can download SEM/CFA result bundles, a runnable R replication script, and session files. Individual analyses also retain their focused downloads.
+
+## Application structure
+
+- `R/app_ui.R` builds the responsive navigation shell.
+- `R/mod_*.R` contains one UI module for each workflow page.
+- `R/app_server.R` wires the shared session state and page servers.
+- `R/server_*.R` contains feature-specific server logic, kept in the same shared reactive environment to preserve existing input IDs and model behavior.
+- `R/helpers.R` contains the SEM and reporting functions.
+- `inst/app/www/` contains the SEMpathy theme and browser interactions.
+- `R/run_app.R` and `R/app_sys.R` provide the golem runtime and packaged assets.
+
+## Deploy to shinyapps.io
+
+Install and configure `rsconnect`, then deploy this folder with `rsconnect::deployApp()`. The package metadata lists the runtime dependencies, and the root `app.R` loads the golem-structured package before starting the app.

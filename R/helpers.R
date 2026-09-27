@@ -245,31 +245,89 @@ run_reliability <- function(df, latent_vars, method = "both") {
 
   rows <- lapply(names(latent_vars), function(name) {
     items   <- latent_vars[[name]]
-    avail   <- items[items %in% names(df)]
-    item_df <- na.omit(df[, avail, drop = FALSE])
+    avail   <- intersect(items, names(df))
+    numeric_items <- avail[vapply(df[avail], is.numeric, logical(1))]
+    item_df <- df[, numeric_items, drop = FALSE]
+    complete_n <- if (ncol(item_df)) sum(stats::complete.cases(item_df)) else 0L
 
-    row <- data.frame(Factor = name, N_Items = length(avail),
-                      Alpha = NA_real_, Alpha_95_CI = "—",
-                      Omega = NA_real_, stringsAsFactors = FALSE)
+    row <- data.frame(
+      Factor = name, N_Items = length(numeric_items), N_Complete = complete_n,
+      Alpha = NA_real_, Alpha_95_CI = if (method %in% c("alpha", "both")) "Not estimated" else "Not requested",
+      Omega = NA_real_, Omega_95_CI = if (method %in% c("omega", "both")) "Not estimated" else "Not requested",
+      Note = "",
+      stringsAsFactors = FALSE
+    )
 
-    if (nrow(item_df) < 5 || ncol(item_df) < 2) return(row)
+    if (ncol(item_df) < 2) {
+      row$Note <- "Select at least two numeric items."
+      return(row)
+    }
 
     if (method %in% c("alpha", "both")) {
-      tryCatch({
-        a  <- psych::alpha(item_df, check.keys = FALSE)
-        ra <- a$total$raw_alpha
-        se <- a$total$ase
-        row$Alpha       <- round(ra, 3)
-        row$Alpha_95_CI <- if (!is.na(se)) sprintf("[%.3f, %.3f]", ra - 1.96*se, ra + 1.96*se) else "—"
-      }, error = function(e) NULL)
+      alpha_result <- tryCatch(
+        suppressWarnings(psych::alpha(item_df, check.keys = FALSE, use = "pairwise",
+                                      warnings = FALSE, delete = FALSE)),
+        error = function(e) e
+      )
+      if (inherits(alpha_result, "error")) {
+        row$Note <- paste("Alpha:", conditionMessage(alpha_result))
+      } else {
+        ra <- suppressWarnings(as.numeric(alpha_result$total$raw_alpha[1]))
+        se <- suppressWarnings(as.numeric(alpha_result$total$ase[1]))
+        if (length(ra) && is.finite(ra)) row$Alpha <- ra
+        if (length(ra) && is.finite(ra) && length(se) && is.finite(se)) {
+          ci <- c(ra - 1.96 * se, ra + 1.96 * se)
+          row$Alpha_95_CI <- sprintf("[%.3f, %.3f]", ci[1], ci[2])
+        }
+      }
     }
 
-    if (method %in% c("omega", "both") && length(avail) >= 3) {
-      tryCatch({
-        o <- suppressWarnings(psych::omega(item_df, nfactors = 1, plot = FALSE))
-        row$Omega <- round(o$omega.tot, 3)
-      }, error = function(e) NULL)
+    if (method %in% c("omega", "both")) {
+      if (ncol(item_df) < 3) {
+        row$Note <- paste(c(row$Note, "Omega requires at least three numeric items."), collapse = " ")
+      } else if (complete_n < 5L) {
+        row$Note <- paste(c(row$Note, "Omega requires five or more complete rows."), collapse = " ")
+      } else {
+        omega_result <- tryCatch(
+          suppressWarnings(psych::omega(item_df[stats::complete.cases(item_df), , drop = FALSE],
+                                         nfactors = 1, plot = FALSE)),
+          error = function(e) e
+        )
+        if (inherits(omega_result, "error")) {
+          row$Note <- paste(c(row$Note, paste("Omega:", conditionMessage(omega_result))), collapse = " ")
+        } else {
+          omega <- suppressWarnings(as.numeric(omega_result$omega.tot[1]))
+          if (length(omega) && is.finite(omega)) {
+            row$Omega <- omega
+            # Percentile bootstrap interval; the estimate itself remains available
+            # even when the sample is too small or unstable to support an interval.
+            if (complete_n >= 20L) {
+              complete_items <- item_df[stats::complete.cases(item_df), , drop = FALSE]
+              boot_omega <- replicate(80L, {
+                take <- sample.int(nrow(complete_items), nrow(complete_items), replace = TRUE)
+                boot <- tryCatch(
+                  suppressWarnings(psych::omega(complete_items[take, , drop = FALSE],
+                                                 nfactors = 1, plot = FALSE)$omega.tot[1]),
+                  error = function(e) NA_real_
+                )
+                suppressWarnings(as.numeric(boot))
+              })
+              boot_omega <- boot_omega[is.finite(boot_omega)]
+              if (length(boot_omega) >= 40L) {
+                ci <- stats::quantile(boot_omega, c(.025, .975), names = FALSE, na.rm = TRUE)
+                row$Omega_95_CI <- sprintf("[%.3f, %.3f]", ci[1], ci[2])
+              } else {
+                row$Omega_95_CI <- "Unstable bootstrap"
+              }
+            } else {
+              row$Omega_95_CI <- "Needs 20+ complete rows"
+            }
+          }
+        }
+      }
     }
+    if (!nzchar(row$Note) && complete_n < 5L)
+      row$Note <- "Fewer than five complete rows; estimates use available pairs where possible."
     row
   })
   do.call(rbind, rows)
@@ -351,23 +409,34 @@ get_model_implied_reliability <- function(cfa_fit) {
 
 compute_scale_totals <- function(df, latent_vars, type = "mean") {
   added <- character(0)
+  skipped <- character(0)
+  labels <- character(0)
   for (nm in names(latent_vars)) {
     items <- latent_vars[[nm]]
-    avail <- items[items %in% names(df)]
-    if (length(avail) < 1) next
-    item_df <- df[, avail, drop = FALSE]
+    avail <- intersect(items, names(df))
+    numeric_items <- avail[vapply(df[avail], is.numeric, logical(1))]
+    if (length(numeric_items) < 2L) {
+      skipped <- c(skipped, nm)
+      next
+    }
+    item_df <- as.matrix(df[, numeric_items, drop = FALSE])
+    add_score <- function(suffix, score) {
+      requested <- lavaan_safe_name(paste0(nm, "_", suffix))
+      col_name <- make.unique(c(names(df), added, requested), sep = "_")
+      col_name <- tail(col_name, 1)
+      score[!is.finite(score)] <- NA_real_
+      df[[col_name]] <<- score
+      added <<- c(added, col_name)
+      labels <<- c(labels, stats::setNames(paste(nm, suffix), col_name))
+    }
     if (type %in% c("mean", "both")) {
-      col_name <- paste0(nm, "_mean")
-      df[[col_name]] <- rowMeans(item_df, na.rm = TRUE)
-      added <- c(added, col_name)
+      add_score("mean", rowMeans(item_df, na.rm = TRUE))
     }
     if (type %in% c("sum", "both")) {
-      col_name <- paste0(nm, "_sum")
-      df[[col_name]] <- rowSums(item_df, na.rm = TRUE)
-      added <- c(added, col_name)
+      add_score("sum", rowSums(item_df, na.rm = TRUE))
     }
   }
-  list(df = df, added = added)
+  list(df = df, added = added, skipped = skipped, labels = labels)
 }
 
 # ── Descriptive statistics ────────────────────────────────────────────────────
@@ -2685,8 +2754,10 @@ generate_apa_report <- function(rv, out_path) {
       rel_disp <- data.frame(
         Factor      = rel$Factor,
         `N items`   = rel$N_Items,
-        alpha       = ifelse(is.na(rel$Alpha), "—", sprintf("%.2f", rel$Alpha)),
-        omega       = ifelse(is.na(rel$Omega), "—", sprintf("%.2f", rel$Omega)),
+        `Cronbach's alpha` = ifelse(is.na(rel$Alpha), "—", sprintf("%.2f", rel$Alpha)),
+        `Alpha 95% CI` = rel$Alpha_95_CI %||% rep("Not available", nrow(rel)),
+        `McDonald's omega` = ifelse(is.na(rel$Omega), "—", sprintf("%.2f", rel$Omega)),
+        `Omega 95% CI` = rel$Omega_95_CI %||% rep("Not available", nrow(rel)),
         check.names = FALSE, stringsAsFactors = FALSE
       )
       a_range <- if (any(!is.na(rel$Alpha)))
@@ -2702,6 +2773,8 @@ generate_apa_report <- function(rv, out_path) {
     if (is.data.frame(rv$desc_result) && nrow(rv$desc_result) > 0) {
       dvars <- intersect(c("Variable", "N", "Mean", "SD", "Skewness", "Kurtosis"), names(rv$desc_result))
       desc_disp <- fmt_num_cols(rv$desc_result[, dvars, drop = FALSE], 2)
+      if ("Variable" %in% names(desc_disp))
+        desc_disp$Variable <- display_variable_labels(desc_disp$Variable, rv$variable_labels)
       doc <- body_text(doc, paste0(
         "Descriptive statistics for all study variables are presented in Table ", tbl_n + 1, "."))
       doc <- apa_table(doc, desc_disp, "Descriptive Statistics for Study Variables")
@@ -2709,7 +2782,7 @@ generate_apa_report <- function(rv, out_path) {
 
     pear <- rv$pearson_result
     if (!is.null(pear) && !is.null(pear$r)) {
-      r <- pear$r; p <- pear$p; nms <- rownames(r); n <- nrow(r)
+      r <- pear$r; p <- pear$p; nms <- display_variable_labels(rownames(r), rv$variable_labels); n <- nrow(r)
       cor_disp <- as.data.frame(matrix("", n, n + 1), stringsAsFactors = FALSE)
       names(cor_disp) <- c("Variable", nms)
       cor_disp$Variable <- nms
@@ -2749,7 +2822,10 @@ generate_apa_report <- function(rv, out_path) {
       doc <- body_text(doc, norm_txt)
       norm_cols <- intersect(
         c("Variable", "N", "Skewness", "Kurtosis", "SW_p", "SW_sig", "SK_Normal", "Z_sig"), names(norm))
-      doc <- apa_table(doc, norm[, norm_cols, drop = FALSE], "Univariate Normality Screening",
+      norm_disp <- norm[, norm_cols, drop = FALSE]
+      if ("Variable" %in% names(norm_disp))
+        norm_disp$Variable <- display_variable_labels(norm_disp$Variable, rv$variable_labels)
+      doc <- apa_table(doc, norm_disp, "Univariate Normality Screening",
                        note = paste(
                          "SW_sig = Shapiro-Wilk test significant at p < .05. SK_Normal = magnitude-based flag",
                          "(|skewness| ≤ 2 and |excess kurtosis| ≤ 7 = Yes). Z_sig = skewness/SE and",
