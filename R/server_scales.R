@@ -1,0 +1,322 @@
+#' @include app_init.R
+NULL
+
+  observe({
+    sg <- scale_groups_r()
+    req(length(sg) > 0)
+    rv$reverse_flagged <- check_reverse_coding(rv$df, sg)
+  })
+
+  # ── Unified LV accordion ─────────────────────────────────────────────────────
+  output$lv_accordion_ui <- renderUI({
+    sg     <- scale_groups_r()
+    if (length(sg) == 0)
+      return(p(class = "hint", "No scale groups were detected. Add a custom latent variable above."))
+
+    hidden   <- rv$hidden_vars
+    expanded <- rv$lv_expanded
+
+    active_prefixes <- names(sg)[!names(sg) %in% hidden]
+    hidden_prefixes <- names(sg)[ names(sg) %in% hidden]
+
+    make_hidden_card <- function(prefix) {
+      items   <- sg[[prefix]]
+      safe_id <- make.names(prefix)
+      show_id <- paste0("show_var_", safe_id)
+      div(style = "opacity:0.55; margin-bottom:4px;", class = "result-card",
+        fluidRow(
+          column(10,
+            tags$s(tags$b(prefix)),
+            tags$small(class = "hint",
+                       paste0(" (", length(items), " items) — hidden"))
+          ),
+          column(2,
+            div(style = "text-align:right;",
+              actionButton(show_id, "Show", class = "btn-xs btn-info")
+            )
+          )
+        )
+      )
+    }
+
+    active_cards <- lapply(seq_along(active_prefixes), function(k) {
+      prefix <- active_prefixes[k]
+      i      <- which(names(sg) == prefix)
+      make_active_card(i, prefix)
+    })
+
+    hidden_section <- if (length(hidden_prefixes) > 0) {
+      tagList(
+        hr(),
+        h6(paste0("Hidden scales (", length(hidden_prefixes),
+                  ") — click Show to restore:")),
+        tagList(lapply(hidden_prefixes, make_hidden_card))
+      )
+    } else NULL
+
+    tagList(
+      div(class = "sem-scale-grid", tagList(active_cards)),
+      hidden_section
+    )
+  })
+
+  output$custom_lv_list_ui <- renderUI({
+    custom <- rv$custom_lvs %||% list()
+    if (!length(custom)) return(NULL)
+    cards <- lapply(names(custom), function(nm) {
+      items <- custom[[nm]]
+      labels <- unname(rv$variable_labels[items])
+      labels[is.na(labels) | !nzchar(labels)] <- items[is.na(labels) | !nzchar(labels)]
+      safe_id <- make.names(nm)
+      div(class = "sem-card custom-lv-card",
+        div(class = "custom-lv-card-head",
+          div(class = "custom-lv-title-wrap",
+            tags$strong(title = nm, nm),
+            tags$span(class = "sem-step-badge", paste(length(items), "items"))),
+          actionButton(paste0("remove_custom_lv_", safe_id), "Remove", class = "btn-xs btn-outline-danger")
+        ),
+        tags$details(class = "custom-lv-items",
+          tags$summary("View selected items"),
+          div(class = "custom-lv-chip-list", lapply(seq_along(items), function(i) {
+            tags$span(class = "custom-lv-chip", title = labels[i], labels[i])
+          }))
+        )
+      )
+    })
+    div(class = "custom-lv-section",
+      div(class = "sem-card-heading",
+        div(h4("Custom measures"), p(class = "hint", "Compact summaries keep long item labels readable."))),
+      div(class = "custom-lv-grid", tagList(cards))
+    )
+  })
+
+  observeEvent(input$confirm_scales_btn, {
+    sg <- scale_groups_r()
+    if (length(sg) == 0 && length(rv$custom_lvs) == 0) {
+      showNotification("No scales detected.", type = "warning"); return()
+    }
+
+    # Always start from the original data so repeated confirms don't double-reverse
+    df <- rv$df_original %||% rv$df
+    reversed <- character(0)
+    for (prefix in names(sg)) {
+      to_rev <- input[[paste0("reverse_", prefix)]]
+      for (col in to_rev) if (col %in% names(df)) {
+        df[[col]] <- reverse_item(df[[col]])
+        reversed  <- c(reversed, col)
+      }
+    }
+    rv$df <- df
+    rv$reversed_items <- reversed
+
+    lv_new <- list(); lv_parents <- list()
+    for (i in seq_along(sg)) {
+      prefix   <- names(sg)[i]
+      # Hidden scales are treated as excluded, same as unchecking Include
+      included <- isTRUE(input[[paste0("lv_include_", i)]]) && !prefix %in% rv$hidden_vars
+      if (!included) next
+      items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
+      multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
+      if (multi) {
+        raw_text <- input[[paste0("lv_subfactors_", i)]] %||% ""
+        for (line in strsplit(raw_text, "\n")[[1]]) {
+          parts <- strsplit(trimws(line), "\\s*:\\s*")[[1]]
+          if (length(parts) == 2) {
+            sf_name  <- trimws(parts[1])
+            sf_items <- Filter(function(x) nchar(x) > 0,
+                               trimws(strsplit(parts[2], "\\s*,\\s*")[[1]]))
+            sf_items <- sf_items[sf_items %in% names(df)]
+            if (nchar(sf_name) > 0 && length(sf_items) >= 2) {
+              lv_new[[sf_name]]     <- sf_items
+              lv_parents[[sf_name]] <- prefix
+            }
+          }
+        }
+      } else {
+        lv_name <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
+        if (nchar(lv_name) == 0) lv_name <- prefix
+        if (length(items_sel) >= 2) lv_new[[lv_name]] <- items_sel
+      }
+    }
+
+    # Merge in manually-added custom latent variables so they survive re-confirmation
+    # instead of being wiped out by the rebuild above (which only covers auto-detected
+    # column-prefix scale groups).
+    for (nm in names(rv$custom_lvs)) {
+      items <- rv$custom_lvs[[nm]]
+      items <- items[items %in% names(df)]
+      if (length(items) >= 2) lv_new[[nm]] <- items
+    }
+
+    if (length(lv_new) == 0) {
+      showNotification("No valid scales defined.", type = "warning"); return()
+    }
+    rv$latent_vars   <- lv_new
+    rv$lv_parents    <- lv_parents
+    rv$factor_fits   <- list()
+    rv$factor_extras <- list()
+    rv$cfa_fit       <- NULL
+    showNotification(sprintf("%d latent variable(s) confirmed. Click 'Calculate Reliability' or proceed to next step.", length(lv_new)), type = "message")
+  })
+
+  observeEvent(input$calc_reliability_btn, {
+    req(rv$latent_vars, rv$df)
+    if (length(rv$latent_vars) == 0) {
+      showNotification("Confirm scales first before calculating reliability.", type = "warning"); return()
+    }
+    rel_method <- input$reliability_type %||% "both"
+    withProgress(message = "Calculating reliability...", value = 0.5, {
+      rv$reliability_results <- run_reliability(rv$df, rv$latent_vars, rel_method)
+    })
+    session$sendCustomMessage("scrollTop", list())
+    showNotification("Reliability calculated. Results shown below.", type = "message")
+  })
+
+  observeEvent(input$goto_totals_btn, {
+    updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_totals")
+    session$sendCustomMessage("scrollTop", list())
+  })
+  observeEvent(input$goto_cfa_from_scales_btn, { nav_and_scroll("tab_cfa") })
+
+  # Remove a custom LV (button rendered inside the accordion, see lv_accordion_ui)
+  observe({
+    custom <- rv$custom_lvs
+    for (nm in names(custom)) {
+      local({
+        lv_name <- nm
+        safe_id <- make.names(lv_name)
+        observeEvent(input[[paste0("remove_custom_lv_", safe_id)]], {
+          rv$custom_lvs[[lv_name]]  <- NULL
+          rv$latent_vars[[lv_name]] <- NULL
+          rv$reliability_results <- NULL
+          showNotification(paste("Removed custom LV:", lv_name), type = "message")
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      })
+    }
+  })
+
+  # Accordion toggle / hide / show observers (driven by scale_groups_r)
+  observe({
+    sg <- scale_groups_r()
+    for (prefix in names(sg)) {
+      local({
+        pfx     <- prefix
+        safe_id <- make.names(pfx)
+        tid     <- paste0("lv_toggle_", safe_id)
+        hid     <- paste0("hide_var_",  safe_id)
+        sid     <- paste0("show_var_",  safe_id)
+        observeEvent(input[[tid]], {
+          if (pfx %in% rv$lv_expanded)
+            rv$lv_expanded <- setdiff(rv$lv_expanded, pfx)
+          else
+            rv$lv_expanded <- c(rv$lv_expanded, pfx)
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+        observeEvent(input[[hid]], {
+          rv$hidden_vars <- unique(c(rv$hidden_vars, pfx))
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+        observeEvent(input[[sid]], {
+          rv$hidden_vars <- setdiff(rv$hidden_vars, pfx)
+        }, ignoreInit = TRUE, ignoreNULL = TRUE)
+      })
+    }
+  })
+
+  # ── Tab 2: Compute Totals ─────────────────────────────────────────────────
+
+  output$totals_lv_list_ui <- renderUI({
+    req(rv$latent_vars)
+    nms <- names(rv$latent_vars)
+    if (length(nms) == 0) return(p(class = "hint", "No latent variables defined yet."))
+    div(class = "totals-measure-list", lapply(nms, function(nm) {
+      div(class = "totals-measure-row",
+        tags$strong(nm), tags$span(paste(length(rv$latent_vars[[nm]]), "items")))
+    }))
+  })
+
+  observeEvent(input$compute_totals_btn, {
+    req(rv$df, rv$latent_vars)
+    type <- input$totals_type %||% "mean"
+    result <- tryCatch(compute_scale_totals(rv$df, rv$latent_vars, type),
+                       error = function(e) { showNotification(paste("Could not compute scores:", e$message),
+                                                               type = "error", duration = 20); NULL })
+    if (is.null(result)) return()
+    if (!length(result$added)) {
+      showNotification("No scores were added. Each measure needs at least two numeric items.",
+                       type = "warning", duration = 12)
+      return()
+    }
+    rv$df <- result$df
+    rv$totals_added <- unique(c(rv$totals_added, result$added))
+    rv$variable_labels <- c(rv$variable_labels, result$labels)
+    if (length(result$skipped)) {
+      showNotification(paste("Skipped measures with fewer than two numeric items:",
+                             paste(result$skipped, collapse = ", ")),
+                       type = "warning", duration = 12)
+    }
+    showNotification(
+      sprintf("Added %d score column(s).", length(result$added)),
+      type = "message", duration = 8
+    )
+  })
+
+  output$totals_preview_table <- renderDT({
+    req(rv$df, length(rv$totals_added) > 0)
+    cols <- rv$totals_added[rv$totals_added %in% names(rv$df)]
+    if (length(cols) == 0) return(datatable(data.frame(Info = "No totals computed yet.")))
+    preview <- head(rv$df[, cols, drop = FALSE], 50)
+    datatable(preview, options = list(scrollX = TRUE, pageLength = 10), rownames = FALSE)
+  })
+
+  output$download_totals_btn <- downloadHandler(
+    filename = function() paste0("sempathy_data_totals_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content  = function(file) {
+      req(rv$df)
+      write.csv(rv$df, file, row.names = FALSE)
+    }
+  )
+
+  observeEvent(input$run_desc_btn, {
+    req(rv$df)
+    vars <- input$desc_vars
+    if (is.null(vars) || length(vars) == 0) {
+      showNotification("Select at least one variable.", type = "warning"); return()
+    }
+    withProgress(message = "Computing descriptive statistics...", value = 0.3, {
+      rv$desc_result     <- get_descriptive_stats(rv$df, vars)
+      setProgress(0.5)
+      rv$pearson_result  <- get_correlations(rv$df, vars, "pearson")
+      setProgress(0.7)
+      rv$spearman_result <- get_correlations(rv$df, vars, "spearman")
+      setProgress(0.85)
+      rv$normality_result <- run_normality_tests(rv$df, vars)
+      setProgress(1.0)
+    })
+    showNotification("Descriptive analyses complete.", type = "message")
+  })
+
+  output$desc_stats_table <- renderDT({
+    req(rv$desc_result)
+    if (nrow(rv$desc_result) == 0) return(datatable(data.frame(Info = "No data.")))
+    display <- rv$desc_result
+    if ("Variable" %in% names(display)) {
+      labels <- unname(rv$variable_labels[display$Variable])
+      labels[is.na(labels) | !nzchar(labels)] <- display$Variable[is.na(labels) | !nzchar(labels)]
+      display$Variable <- labels
+    }
+    datatable(display, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE) |>
+      formatStyle("Skew_flag",
+        backgroundColor = styleEqual(c("Flag", "OK", "—"),
+                                     c("#fff3e0", "#e8f5e9", "#ffffff"))) |>
+      formatStyle("Kurt_flag",
+        backgroundColor = styleEqual(c("Severe", "Moderate", "OK", "—"),
+                                     c("#ffebee", "#fff3e0", "#e8f5e9", "#ffffff")))
+  })
+
+  output$pearson_cor_table  <- renderDT({ render_cor_table(rv$pearson_result)  })
+  output$spearman_cor_table <- renderDT({ render_cor_table(rv$spearman_result) })
+
+  output$pearson_dir_table <- renderDT({
+    req(rv$pearson_result, rv$pearson_result$r)
+    render_dir_cor_table(rv$pearson_result, input$cor_dir_mode %||% "auto")
+  })
