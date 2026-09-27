@@ -1,0 +1,7 @@
+^app\.R$
+^install_dependencies\.R$
+^setup_and_run\.ps1$
+^Setup and Run SEMpathy \(Windows\)\.bat$
+^Setup and Run SEMpathy \(Mac\)\.command$
+^README\.md$
+^\.github$

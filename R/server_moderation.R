@@ -102,6 +102,23 @@ server_moderation <- function(server_env) {
     tagList(DTOutput("slope_diff_table"), note)
   })
 
+  output$slope_diff_table <- renderDT({
+    req(rv$simple_slopes)
+    ss <- rv$simple_slopes; dt <- run_difference_test(ss)
+    bfmt <- function(v) if (is.na(v)) "—" else sprintf("%.3f", v)
+    pfmt <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+    tbl <- data.frame(
+      Test      = "Slope(high) - Slope(low)",
+      `2xb_XZ`  = bfmt(dt$delta),
+      SE        = bfmt(dt$se_delta),
+      t         = bfmt(dt$t_delta),
+      p         = pfmt(dt$p_delta),
+      Sig       = sig_stars(dt$p_delta),
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    datatable(tbl, options = list(dom = "t"), rownames = FALSE) |> style_sig("Sig")
+  })
+
   output$simple_slopes_ui <- renderUI({
     req(rv$simple_slopes)
     ss     <- rv$simple_slopes
@@ -128,6 +145,37 @@ server_moderation <- function(server_env) {
       sprintf("b_XZ (interaction) = %.3f. Slope = b_X + b_XZ * Z_level.", ss$b_xz)
 
     tagList(DTOutput("ss_table"), br(), p(class = "hint", note))
+  })
+
+  output$ss_table <- renderDT({
+    req(rv$simple_slopes)
+    ss <- rv$simple_slopes
+    bfmt <- function(v) if (is.na(v)) "—" else sprintf("%.3f", v)
+    pfmt <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+
+    levels_to_show <- if (isTRUE(input$slopes_show_mean))
+      c("low","mean","high") else c("low","high")
+
+    labels <- c(
+      low  = sprintf("Low %s (-1 SD)", ss$z_var),
+      mean = sprintf("Mean %s (0 SD)",  ss$z_var),
+      high = sprintf("High %s (+1 SD)", ss$z_var)
+    )
+    slopes_v <- c(low = ss$slope_low, mean = ss$slope_mean, high = ss$slope_high)
+    ses_v    <- c(low = ss$se_low,    mean = ss$se_mean,    high = ss$se_high)
+    ts_v     <- c(low = ss$t_low,     mean = ss$t_mean,     high = ss$t_high)
+    ps_v     <- c(low = ss$p_low,     mean = ss$p_mean,     high = ss$p_high)
+
+    tbl <- data.frame(
+      `Moderator level` = labels[levels_to_show],
+      `Slope (b_X)`     = sapply(slopes_v[levels_to_show], bfmt),
+      SE                = sapply(ses_v[levels_to_show], bfmt),
+      t                 = sapply(ts_v[levels_to_show], bfmt),
+      p                 = sapply(ps_v[levels_to_show], pfmt),
+      Sig               = sapply(ps_v[levels_to_show], sig_stars),
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    datatable(tbl, options = list(dom = "t"), rownames = FALSE) |> style_sig("Sig")
   })
 
   output$simple_slopes_plot <- renderPlot({
@@ -307,6 +355,12 @@ server_moderation <- function(server_env) {
     showNotification("Multi-path moderation test complete.", type = "message")
   })
 
+  output$multipath_table <- renderDT({
+    req(rv$multipath_result)
+    datatable(rv$multipath_result, options = list(dom = "t", pageLength = 10), rownames = FALSE) |>
+      style_sig("Sig")
+  })
+
   # ── Multipath simple slopes panel ─────────────────────────────────────────
   output$multipath_slopes_panel_ui <- renderUI({
     req(rv$multipath_fits, length(rv$multipath_fits) > 0)
@@ -371,6 +425,23 @@ server_moderation <- function(server_env) {
       uiOutput("mp_jn_result_ui"),
       plotOutput("mp_jn_plot", height = "380px")
     )
+  })
+
+  output$mp_slopes_table <- renderDT({
+    req(rv$mp_slopes, is.null(rv$mp_slopes$error))
+    s <- rv$mp_slopes
+    tbl <- data.frame(
+      Level    = c("Low (−1 SD)", "Mean (0 SD)", "High (+1 SD)"),
+      Slope    = round(c(s$slope_low, s$slope_mean, s$slope_high), 4),
+      SE       = round(c(s$se_low, s$se_mean, s$se_high), 4),
+      t        = round(c(s$t_low, s$t_mean, s$t_high), 3),
+      p        = sapply(c(s$p_low, s$p_mean, s$p_high),
+                        function(p) if(is.na(p)) "—" else if(p<.001) "<.001" else sprintf("%.3f",p)),
+      Sig      = sapply(c(s$p_low, s$p_mean, s$p_high), sig_stars),
+      stringsAsFactors = FALSE
+    )
+    if (!isTRUE(input$mp_slopes_show_mean)) tbl <- tbl[tbl$Level != "Mean (0 SD)", ]
+    datatable(tbl, options = list(dom = "t"), rownames = FALSE) |> style_sig("Sig")
   })
 
   output$mp_diff_test_ui <- renderUI({
