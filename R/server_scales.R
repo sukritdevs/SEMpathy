@@ -313,6 +313,44 @@ NULL
                                      c("#ffebee", "#fff3e0", "#e8f5e9", "#ffffff")))
   })
 
+  # Helper to render a correlation matrix as a DT with color
+  render_cor_table <- function(cor_result) {
+    if (is.null(cor_result) || is.null(cor_result$r)) {
+      return(datatable(data.frame(Info = "Run descriptive analyses first.")))
+    }
+    r   <- cor_result$r
+    p   <- cor_result$p
+    n   <- nrow(r)
+    ids <- rownames(r)
+    nms <- unname(rv$variable_labels[ids])
+    nms[is.na(nms) | !nzchar(nms)] <- ids[is.na(nms) | !nzchar(nms)]
+    # Build display: upper triangle shows "r [sig]", diagonal is "—", lower blank
+    display <- as.data.frame(matrix("", nrow = n, ncol = n + 1,
+                                    dimnames = list(NULL, c("Variable", nms))))
+    display[, "Variable"] <- nms
+    for (i in seq_len(n)) {
+      for (j in seq_len(n)) {
+        if (i == j) {
+          display[i, j + 1] <- "—"
+        } else if (j > i) {
+          r_val <- r[i, j]
+          p_val <- if (!is.null(p)) p[i, j] else NA
+          sig   <- if (!is.na(p_val)) {
+            if      (p_val < .001) "***"
+            else if (p_val < .01)  "**"
+            else if (p_val < .05)  "*"
+            else                   ""
+          } else ""
+          # APA: no leading zero
+          r_str <- sub("^0\\.", ".", sub("^-0\\.", "-.", sprintf("%.2f", r_val)))
+          display[i, j + 1] <- paste0(r_str, sig)
+        }
+      }
+    }
+    datatable(display, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+              rownames = FALSE)
+  }
+
   output$pearson_cor_table  <- renderDT({ render_cor_table(rv$pearson_result)  })
   output$spearman_cor_table <- renderDT({ render_cor_table(rv$spearman_result) })
 
