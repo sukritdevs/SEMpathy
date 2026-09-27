@@ -442,6 +442,14 @@ server_sem <- function(server_env) {
       style_sig("Sig")
   })
 
+  output$sem_path_diagram <- renderPlot({
+    req(rv$sem_fit)
+    tryCatch(draw_sem_diagram(rv$sem_fit, diagram_settings_from_input(input, "sem"),
+                             rv$variable_labels), error = function(e) {
+      plot.new(); text(0.5, 0.5, paste("Diagram error:", e$message), cex = 0.9)
+    })
+  }, height = 680, res = 100)
+
   observeEvent(input$proceed_to_mod_btn, { nav_and_scroll("tab_moderation") })
 
   }), envir = server_env)

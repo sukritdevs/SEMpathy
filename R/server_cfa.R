@@ -386,6 +386,14 @@ server_cfa <- function(server_env) {
     } else showNotification(paste("Error:", result$error), type = "error", duration = 20)
   })
 
+  output$cfa_path_diagram <- renderPlot({
+    req(rv$cfa_fit)
+    tryCatch(draw_sem_diagram(rv$cfa_fit, diagram_settings_from_input(input, "cfa"),
+                             rv$variable_labels), error = function(e) {
+      plot.new(); text(0.5, 0.5, paste("Diagram error:", e$message), cex = 0.9)
+    })
+  }, height = 680, res = 100)
+
   robust_zip <- function(file, out_dir) {
     all_files <- list.files(out_dir, full.names = TRUE)
     if (length(all_files) == 0) { writeLines("No files generated.", file); return() }
@@ -395,6 +403,20 @@ server_cfa <- function(server_env) {
       if (requireNamespace("zip", quietly = TRUE)) zip::zipr(file, files = all_files)
       else stop(if (inherits(zip_res, "error")) zip_res$message else "ZIP creation failed.")
     }
+  }
+
+  cfa_download_handler <- function(file) {
+    req(rv$cfa_fit)
+    tryCatch({
+      out_dir <- generate_cfa_output_dir(rv$cfa_fit, rv$latent_vars, rv$cfa_extra,
+                                          rv$estimator, rv$missing_choice,
+                                          diagram_settings_from_input(input, "cfa"),
+                                          rv$variable_labels)
+      robust_zip(file, out_dir)
+    }, error = function(e) {
+      showNotification(paste("CFA export error:", e$message), type = "error", duration = 20)
+      stop(e)
+    })
   }
 
   output$download_cfa_results <- downloadHandler(
