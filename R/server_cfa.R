@@ -183,6 +183,23 @@ server_cfa <- function(server_env) {
     fit_row_ui(get_fit_indices(fi_data$fit), fac)
   })
 
+  output$per_factor_loadings_table <- renderDT({
+    fac <- input$per_factor_choice; req(fac)
+    fi_data <- rv$factor_fits[[fac]]
+    if (is.null(fi_data) || !is.null(fi_data$error)) return(datatable(data.frame()))
+    ld <- get_factor_loadings(fi_data$fit)
+    if (is.null(ld)) return(datatable(data.frame()))
+    ld$Item <- display_variable_labels(ld$Item, rv$variable_labels)
+    datatable(add_row_order(ld),
+              options = list(dom = "t", pageLength = 30,
+                             order = list(list(0, "asc"))),
+              rownames = FALSE) |>
+      formatStyle("Strength",
+        color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
+        fontWeight = "bold") |>
+      style_sig("Sig")
+  })
+
   output$per_factor_rel_table <- renderDT({
     fac <- input$per_factor_choice; req(fac)
     fi_data <- rv$factor_fits[[fac]]
@@ -314,6 +331,21 @@ server_cfa <- function(server_env) {
   output$joint_fit_ui <- renderUI({
     req(rv$cfa_fit)
     fit_row_ui(get_fit_indices(rv$cfa_fit), "Joint CFA")
+  })
+
+  output$joint_loadings_table <- renderDT({
+    req(rv$cfa_fit)
+    ld <- get_factor_loadings(rv$cfa_fit)
+    if (is.null(ld)) return(datatable(data.frame()))
+    ld$Item <- display_variable_labels(ld$Item, rv$variable_labels)
+    datatable(add_row_order(ld),
+              options = list(dom = "t", pageLength = 50,
+                             order = list(list(0, "asc"))),
+              rownames = FALSE) |>
+      formatStyle("Strength",
+        color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
+        fontWeight = "bold") |>
+      style_sig("Sig")
   })
 
   output$model_implied_rel_table <- renderDT({

@@ -598,7 +598,7 @@ run_normality_tests <- function(df, vars) {
 
 build_model_string <- function(latent_vars, extra_params = character(0)) {
   lines <- mapply(function(name, items) {
-    paste0(name, " =~ ", paste(items, collapse = " + "))
+    paste0(lavaan_safe_name(name), " =~ ", paste(lavaan_safe_name(items), collapse = " + "))
   }, names(latent_vars), latent_vars, SIMPLIFY = TRUE)
   paste(c(lines, extra_params), collapse = "\n")
 }
@@ -1452,7 +1452,8 @@ draw_sem_diagram <- function(fit_obj) {
 # ── CFA-only export ───────────────────────────────────────────────────────────
 
 generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
-                                     estimator = "WLSMV", missing_method = "pairwise") {
+                                     estimator = "WLSMV", missing_method = "pairwise",
+                                     diagram_settings = list(), variable_labels = NULL) {
   tmp <- file.path(tempdir(), paste0("cfa_", format(Sys.time(), "%H%M%S")))
   dir.create(tmp, showWarnings = FALSE)
 
@@ -1485,7 +1486,7 @@ generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
 
   tryCatch({
     grDevices::png(file.path(tmp, "cfa_path_diagram.png"), width = 1600, height = 1100, res = 130)
-    draw_sem_diagram(cfa_fit)
+    draw_sem_diagram(cfa_fit, diagram_settings, variable_labels)
     grDevices::dev.off()
   }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
 
@@ -1520,7 +1521,8 @@ apa_format_table <- function(df) {
 generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
                                  med_result = NULL, multipath_result = NULL,
                                  slopes_result = NULL, jn_result = NULL,
-                                 invariance_result = NULL) {
+                                 invariance_result = NULL, diagram_settings = list(),
+                                 variable_labels = NULL) {
   tmp <- file.path(tempdir(), paste0("sempathy_", format(Sys.time(), "%Y%m%d_%H%M%S")))
   dir.create(tmp, showWarnings = FALSE)
 
@@ -1570,7 +1572,7 @@ generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
   # ── Path diagram ─────────────────────────────────────────────────────────────
   tryCatch({
     grDevices::png(file.path(tmp, "06_path_diagram.png"), width = 1600, height = 1100, res = 130)
-    draw_sem_diagram(sem_result$fit)
+    draw_sem_diagram(sem_result$fit, diagram_settings, variable_labels)
     grDevices::dev.off()
   }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
 
@@ -2004,8 +2006,12 @@ run_structural_comparison <- function(sem_model, df, group_var, ordinal_cols,
 
 build_dimensionality_models <- function(subfactor_items, general_name = "General",
                                          higher_name = "Higher") {
+  general_name <- lavaan_safe_name(general_name)
+  higher_name <- lavaan_safe_name(higher_name)
+  safe_sf_names <- lavaan_safe_name(names(subfactor_items))
+  names(subfactor_items) <- safe_sf_names
   sf_names  <- names(subfactor_items)
-  all_items <- unique(unlist(subfactor_items, use.names = FALSE))
+  all_items <- lavaan_safe_name(unique(unlist(subfactor_items, use.names = FALSE)))
 
   uni <- paste0(general_name, " =~ ", paste(all_items, collapse = " + "))
 
@@ -2161,7 +2167,8 @@ interpret_dimensionality <- function(fit_table, lrt_table, ecv_overall, puc, ome
 
 # ── Dimensionality comparison export ──────────────────────────────────────────
 
-generate_dimensionality_output_dir <- function(dim_compare) {
+generate_dimensionality_output_dir <- function(dim_compare, diagram_settings = list(),
+                                                variable_labels = NULL) {
   tmp <- file.path(tempdir(), paste0("dimcompare_", format(Sys.time(), "%H%M%S")))
   dir.create(tmp, showWarnings = FALSE)
 
@@ -2187,7 +2194,7 @@ generate_dimensionality_output_dir <- function(dim_compare) {
     f <- dim_compare$fits[[nm]]
     tryCatch({
       grDevices::png(file.path(tmp, sprintf("diagram_%s.png", nm)), width = 1600, height = 1100, res = 130)
-      draw_sem_diagram(f)
+      draw_sem_diagram(f, diagram_settings, variable_labels)
       grDevices::dev.off()
     }, error = function(e) try(grDevices::dev.off(), silent = TRUE))
     tryCatch(
@@ -2728,7 +2735,9 @@ generate_apa_report <- function(rv, out_path) {
 
     ld <- get_factor_loadings(rv$cfa_fit)
     if (!is.null(ld)) {
-      ld_disp <- fmt_num_cols(ld[, intersect(c("Factor","Item","B","SE","p","Beta"), names(ld)), drop = FALSE], 3)
+      ld_disp <- ld[, intersect(c("Factor","Item","B","SE","p","Beta"), names(ld)), drop = FALSE]
+      ld_disp$Item <- display_variable_labels(ld_disp$Item, rv$variable_labels)
+      ld_disp <- fmt_num_cols(ld_disp, 3)
       doc <- body_text(doc, paste0(
         "Standardized and unstandardized factor loadings are presented in Table ", tbl_n + 1, "."))
       doc <- apa_table(doc, ld_disp, "Standardized and Unstandardized Factor Loadings",
