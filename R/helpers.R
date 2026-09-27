@@ -2,10 +2,155 @@
 
 read_data_file <- function(path) {
   ext <- tolower(tools::file_ext(path))
-  df  <- if (ext == "csv") readr::read_csv(path, show_col_types = FALSE)
-         else if (ext %in% c("xlsx", "xls")) readxl::read_excel(path)
+  df  <- if (ext == "csv") readr::read_csv(path, show_col_types = FALSE, name_repair = "minimal")
+         else if (ext %in% c("xlsx", "xls")) readxl::read_excel(path, .name_repair = "minimal")
          else stop("Unsupported file type. Use CSV or Excel.")
   as.data.frame(df)
+}
+
+# Keep lavaan syntax identifiers short and predictable while retaining the
+# source column names as editable display labels in the data dictionary.
+sanitize_sem_data_names <- function(df) {
+  source_names <- names(df)
+  if (is.null(source_names)) source_names <- rep("", ncol(df))
+  labels <- source_names
+  blank <- is.na(labels) | !nzchar(trimws(labels))
+  labels[blank] <- paste("Column", which(blank))
+
+  ids <- vapply(seq_along(source_names), function(i) {
+    raw <- labels[i]
+    ascii <- suppressWarnings(iconv(raw, from = "", to = "ASCII//TRANSLIT", sub = "_"))
+    if (is.na(ascii)) ascii <- ""
+    id <- gsub("[^A-Za-z0-9_]+", "_", ascii)
+    id <- gsub("_+", "_", id)
+    id <- gsub("^_|_$", "", id)
+    if (!nzchar(id) || nchar(id) > 56L) id <- sprintf("item_%03d", i)
+    if (!grepl("^[A-Za-z_]", id)) id <- paste0("v_", id)
+    id
+  }, character(1))
+
+  base_ids <- ids
+  for (i in seq_along(ids)) {
+    suffix <- 2L
+    while (ids[i] %in% ids[seq_len(i - 1L)]) {
+      ids[i] <- paste0(base_ids[i], "_", suffix)
+      suffix <- suffix + 1L
+    }
+  }
+  names(df) <- ids
+  list(df = df, labels = stats::setNames(labels, ids))
+}
+
+# Upgrade older saved projects that used raw survey-question headers as data names.
+# Keep the values, translate references to the new short IDs, and discard fitted
+# objects whose stored lavaan syntax still refers to the old names.
+migrate_sem_project_state <- function(snapshot) {
+  if (!is.list(snapshot) || is.null(snapshot$df))
+    return(list(snapshot = snapshot, names_changed = FALSE))
+
+  old_names <- names(snapshot$df)
+  migrated <- sanitize_sem_data_names(snapshot$df)
+  new_names <- names(migrated$df)
+  names_changed <- !identical(old_names, new_names)
+  map_items <- function(x) {
+    if (is.null(x)) return(x)
+    values <- as.character(x)
+    hit <- match(values, old_names)
+    values[!is.na(hit)] <- new_names[hit[!is.na(hit)]]
+    values
+  }
+  rename_frame <- function(data) {
+    if (!is.null(data) && length(names(data))) {
+      hit <- match(names(data), old_names)
+      names(data)[!is.na(hit)] <- new_names[hit[!is.na(hit)]]
+    }
+    data
+  }
+  map_list <- function(x) lapply(x, map_items)
+
+  snapshot$df <- migrated$df
+  snapshot$df_original <- rename_frame(snapshot$df_original)
+  old_labels <- snapshot$variable_labels
+  if (is.null(old_labels) || !length(old_labels)) {
+    snapshot$variable_labels <- migrated$labels
+  } else {
+    labels <- unname(old_labels[old_names])
+    fallback <- unname(migrated$labels)
+    missing <- is.na(labels) | !nzchar(labels)
+    labels[missing] <- fallback[missing]
+    snapshot$variable_labels <- stats::setNames(labels, new_names)
+  }
+  snapshot$ordinal_cols <- map_items(snapshot$ordinal_cols)
+  snapshot$reversed_items <- map_items(snapshot$reversed_items)
+  snapshot$totals_added <- map_items(snapshot$totals_added)
+  snapshot$latent_vars <- map_list(snapshot$latent_vars %||% list())
+  snapshot$custom_lvs <- map_list(snapshot$custom_lvs %||% list())
+  for (field in c("desc_result", "normality_result")) {
+    result <- snapshot[[field]]
+    if (is.data.frame(result) && "Variable" %in% names(result))
+      result$Variable <- map_items(result$Variable)
+    snapshot[[field]] <- result
+  }
+  for (field in c("pearson_result", "spearman_result")) {
+    result <- snapshot[[field]]
+    if (!is.null(result$r) && !is.null(dimnames(result$r))) {
+      dimnames(result$r) <- lapply(dimnames(result$r), map_items)
+      if (!is.null(result$p) && !is.null(dimnames(result$p)))
+        dimnames(result$p) <- lapply(dimnames(result$p), map_items)
+    }
+    snapshot[[field]] <- result
+  }
+
+  if (names_changed) {
+    snapshot$cfa_fit <- NULL
+    snapshot$sem_fit <- NULL
+    snapshot$factor_fits <- list()
+    snapshot$factor_extras <- list()
+    snapshot$dim_compare <- NULL
+    snapshot$modsem_result <- NULL
+    snapshot$model_registry <- list()
+    snapshot$cfa_extra <- character(0)
+    snapshot$sem_extra <- character(0)
+    snapshot$sem_model_history <- list()
+    snapshot$gui_paths <- character(0)
+    snapshot$med_result <- NULL
+    snapshot$simple_slopes <- NULL
+    snapshot$jn_result <- NULL
+    snapshot$multipath_result <- NULL
+    snapshot$multipath_fits <- list()
+    snapshot$invariance_result <- NULL
+    snapshot$cfa_model <- build_model_string(snapshot$latent_vars)
+    snapshot$sem_model <- ""
+  }
+  list(snapshot = snapshot, names_changed = names_changed)
+}
+
+variable_choice_map <- function(vars, labels = NULL) {
+  vars <- as.character(vars)
+  shown <- if (!is.null(labels)) unname(labels[vars]) else vars
+  missing <- is.na(shown) | !nzchar(shown)
+  shown[missing] <- vars[missing]
+  shown <- ifelse(shown == vars, shown, paste0(shown, "  [", vars, "]"))
+  stats::setNames(vars, shown)
+}
+
+display_variable_labels <- function(vars, labels = NULL) {
+  vars <- as.character(vars)
+  shown <- if (!is.null(labels)) unname(labels[vars]) else vars
+  missing <- is.na(shown) | !nzchar(shown)
+  shown[missing] <- vars[missing]
+  shown
+}
+
+lavaan_safe_name <- function(x) {
+  x <- suppressWarnings(iconv(as.character(x), from = "", to = "ASCII//TRANSLIT", sub = "_"))
+  x[is.na(x)] <- ""
+  x <- gsub("[^A-Za-z0-9_]+", "_", x)
+  x <- gsub("_+", "_", x)
+  x <- gsub("^_|_$", "", x)
+  x[!nzchar(x)] <- "factor"
+  x[!grepl("^[A-Za-z_]", x)] <- paste0("factor_", x[!grepl("^[A-Za-z_]", x)])
+  x
 }
 
 detect_ordinal_candidates <- function(df) {

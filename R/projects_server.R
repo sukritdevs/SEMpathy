@@ -1,0 +1,1 @@
+  observeEvent(input$home_open_projects, show_projects_modal(), ignoreInit = TRUE)

@@ -11,6 +11,22 @@ server_cfa <- function(server_env) {
                        choices = names(rv$latent_vars), selected = NULL)
   })
 
+  output$hof_list_ui <- renderUI({
+    hofs <- rv$hof_definitions
+    if (length(hofs) == 0) return(p(class = "hint", "No HOFs defined yet."))
+    tagList(lapply(seq_along(hofs), function(i) {
+      h <- hofs[[i]]
+      div(class = "result-card",
+        fluidRow(
+          column(8, tags$b(h$name), ": ",
+                 tags$small(paste(display_variable_labels(h$indicators, rv$variable_labels), collapse = " + "))),
+          column(4, actionButton(paste0("remove_hof_", i), "Remove",
+                                 class = "btn-xs btn-danger"))
+        )
+      )
+    }))
+  })
+
   observe({
     hofs <- rv$hof_definitions
     for (i in seq_along(hofs)) {
@@ -83,6 +99,27 @@ server_cfa <- function(server_env) {
       rv$factor_pair_settings[[fac]] <- NULL
     }
     showNotification(paste(fac, "correlation settings saved."), type = "message")
+  })
+
+  output$remove_item_ui <- renderUI({
+    fac <- input$per_factor_choice; req(fac)
+    items   <- rv$latent_vars[[fac]]
+    removed <- rv$removed_items[[fac]] %||% character(0)
+    tagList(
+      if (length(items) > 2) tagList(
+        h6("Remove item:"),
+        selectInput("remove_item_choice", NULL,
+                    choices = variable_choice_map(items, rv$variable_labels)),
+        actionButton("remove_item_btn", "Remove & Refit", class = "btn-danger btn-sm btn-block")
+      ) else tags$small(class = "hint", "Need > 2 items to allow removal."),
+      if (length(removed) > 0) tagList(
+        br(),
+        h6("Re-add removed item:"),
+        selectInput("readd_item_choice", NULL,
+                    choices = variable_choice_map(removed, rv$variable_labels)),
+        actionButton("readd_item_btn", "Re-add & Refit", class = "btn-warning btn-sm btn-block")
+      )
+    )
   })
 
   observeEvent(input$readd_item_btn, {
