@@ -26,6 +26,9 @@ server_export <- function(server_env) {
       )
     }))
   })
+
+  build_export_bundle <- function(snapshot) {
+    out_dir <- tempfile("sempathy_results_")
     dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
     issues <- character(0)
     copy_component <- function(source_dir, prefix) {
@@ -129,6 +132,22 @@ server_export <- function(server_env) {
     )
     writeLines(readme, file.path(out_dir, "README.txt"))
     out_dir
+  }
+
+  output$download_results <- downloadHandler(
+    filename = function() paste0("sempathy_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
+    content = function(file) {
+      req(rv$df)
+      out_dir <- NULL
+      tryCatch({
+        out_dir <- build_export_bundle(reactiveValuesToList(rv))
+        robust_zip(file, out_dir)
+      }, error = function(e) {
+        showNotification(paste("Results bundle failed:", e$message), type = "error", duration = 30)
+        stop(e)
+      }, finally = if (!is.null(out_dir)) unlink(out_dir, recursive = TRUE, force = TRUE))
+    }
+  )
 
   output$download_analysis_data <- downloadHandler(
     filename = function() paste0("sempathy_data_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
