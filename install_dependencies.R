@@ -4,7 +4,8 @@ required_packages <- c(
   "officer", "flextable", "zip"
 )
 
-if (is.null(getOption("repos")) || identical(getOption("repos")["CRAN"], "@CRAN@")) {
+current_cran_repo <- getOption("repos")["CRAN"]
+if (is.null(getOption("repos")) || is.na(current_cran_repo) || current_cran_repo == "@CRAN@") {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
 }
 
