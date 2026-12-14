@@ -221,17 +221,17 @@ cfaUI <- function(id) {
           column(4,
             wellPanel(
               h5("Settings"),
-              selectInput("cfa_inv_group_var", "Grouping variable:",
+              selectInput(ns("cfa_inv_group_var"), "Grouping variable:",
                           choices = character(0)),
-              radioButtons("cfa_inv_scope", "Test model:",
+              radioButtons(ns("cfa_inv_scope"), "Test model:",
                            choices = c("Joint CFA"   = "joint",
                                        "Per-factor"  = "factor"),
                            selected = "joint"),
-              conditionalPanel("input.cfa_inv_scope == 'factor'",
-                uiOutput("cfa_inv_factor_ui")
+              conditionalPanel(sprintf("input['%s'] == 'factor'", ns("cfa_inv_scope")),
+                uiOutput(ns("cfa_inv_factor_ui"))
               ),
               br(),
-              actionButton("run_cfa_inv_btn", "Run Invariance Tests",
+              actionButton(ns("run_cfa_inv_btn"), "Run Invariance Tests",
                            class = "btn-info btn-block"),
               br(),
               tags$p(class = "hint",
@@ -247,19 +247,19 @@ cfaUI <- function(id) {
           ),
           column(8,
             h5("Fit indices by model:"),
-            DTOutput("cfa_inv_fit_table"),
+            DTOutput(ns("cfa_inv_fit_table")),
             br(),
             h5("Difference tests:"),
             tags$p(class = "hint",
               "Primary criterion: ΔCFI > .01 = non-invariance (chi-sq is sensitive to N and should not be used as the sole criterion).",
               " Failed steps highlighted in yellow — steps following a failure cannot be interpreted.",
               "  Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-            DTOutput("cfa_inv_diff_table"),
+            DTOutput(ns("cfa_inv_diff_table")),
             br(),
             h5("Interpretation:"),
-            uiOutput("cfa_inv_interpret_ui"),
+            uiOutput(ns("cfa_inv_interpret_ui")),
             br(),
-            uiOutput("cfa_struct_compare_ui")
+            uiOutput(ns("cfa_struct_compare_ui"))
           )
         )
       ),
