@@ -51,3 +51,9 @@ test_that("get_descriptive_stats() silently drops requested variables that don't
   out <- get_descriptive_stats(df, c("v", "ghost"))
   expect_equal(out$Variable, "v")
 })
+
+test_that("get_descriptive_stats() returns an empty data frame when none of the requested variables exist", {
+  df  <- data.frame(v = 1:10)
+  out <- get_descriptive_stats(df, "ghost")
+  expect_equal(nrow(out), 0)
+})
