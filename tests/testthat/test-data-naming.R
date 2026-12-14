@@ -70,3 +70,8 @@ test_that("migrate_sem_project_state() remaps latent_vars/ordinal_cols and wipes
   expect_null(result$snapshot$cfa_fit)
   expect_null(result$snapshot$sem_fit)
 })
+
+test_that("migrate_sem_project_state() handles a snapshot with no df gracefully (returns names_changed = FALSE)", {
+  result <- migrate_sem_project_state(list(project_name = "test"))
+  expect_false(result$names_changed)
+})
