@@ -32,3 +32,11 @@ test_that("detect_ordinal_candidates() respects the exact ORDINAL_MAX_UNIQUE bou
   expect_true("at_boundary" %in% out)
   expect_false("over_boundary" %in% out)
 })
+
+test_that("sig_stars() maps p-values to the correct star tier", {
+  expect_equal(sig_stars(0.0001), "***")
+  expect_equal(sig_stars(0.005), "**")
+  expect_equal(sig_stars(0.03), "*")
+  expect_equal(sig_stars(0.5), "✗")
+  expect_equal(sig_stars(NA), "—")
+})
