@@ -6,6 +6,12 @@ SEMpathy is a local Shiny workspace for the SEM workflow: prepare data and scale
 
 Double-click **Setup and Run SEMpathy (Windows).bat**. The launcher finds the installed R version, installs any missing packages from CRAN, and starts SEMpathy in your browser. Keep the terminal window open while using the app; closing it stops the local server.
 
+## Start on Mac
+
+Double-click **Setup and Run SEMpathy (Mac).command**. If R isn't installed yet, the launcher will tell you where to get it (https://cran.r-project.org/bin/macosx/) — install it, then run the launcher again. It installs any missing packages from CRAN and opens SEMpathy in your browser. Keep the Terminal window open while using the app; closing it stops the local server.
+
+The first time you run it, macOS Gatekeeper may block it as being from an unidentified developer. Right-click (or Control-click) the file and choose **Open**, then confirm **Open** in the dialog — this is only needed once.
+
 You can also run these commands from the project folder:
 
 ```r
@@ -40,13 +46,19 @@ The same page can download SEM/CFA result bundles, a runnable R replication scri
 
 ## Application structure
 
-- `R/app_ui.R` builds the responsive navigation shell.
-- `R/mod_*.R` contains one UI module for each workflow page.
-- `R/app_server.R` wires the shared session state and page servers.
-- `R/server_*.R` contains feature-specific server logic, kept in the same shared reactive environment to preserve existing input IDs and model behavior.
-- `R/helpers.R` contains the SEM and reporting functions.
+- `R/app_ui.R` builds the responsive navigation shell and assembles each page's `tabPanel()`.
+- `R/mod_*.R` — one real Shiny UI module (`NS(id)`) per workflow page, plus `mod_dimensionality.R`
+  (rendered as a sub-tab inside the CFA page, not a page of its own).
+- `R/app_server.R` creates the shared `rv` reactive-state object and calls each page's server
+  module (`server_data("data", rv)`, etc.), plus the three shell-level servers
+  (`app_shell_server`/`home_server`/`projects_server`, which stay on the flat/unmodularized
+  pattern: they are cross-cutting and tied to the top-level ids the JavaScript bridge sets).
+- `R/server_*.R` — one real `moduleServer(id, ...)` per workflow page's server logic.
+- `R/helpers.R` / `R/helpers_project_store.R` contain the SEM, reporting, and project-persistence
+  functions (fully covered by the test suite — see `tests/testthat/`).
 - `inst/app/www/` contains the SEMpathy theme and browser interactions.
 - `R/run_app.R` and `R/app_sys.R` provide the golem runtime and packaged assets.
+
 
 ## Deploy to shinyapps.io
 
