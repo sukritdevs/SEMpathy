@@ -93,6 +93,8 @@ server_sem <- function(id, rv) {
     req(rv$df, rv$latent_vars)
     struct <- trimws(input$sem_paths %||% "")
     if (!nzchar(struct)) { showNotification("Enter structural paths first.", type = "warning"); return() }
+    # Projects and sessions keep the box through gui_paths, so typed lines go there too.
+    rv$gui_paths <- Filter(nchar, trimws(strsplit(struct, "\n")[[1]]))
     full_model <- paste(c(rv$cfa_model, struct), collapse = "\n")
     result <- fit_sem_model(full_model, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice)
     if (is_lav(result)) {
