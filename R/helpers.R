@@ -2755,6 +2755,13 @@ generate_apa_report <- function(rv, out_path) {
   }
 
   doc <- officer::read_docx()
+  doc <- officer::body_set_default_section(doc, officer::prop_section(
+    page_margins = officer::page_mar(top = 1, bottom = 1, left = 1, right = 1),
+    footer_default = officer::block_list(officer::fpar(
+      officer::run_word_field(field = "PAGE"),
+      fp_p = officer::fp_par(text.align = "right")
+    ))
+  ))
   doc <- officer::body_add_fpar(doc, officer::fpar(
     officer::ftext("Results", officer::fp_text(bold = TRUE, font.size = 12, font.family = BODY_FONT)),
     fp_p = officer::fp_par(text.align = "center", line_spacing = 2)
