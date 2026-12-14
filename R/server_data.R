@@ -41,20 +41,29 @@ server_data <- function(id, rv) {
     rv$df          <- df
     rv$df_original <- df
     rv$variable_labels <- imported$labels
-    rv$ordinal_cols <- detect_ordinal_candidates(df)
-    # Populate grouping variable choices for invariance testing
-    var_choices <- variable_choice_map(names(df), rv$variable_labels)
-    updateSelectInput(session, "cfa_inv_group_var", choices = var_choices)
-    updateSelectInput(session, "sem_inv_group_var", choices = var_choices)
+    rv$measurement_levels <- detect_measurement_levels(df)
+    rv$ordinal_cols <- names(rv$measurement_levels)[rv$measurement_levels %in% c("binary", "ordinal")]
+    # cfa_inv_group_var / sem_inv_group_var populate themselves reactively (see
+    # server_cfa.R / server_sem.R) from rv$df + rv$variable_labels, set just above.
     showNotification("Dataset loaded. Start with scales to rebuild this analysis.", type = "message", duration = 5)
   })
 
   observeEvent(input$restore_session_file, {
     req(input$restore_session_file)
-    saved <- tryCatch(readRDS(input$restore_session_file$datapath),
-                      error = function(e) { showNotification(paste("Restore failed:", e$message),
-                                                              type = "error"); NULL })
-    if (is.null(saved)) return()
+    # Uses the same project_file_read() the Projects modal's "Open a project
+    # file" uses (helpers_project_store.R) — this control used to call
+    # readRDS() directly and assume the raw/unwrapped snapshot shape, which
+    # silently did NOT restore anything for a .sempathy file downloaded from
+    # Projects (its real data lives nested under obj$snapshot, not at the top
+    # level): every rv field would just stay unset, while the handler still
+    # showed a misleading "Session restored." with nothing actually restored.
+    # project_file_read() already detects and unwraps both formats.
+    result <- project_file_read(input$restore_session_file$datapath)
+    if (!is.null(result$error)) {
+      showNotification(paste("Restore failed:", result$error), type = "error")
+      return()
+    }
+    saved <- result$snapshot
     include_data <- isTRUE(input$restore_include_data)
     migration <- list(names_changed = FALSE)
     if (include_data && !is.null(saved$df)) {
@@ -68,15 +77,17 @@ server_data <- function(id, rv) {
     if (!is.null(rv$df)) {
       if (is.null(rv$variable_labels) || !length(rv$variable_labels))
         rv$variable_labels <- stats::setNames(names(rv$df), names(rv$df))
+      if (is.null(rv$measurement_levels) || !length(rv$measurement_levels)) {
+        rv$measurement_levels <- detect_measurement_levels(rv$df)
+        rv$measurement_levels[names(rv$measurement_levels) %in% rv$ordinal_cols] <- "ordinal"
+      }
       if (isTRUE(migration$names_changed))
         showNotification("Column IDs were updated for lavaan. Refit restored models before exporting results.",
                          type = "warning", duration = 10)
-      var_choices <- variable_choice_map(names(rv$df), rv$variable_labels)
-      updateSelectInput(session, "cfa_inv_group_var", choices = var_choices)
-      updateSelectInput(session, "sem_inv_group_var", choices = var_choices)
+      # cfa_inv_group_var / sem_inv_group_var / cfa_syntax_edit populate themselves
+      # reactively (see server_cfa.R / server_sem.R) from the rv fields just restored.
     }
-    if (!is.null(rv$cfa_model) && nzchar(rv$cfa_model))
-      updateTextAreaInput(session, "cfa_syntax_edit", value = rv$cfa_model)
+    if (!is.null(result$name)) rv$project_name <- result$name
     showNotification("Session restored.", type = "message")
   })
 

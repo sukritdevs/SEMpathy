@@ -15,12 +15,10 @@ projects_server <- function(server_env) {
     if (!is.null(rv$df)) {
       if (is.null(rv$variable_labels) || !length(rv$variable_labels))
         rv$variable_labels <- stats::setNames(names(rv$df), names(rv$df))
-      choices <- variable_choice_map(names(rv$df), rv$variable_labels)
-      updateSelectInput(session, "cfa_inv_group_var", choices = choices)
-      updateSelectInput(session, "sem_inv_group_var", choices = choices)
     }
-    updateTextAreaInput(session, "cfa_syntax_edit", value = rv$cfa_model %||% "")
-    updateTextAreaInput(session, "sem_paths", value = paste(rv$gui_paths %||% character(0), collapse = "\n"))
+    # cfa_inv_group_var / sem_inv_group_var / cfa_syntax_edit / sem_paths all
+    # populate themselves reactively (see server_cfa.R / server_sem.R) from the
+    # rv fields this snapshot just restored, above.
     if (isTRUE(migration$names_changed))
       showNotification("Column IDs were updated for lavaan. Refit restored models before exporting results.",
                        type = "warning", duration = 10)

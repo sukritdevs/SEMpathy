@@ -101,6 +101,16 @@ test_that("run_dimensionality_lrt() correctly favors the more complex model when
   expect_equal(row$p, "< .001")
 })
 
+test_that("compute_ecv() computes overall and per-subscale explained common variance from real bifactor loadings", {
+  d   <- make_dimensionality_fits()
+  ecv <- compute_ecv(d$fits$Bifactor, "General", d$subfactor_items)
+
+  expect_true(is.numeric(ecv$overall))
+  expect_true(ecv$overall >= 0 && ecv$overall <= 1)
+  expect_setequal(ecv$by_subscale$Factor, c("F1", "F2"))
+  expect_true(all(ecv$by_subscale$ECV >= 0 & ecv$by_subscale$ECV <= 1))
+})
+
 test_that("compute_ecv() overall ECV is the general-factor share of TOTAL common variance across both tiers, not a simple average of the per-subscale ECVs", {
   # Exact arithmetic check via a mocked get_factor_loadings(), independent of any
   # particular lavaan fit: General loads .8/.6 on F1's two items (var 0.64+0.36=1.00)
@@ -125,12 +135,23 @@ test_that("compute_ecv() overall ECV is the general-factor share of TOTAL common
   expect_equal(ecv$overall, round((gen_f1 + gen_f2) / (gen_f1 + gen_f2 + spc_f1 + spc_f2), 3))
 })
 
+test_that("compute_ecv() surfaces the error from get_factor_loadings() instead of crashing", {
+  testthat::local_mocked_bindings(get_factor_loadings = function(...) NULL)
+  out <- compute_ecv("irrelevant", "General", list(F1 = c("x1")))
+  expect_false(is.null(out$error))
+})
+
 test_that("compute_puc() is exact fractional arithmetic: 1 minus the share of pairs that fall within a single sub-factor", {
   # 3 sub-factors of sizes 2,2,2 (p=6): within-pairs = 3*choose(2,2... wait use choose(2,2)) — computed directly below.
   out <- compute_puc(list(F1 = c("x1", "x2"), F2 = c("y1", "y2"), F3 = c("z1", "z2")))
   total_pairs  <- choose(6, 2)                     # 15
   within_pairs <- 3 * choose(2, 2)                 # 3
   expect_equal(out, round(1 - within_pairs / total_pairs, 3))
+})
+
+test_that("compute_puc() returns 1 when every sub-factor has only a single item (no within-factor pairs possible)", {
+  out <- compute_puc(list(F1 = "x1", F2 = "y1", F3 = "z1"))
+  expect_equal(out, 1)
 })
 
 test_that("interpret_dimensionality() returns 'unidimensional' when the more complex model is not a meaningful CFI improvement", {

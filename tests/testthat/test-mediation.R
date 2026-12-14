@@ -58,6 +58,32 @@ make_mediation_df <- function(n = 400, seed = 1) {
   data.frame(x = x, m = m, y = y)
 }
 
+test_that("run_mediation_sem() fits a simple x->m->y model and recovers the indirect effect ind1 = a1*b1", {
+  df  <- make_mediation_df()
+  out <- run_mediation_sem("", df, character(0), "ML", "listwise",
+                            list(list(type = "simple", x = "x", m = "m", y = "y")),
+                            use_bootstrap = FALSE)
+  expect_null(out$error)
+  expect_true("ind1" %in% out$table$Effect)
+  expect_true("tot1" %in% out$table$Effect)
+
+  a1 <- lavaan::parameterEstimates(out$fit)
+  a1 <- a1$est[a1$lhs == "m" & a1$op == "~" & a1$rhs == "x"]
+  b1 <- lavaan::parameterEstimates(out$fit)
+  b1 <- b1$est[b1$lhs == "y" & b1$op == "~" & b1$rhs == "m"]
+  expect_equal(out$table$Estimate[out$table$Effect == "ind1"], round(a1 * b1, 4))
+})
+
+test_that("run_mediation_sem() builds parallel-mediator syntax with per-mediator indirect effects plus a total_ind term", {
+  df <- make_mediation_df()
+  df$m2 <- 0.3 * df$x + rnorm(nrow(df), sd = 0.9)
+  out <- run_mediation_sem("", df, character(0), "ML", "listwise",
+                            list(list(type = "parallel", x = "x", ms = c("m", "m2"), y = "y")),
+                            use_bootstrap = FALSE)
+  expect_null(out$error)
+  expect_true(all(c("ind1_1", "ind1_2", "total_ind1", "tot1") %in% out$table$Effect))
+})
+
 test_that("run_mediation_sem() returns a list(error=) instead of raising when the model fails to fit", {
   df  <- make_mediation_df()
   out <- run_mediation_sem("", df, character(0), "ML", "listwise",

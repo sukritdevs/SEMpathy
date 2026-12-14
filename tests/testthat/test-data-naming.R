@@ -38,6 +38,14 @@ test_that("sanitize_sem_data_names() de-duplicates column names that sanitize to
   expect_true(all(grepl("^Item_1", names(out$df))))
 })
 
+test_that("sanitize_sem_data_names() falls back to a generated id for a name that's empty after sanitizing or exceeds the length cap", {
+  df <- data.frame(a = 1, b = 2, check.names = FALSE)
+  names(df) <- c("!!!", strrep("x", 60))  # punctuation-only; 60 chars > 56 cap
+  out <- sanitize_sem_data_names(df)
+  expect_equal(names(out$df)[1], "item_001")
+  expect_equal(names(out$df)[2], "item_002")
+})
+
 test_that("sanitize_sem_data_names() prefixes an id that would start with a digit", {
   df <- data.frame(a = 1, check.names = FALSE)
   names(df) <- "1st_item"

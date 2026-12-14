@@ -38,3 +38,14 @@ test_that("project_file_wrap() name is NULL when neither an explicit name nor sn
   out <- project_file_wrap(list(df = 1))
   expect_null(out$name)
 })
+
+test_that("project_file_read() correctly unwraps a modern wrapped .sempathy project file", {
+  dir  <- local_store_dir()
+  path <- file.path(dir, "test.sempathy")
+  saveRDS(project_file_wrap(list(df = data.frame(x = 1)), name = "My Study"), path)
+
+  out <- project_file_read(path)
+  expect_null(out$error)
+  expect_equal(out$name, "My Study")
+  expect_equal(out$snapshot$df, data.frame(x = 1))
+})

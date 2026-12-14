@@ -62,6 +62,10 @@ test_that("get_orthogonal_pairs() ignores factors not present in factor_names", 
   expect_true(all(grepl("^(F1|F2)__(F1|F2)$", pairs)))
 })
 
+test_that("get_orthogonal_pairs() returns empty when nothing is set orthogonal", {
+  expect_length(get_orthogonal_pairs(c("F1", "F2")), 0)
+})
+
 test_that("build_orthogonal_lines() turns pair keys into lavaan ~~ 0* constraint lines", {
   out <- build_orthogonal_lines(c("F1__F2", "F1__F3"))
   expect_equal(out, c("F1 ~~ 0*F2", "F1 ~~ 0*F3"))
@@ -157,4 +161,10 @@ test_that("fit_sem_model() fits a structural model with both a measurement and a
 
   paths <- get_sem_paths(fit, latent_names = c("F1", "F2"))
   expect_equal(paths$Path, "F2 ~ F1")
+})
+
+test_that("get_within_factor_mi() returns NULL when no modification index exceeds MI_THRESHOLD", {
+  fit <- make_1f_fit()  # a well-fitting single-factor model should have no large within-factor MIs to report (only 1 factor, no cross-factor pairs possible anyway)
+  out <- get_within_factor_mi(fit, list(F1 = c("x1", "x2", "x3")))
+  expect_null(out)
 })
