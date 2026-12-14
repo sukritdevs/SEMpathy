@@ -1,8 +1,8 @@
 #' @include app_init.R
 NULL
 
-server_data <- function(server_env) {
-  eval(substitute({
+server_data <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
   reset_analysis_state <- function() {
     defaults <- list(
       latent_vars = list(), lv_parents = list(), factor_fits = list(), factor_extras = list(),
@@ -22,6 +22,7 @@ server_data <- function(server_env) {
     )
     for (name in names(defaults)) rv[[name]] <- defaults[[name]]
     rv$ordinal_cols <- character(0)
+    rv$measurement_levels <- character(0)
     rv$project_name <- NULL
     rv$last_autosaved <- NULL
   }
@@ -81,10 +82,12 @@ server_data <- function(server_env) {
 
   output$data_summary_ui <- renderUI({
     req(rv$df)
+    levels <- rv$measurement_levels
     div(class = "data-stat-grid",
       div(tags$strong(format(nrow(rv$df), big.mark = ",")), tags$small("Rows")),
       div(tags$strong(ncol(rv$df)), tags$small("Columns")),
-      div(tags$strong(length(rv$ordinal_cols)), tags$small("Ordinal"))
+      div(tags$strong(sum(levels == "ordinal")), tags$small("Ordinal")),
+      div(tags$strong(sum(levels == "binary")), tags$small("Binary"))
     )
   })
 
@@ -95,7 +98,9 @@ server_data <- function(server_env) {
       shown <- unname(rv$variable_labels[names(preview)])
       shown[is.na(shown) | !nzchar(shown)] <- names(preview)[is.na(shown) | !nzchar(shown)]
       names(preview) <- shown
-      datatable(preview, options = list(scrollX = TRUE, pageLength = 8, autoWidth = FALSE,
+      datatable(preview, options = list(dom = "lftip", scrollX = TRUE, scrollY = "460px",
+                                        scrollCollapse = TRUE, pageLength = 15, lengthMenu = c(10, 15, 25, 50),
+                                        autoWidth = FALSE,
                                         columnDefs = list(list(targets = "_all", className = "wrap-header"))),
                 rownames = FALSE, class = "display compact hover stripe sem-data-preview")
     }
@@ -161,36 +166,21 @@ server_data <- function(server_env) {
     rv$ordinal_cols <- setdiff(rv$ordinal_cols, names(rv$df)[rows])
   })
 
-  observeEvent(input$select_ordinal_candidates_btn, {
-    req(rv$df)
-    rv$ordinal_cols <- detect_ordinal_candidates(rv$df)
+  observeEvent(input$clear_row_selection_btn, {
+    DT::selectRows(DT::dataTableProxy("column_dictionary_table", session = session), NULL)
   })
 
-  observeEvent(input$clear_ordinal_btn, {
-    rv$ordinal_cols <- character(0)
-  })
-
-  nav_and_scroll <- function(tab) {
-    updateTabsetPanel(session, "main_tabs", selected = tab)
-    session$sendCustomMessage("scrollTop", list())
-  }
-
-  # ── Extra navigation buttons ──────────────────────────────────────────────
-  observeEvent(input$goto_desc_btn, {
-    updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_desc")
-    session$sendCustomMessage("scrollTop", list())
-  })
-  observeEvent(input$goto_cfa_from_desc_btn, { nav_and_scroll("tab_cfa") })
-  observeEvent(input$goto_perfactor_btn, {
-    updateTabsetPanel(session, "cfa_phase_tabs", selected = "cfa_per_factor")
-    session$sendCustomMessage("scrollTop", list())
-  })
-  observeEvent(input$goto_export_btn, { nav_and_scroll("tab_export") })
+  # goto_desc_btn / goto_cfa_from_desc_btn moved to server_scales.R,
+  # goto_perfactor_btn moved to server_cfa.R, goto_export_btn moved to
+  # server_moderation.R — each button is now handled in the file that owns
+  # both the button AND its target tabset (see the Phase C cross-module
+  # reference audit). Cross-module top-level page navigation goes through
+  # goto_page(rv, "tab_x"), consumed by one observer in app_server().
 
   observeEvent(input$confirm_data_btn, {
     req(rv$df)
-    nav_and_scroll("tab_scales")
+    goto_page(rv, "tab_scales")
   })
 
-  }), envir = server_env)
+  })
 }

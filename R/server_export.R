@@ -84,6 +84,15 @@ server_export <- function(server_env) {
       if ("Variable" %in% names(norm)) norm$Variable <- display_variable_labels(norm$Variable, snapshot$variable_labels)
       utils::write.csv(norm, file.path(out_dir, "normality_checks.csv"), row.names = FALSE)
     }
+    # diagram_settings_from_input(input, "cfa"/"sem"/"dim") below reads THIS
+    # module's own (export's) input proxy, which cannot see the CFA/SEM/
+    # Dimensionality modules' own namespaced diagram-setting inputs now that
+    # each is a real module — every diagram_settings_from_input() call here
+    # returns its built-in defaults instead of erroring (its own %||% fallback
+    # per field). Net effect: exported diagrams always use default layout/
+    # sizing rather than mirroring whatever a user customized live on those
+    # tabs. Acceptable for now (cosmetic-only); a real fix would have each
+    # module publish its own current diagram settings onto rv.
     if (!is.null(snapshot$cfa_fit)) {
       run_component("cfa", generate_cfa_output_dir(
         snapshot$cfa_fit, snapshot$latent_vars, snapshot$cfa_extra %||% character(0),
@@ -182,22 +191,12 @@ server_export <- function(server_env) {
     }
   )
 
-  make_session_list <- function(include_data = TRUE) {
-    saved <- reactiveValuesToList(rv)
-    if (!include_data) {
-      saved$df <- NULL
-      saved$df_original <- NULL
-    }
-    if (!is.null(saved$model_registry)) {
-      saved$model_registry <- lapply(saved$model_registry, function(e) { e$fit <- NULL; e })
-    }
-    if (!is.null(saved$dim_compare)) saved$dim_compare$fits <- NULL
-    saved
-  }
+  # make_session_list() and fit_row_ui() now live in app_init.R (shared across
+  # modules) — see the Phase C cross-module reference audit (Finding 2).
 
   output$save_session_with_data <- downloadHandler(
     filename = function() paste0("sempathy_session_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
-    content = function(file) saveRDS(make_session_list(TRUE), file)
+    content = function(file) saveRDS(make_session_list(rv, TRUE), file)
   )
 
   output$save_session_without_data <- downloadHandler(

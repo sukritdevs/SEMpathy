@@ -70,7 +70,9 @@ app_server <- function(input, output, session) {
     # names it should be constrained orthogonal to
     factor_pair_settings = list(),
     project_name = NULL,
-    last_autosaved = NULL
+    last_autosaved = NULL,
+    # One-shot cross-module page-navigation signal — see goto_page() in app_init.R.
+    goto_page = NULL
   )
 
 
@@ -82,11 +84,20 @@ app_server <- function(input, output, session) {
   home_server(server_env)
   projects_server(server_env)
 
-  server_data(server_env)
-  server_scales(server_env)
-  server_cfa(server_env)
-  server_sem(server_env)
-  server_moderation(server_env)
-  server_dimensionality(server_env)
-  server_export(server_env)
+  server_data("data", rv)
+  server_scales("scales", rv)
+  server_cfa("cfa", rv)  # also nests server_dimensionality("dim", rv) internally
+  server_sem("sem", rv)
+  server_moderation("moderation", rv)
+  server_export("export", rv)
+
+  # Consumes goto_page(rv, "tab_x") signals from any module — the one place
+  # allowed to touch the true top-level "main_tabs" tabsetPanel directly. See
+  # the Phase C cross-module reference audit (Finding 1).
+  observeEvent(rv$goto_page, {
+    req(rv$goto_page)
+    updateTabsetPanel(session, "main_tabs", selected = isolate(rv$goto_page))
+    session$sendCustomMessage("scrollTop", list())
+    rv$goto_page <- NULL
+  }, ignoreInit = TRUE)
 }

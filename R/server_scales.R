@@ -271,7 +271,16 @@ server_scales <- function(server_env) {
     updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_totals")
     session$sendCustomMessage("scrollTop", list())
   })
-  observeEvent(input$goto_cfa_from_scales_btn, { nav_and_scroll("tab_cfa") })
+  observeEvent(input$goto_cfa_from_scales_btn, { goto_page(rv, "tab_cfa") })
+
+  # These two buttons live on mod_scales.R's own UI (Totals and Descriptives
+  # sub-tabs) — moved here from server_data.R, which had no legitimate reason
+  # to own them (see the Phase C cross-module reference audit).
+  observeEvent(input$goto_desc_btn, {
+    updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_desc")
+    session$sendCustomMessage("scrollTop", list())
+  })
+  observeEvent(input$goto_cfa_from_desc_btn, { goto_page(rv, "tab_cfa") })
 
   output$reliability_results_ui <- renderUI({
     req(rv$reliability_results)
