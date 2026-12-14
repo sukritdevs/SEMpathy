@@ -1,8 +1,8 @@
 #' @include app_init.R
 NULL
 
-server_export <- function(server_env) {
-  eval(substitute({
+server_export <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
   output$export_status_ui <- renderUI({
     has_result <- function(x) !is.null(x) && !(is.data.frame(x) && nrow(x) == 0L)
     stages <- list(
@@ -201,46 +201,7 @@ server_export <- function(server_env) {
 
   output$save_session_without_data <- downloadHandler(
     filename = function() paste0("sempathy_session_nodata_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".rds"),
-    content = function(file) saveRDS(make_session_list(FALSE), file)
+    content = function(file) saveRDS(make_session_list(rv, FALSE), file)
   )
-
-  fit_row_ui <- function(fi, label = "") {
-    status <- evaluate_fit(fi)
-    badge_col <- switch(status, GOOD = "#2e7d32", ACCEPTABLE = "#e65100", "#c62828")
-    s <- function(v, f = "%.3f") if (is.na(v)) "—" else sprintf(f, v)
-    rmsea_str <- if (!is.na(fi$rmsea_lower))
-      sprintf("%.3f [%.3f-%.3f]", fi$rmsea, fi$rmsea_lower, fi$rmsea_upper) else s(fi$rmsea)
-    chi_str <- if (!is.na(fi$chisq))
-      sprintf("chi2(%.0f) = %.2f, p = %s", fi$df, fi$chisq,
-              if (!is.na(fi$pvalue) && fi$pvalue < .001) "< .001" else s(fi$pvalue)) else "—"
-    metric_col <- function(val, good_thresh, acc_thresh, higher_is_better = TRUE) {
-      if (is.na(val)) return("#888888")
-      if (higher_is_better) {
-        if (val >= good_thresh) "#2e7d32" else if (val >= acc_thresh) "#e65100" else "#c62828"
-      } else {
-        if (val <= good_thresh) "#2e7d32" else if (val <= acc_thresh) "#e65100" else "#c62828"
-      }
-    }
-    metric_span <- function(label, val_str, col) div(class = "fit-metric",
-      style = sprintf("border-left:4px solid %s; padding:6px 10px; margin:2px 0;", col),
-      tags$b(label), br(), span(style = sprintf("color:%s; font-weight:bold;", col), val_str))
-    cfi_col <- metric_col(fi$cfi, .95, .90, TRUE)
-    tli_col <- metric_col(fi$tli, .95, .90, TRUE)
-    rmsea_col <- metric_col(fi$rmsea, .06, .08, FALSE)
-    srmr_col <- metric_col(fi$srmr, .08, .10, FALSE)
-    div(class = "sem-fit-summary",
-      div(class = "sem-fit-summary-head",
-        span(class = paste("sem-fit-badge", tolower(status)), status),
-        if (nzchar(label)) tags$strong(label) else NULL,
-        tags$small("Green = good · amber = acceptable · red = poor")),
-      div(class = "sem-fit-metrics",
-        metric_span("CFI", s(fi$cfi), cfi_col),
-        metric_span("TLI", s(fi$tli), tli_col),
-        metric_span("RMSEA · 90% CI", rmsea_str, rmsea_col),
-        metric_span(fi$srmr_label, s(fi$srmr), srmr_col)),
-      div(class = "sem-fit-detail", tags$b("Chi-square: "), chi_str),
-      em(class = "hint", interpret_fit(fi))
-    )
-  }
-  }), envir = server_env)
+  })
 }
