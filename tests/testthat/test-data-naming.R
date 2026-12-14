@@ -1,3 +1,17 @@
+# Coverage gap closed: sanitize_sem_data_names(), lavaan_safe_name(),
+# detect_ordinal_candidates(), sig_stars(), variable_choice_map(),
+# display_variable_labels(), and migrate_sem_project_state() — all pure
+# functions, previously entirely untested. sanitize_sem_data_names() in
+# particular is flagged as high-value: it's the first thing that touches
+# every uploaded dataset, with many edge cases (blanks, non-ASCII,
+# duplicate collisions, the 56-char length cap, leading-digit prefixing).
+
+test_that("sanitize_sem_data_names() keeps already-valid names untouched", {
+  df <- data.frame(age = 1, income = 2, check.names = FALSE)
+  out <- sanitize_sem_data_names(df)
+  expect_equal(names(out$df), c("age", "income"))
+  expect_equal(unname(out$labels), c("age", "income"))
+})
 
 test_that("sanitize_sem_data_names() replaces blank/NA column names with a positional placeholder", {
   df <- data.frame(a = 1, b = 2, c = 3, check.names = FALSE)
@@ -6,6 +20,14 @@ test_that("sanitize_sem_data_names() replaces blank/NA column names with a posit
   expect_equal(unname(out$labels), c("Column 1", "Column 2", "Column 3"))
   # Every id must still be a syntactically valid, non-empty identifier.
   expect_true(all(nzchar(names(out$df))))
+})
+
+test_that("sanitize_sem_data_names() transliterates non-ASCII characters instead of dropping them silently", {
+  df <- data.frame(a = 1, check.names = FALSE)
+  names(df) <- "Café Satisfaction"
+  out <- sanitize_sem_data_names(df)
+  expect_match(names(out$df), "^[A-Za-z0-9_]+$")
+  expect_equal(unname(out$labels), "Café Satisfaction")  # original label preserved verbatim
 })
 
 test_that("sanitize_sem_data_names() de-duplicates column names that sanitize to the same id", {

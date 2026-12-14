@@ -11,6 +11,11 @@ test_that("build_model_string() assembles lavaan measurement-model syntax from a
   expect_match(out, "F2 =~ y1 \\+ y2")
 })
 
+test_that("build_model_string() appends extra_params lines verbatim", {
+  out <- build_model_string(list(F1 = c("x1", "x2")), extra_params = "x1 ~~ x2")
+  expect_match(out, "x1 ~~ x2$")
+})
+
 test_that("get_orthogonal_pairs() constrains every pairing between two blanket-orthogonal factors and the rest", {
   pairs <- get_orthogonal_pairs(
     factor_names = c("F1", "F2", "F3"),
@@ -91,6 +96,13 @@ test_that("inject_interaction() adds missing main-effect predictors (x_var/z_var
   expect_match(out, "Y ~ M \\+ X \\+ W \\+ X:W")
 })
 
+test_that("inject_interaction() adds a brand-new outcome regression line when none exists yet", {
+  model <- "F1 =~ x1 + x2 + x3"
+  out <- inject_interaction(model, outcome = "Y", x_var = "X", z_var = "W")
+  expect_match(out, "Y ~ X \\+ W \\+ X:W")
+  expect_match(out, "F1 =~ x1 \\+ x2 \\+ x3")  # original line preserved
+})
+
 make_1f_fit <- function() {
   set.seed(1)
   lavaan::cfa(build_model_string(list(F1 = c("x1", "x2", "x3"))), data = make_1f_df())
@@ -106,6 +118,14 @@ make_1f_df <- function() {
     x3 = 0.7 * f1 + rnorm(n, sd = 0.71)
   )
 }
+
+test_that("get_fit_indices() extracts cfi/rmsea/srmr from a real fitted lavaan object", {
+  fit <- make_1f_fit()
+  fi <- get_fit_indices(fit)
+  expect_true(is.numeric(fi$cfi))
+  expect_true(is.numeric(fi$rmsea))
+  expect_equal(fi$srmr_label, "SRMR")
+})
 
 test_that("fit_cfa() returns a lavaan object on success and a list(error=) on failure, never raising", {
   ok <- fit_cfa(build_model_string(list(F1 = c("x1", "x2", "x3"))), make_1f_df(), character(0), "ML")

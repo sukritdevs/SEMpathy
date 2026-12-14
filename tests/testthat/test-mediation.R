@@ -45,6 +45,11 @@ test_that("enumerate_moderation_paths() returns an empty list for no mediation p
   expect_length(enumerate_moderation_paths(list()), 0)
 })
 
+test_that("run_mediation_sem() returns an informative error when no mediation paths are supplied", {
+  out <- run_mediation_sem("Y ~ X", data.frame(X = 1, Y = 1), character(0), "ML", "listwise", list())
+  expect_false(is.null(out$error))
+})
+
 make_mediation_df <- function(n = 400, seed = 1) {
   set.seed(seed)
   x <- rnorm(n)
@@ -61,9 +66,60 @@ test_that("run_mediation_sem() returns a list(error=) instead of raising when th
   expect_false(is.null(out$error))
 })
 
+test_that("test_moderated_path() extracts the x:w interaction term's est/se/p from the modsem result", {
+  fake_result <- structure(list(), class = "fake_modsem_result")
+  fake_params <- data.frame(
+    lhs = c("y", "y", "y", "y"), op = "~", rhs = c("x", "w", "x:w", "x:w"),
+    est = c(0.2, 0.3, 0.45, 0.45), se = c(0.05, 0.05, 0.08, 0.08),
+    z = c(4, 6, 5.6, 5.6), pvalue = c(0.001, 0.001, 0.0001, 0.0001),
+    stringsAsFactors = FALSE
+  )
+  testthat::local_mocked_bindings(
+    run_modsem            = function(...) fake_result,
+    extract_modsem_params = function(...) fake_params
+  )
+
+  out <- test_moderated_path("F1 =~ x1", data.frame(x1 = 1), character(0), y_var = "y", x_var = "x", w_var = "w",
+                              modsem_method = "dblcent")
+  expect_null(out$error)
+  expect_equal(out$est, 0.45)
+  expect_equal(out$se, 0.08)
+  expect_equal(out$p, 0.0001)
+})
+
+test_that("test_moderated_path() falls back to the w:x ordering when x:w isn't present", {
+  fake_result <- structure(list(), class = "fake_modsem_result")
+  fake_params <- data.frame(
+    lhs = c("y", "y", "y"), op = "~", rhs = c("x", "w", "w:x"),
+    est = c(0.2, 0.3, 0.5), se = c(0.05, 0.05, 0.09), z = c(4, 6, 5.5), pvalue = c(0.001, 0.001, 0.0002),
+    stringsAsFactors = FALSE
+  )
+  testthat::local_mocked_bindings(
+    run_modsem            = function(...) fake_result,
+    extract_modsem_params = function(...) fake_params
+  )
+
+  out <- test_moderated_path("F1 =~ x1", data.frame(x1 = 1), character(0), y_var = "y", x_var = "x", w_var = "w",
+                              modsem_method = "dblcent")
+  expect_null(out$error)
+  expect_equal(out$est, 0.5)
+})
+
 test_that("test_moderated_path() propagates a run_modsem() error without crashing", {
   testthat::local_mocked_bindings(run_modsem = function(...) list(error = "modsem failed to converge"))
   out <- test_moderated_path("F1 =~ x1", data.frame(x1 = 1), character(0), y_var = "y", x_var = "x", w_var = "w",
                               modsem_method = "dblcent")
   expect_equal(out$error, "modsem failed to converge")
+})
+
+test_that("test_moderated_path() gives an informative error when the interaction term can't be located at all", {
+  fake_result <- structure(list(), class = "fake_modsem_result")
+  fake_params <- data.frame(lhs = c("y", "y"), op = "~", rhs = c("x", "w"), est = c(0.2, 0.3), stringsAsFactors = FALSE)
+  testthat::local_mocked_bindings(
+    run_modsem            = function(...) fake_result,
+    extract_modsem_params = function(...) fake_params
+  )
+  out <- test_moderated_path("F1 =~ x1", data.frame(x1 = 1), character(0), y_var = "y", x_var = "x", w_var = "w",
+                              modsem_method = "dblcent")
+  expect_match(out$error, "Interaction term not found")
 })

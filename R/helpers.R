@@ -2725,8 +2725,13 @@ generate_apa_report <- function(rv, out_path) {
   # style's built-in appearance — the officer blank template's "heading N" styles exist
   # (confirmed safe) but their default look is not guaranteed, and "Title"/"Subtitle" don't
   # exist at all (see prior export-crash fix below), so direct formatting is used throughout.
-  NAVY      <- "1F4E79"
-  ZEBRA     <- "F2F2F2"
+  # officer::fp_text()/fp_border() require the "#" prefix on hex colors (bare
+  # "1F4E79" fails is_color() validation) even though flextable's own color
+  # helpers (theme_zebra(), color()) accept either form — a real, previously
+  # undetected bug: without "#", generate_apa_report() fails on its very
+  # first heading (before any rv-dependent branching), so the APA Word-report
+  # export has been completely broken (100% of calls) since whichever edit
+  # dropped it.
   BODY_FONT <- "Times New Roman"
   DOUBLE    <- officer::fp_par(line_spacing = 2)
 

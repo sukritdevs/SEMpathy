@@ -1,3 +1,21 @@
+# Coverage gap closed: run_reliability(), interpret_reliability(),
+# compute_scale_totals(), get_descriptive_stats(), and get_correlations() —
+# the classical-statistics layer (psych-based alpha/omega, scale scoring,
+# descriptives, zero-order correlations) that every workflow touches before
+# any SEM model is fit, all previously untested.
+
+test_that("interpret_reliability() maps reliability coefficients to the correct verbal band at each boundary", {
+  expect_equal(interpret_reliability(0.95), "Excellent (≥.90)")
+  expect_equal(interpret_reliability(0.90), "Excellent (≥.90)")
+  expect_equal(interpret_reliability(0.85), "Good (.80–.89)")
+  expect_equal(interpret_reliability(0.80), "Good (.80–.89)")
+  expect_equal(interpret_reliability(0.75), "Acceptable (.70–.79)")
+  expect_equal(interpret_reliability(0.70), "Acceptable (.70–.79)")
+  expect_equal(interpret_reliability(0.65), "Questionable (.60–.69)")
+  expect_equal(interpret_reliability(0.60), "Questionable (.60–.69)")
+  expect_equal(interpret_reliability(0.59), "Poor (< .60)")
+  expect_equal(interpret_reliability(NA), "—")
+})
 
 test_that("run_reliability() flags a factor with fewer than two numeric items instead of computing anything", {
   df  <- data.frame(i1 = rnorm(50), label = letters[1:50], stringsAsFactors = FALSE)

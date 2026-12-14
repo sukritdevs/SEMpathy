@@ -101,6 +101,38 @@ test_that("run_dimensionality_lrt() correctly favors the more complex model when
   expect_equal(row$p, "< .001")
 })
 
+test_that("compute_ecv() overall ECV is the general-factor share of TOTAL common variance across both tiers, not a simple average of the per-subscale ECVs", {
+  # Exact arithmetic check via a mocked get_factor_loadings(), independent of any
+  # particular lavaan fit: General loads .8/.6 on F1's two items (var 0.64+0.36=1.00)
+  # and .5 on F2's one item (var 0.25); F1's own group factor loads .3 on its items
+  # (var 0.09*2=0.18); F2's group factor loads .4 on its item (var 0.16).
+  fake_loadings <- data.frame(
+    Factor = c("General", "General", "General", "F1", "F1", "F2"),
+    Item   = c("x1", "x2", "y1", "x1", "x2", "y1"),
+    Beta   = c(0.8, 0.6, 0.5, 0.3, 0.3, 0.4),
+    stringsAsFactors = FALSE
+  )
+  testthat::local_mocked_bindings(get_factor_loadings = function(...) fake_loadings)
+
+  ecv <- compute_ecv("irrelevant-placeholder", "General", list(F1 = c("x1", "x2"), F2 = c("y1")))
+
+  gen_f1 <- 0.8^2 + 0.6^2       # 1.00
+  spc_f1 <- 0.3^2 + 0.3^2       # 0.18
+  gen_f2 <- 0.5^2               # 0.25
+  spc_f2 <- 0.4^2               # 0.16
+  expect_equal(ecv$by_subscale$ECV[ecv$by_subscale$Factor == "F1"], round(gen_f1 / (gen_f1 + spc_f1), 3))
+  expect_equal(ecv$by_subscale$ECV[ecv$by_subscale$Factor == "F2"], round(gen_f2 / (gen_f2 + spc_f2), 3))
+  expect_equal(ecv$overall, round((gen_f1 + gen_f2) / (gen_f1 + gen_f2 + spc_f1 + spc_f2), 3))
+})
+
+test_that("compute_puc() is exact fractional arithmetic: 1 minus the share of pairs that fall within a single sub-factor", {
+  # 3 sub-factors of sizes 2,2,2 (p=6): within-pairs = 3*choose(2,2... wait use choose(2,2)) — computed directly below.
+  out <- compute_puc(list(F1 = c("x1", "x2"), F2 = c("y1", "y2"), F3 = c("z1", "z2")))
+  total_pairs  <- choose(6, 2)                     # 15
+  within_pairs <- 3 * choose(2, 2)                 # 3
+  expect_equal(out, round(1 - within_pairs / total_pairs, 3))
+})
+
 test_that("interpret_dimensionality() returns 'unidimensional' when the more complex model is not a meaningful CFI improvement", {
   fit_table <- data.frame(Model = c("Unidimensional", "Correlated"), CFI = c(0.990, 0.995), stringsAsFactors = FALSE)
   lrt_table <- data.frame(Comparison = "Unidimensional vs. Correlated (oblique)", p = "< .001", stringsAsFactors = FALSE)
