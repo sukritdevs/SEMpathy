@@ -10,54 +10,39 @@ app_shell_server <- function(server_env) {
 
   output$sidebar_nav <- renderUI({
     active <- input$main_tabs %||% "tab_home"
-    is_done <- function(value) switch(value,
-      tab_data = !is.null(rv$df),
-      tab_scales = length(rv$latent_vars) > 0,
-      tab_cfa = !is.null(rv$cfa_fit),
-      tab_sem = !is.null(rv$sem_fit),
-      tab_moderation = !is.null(rv$modsem_result) || !is.null(rv$med_result) || !is.null(rv$invariance_result),
-      tab_export = !is.null(rv$sem_fit) || !is.null(rv$cfa_fit),
-      FALSE
-    )
     state <- function(value) {
       if (identical(value, "tab_home")) return("ready")
-      if (is_done(value)) "done" else if (is.null(rv$df) && value != "tab_data") "locked" else "ready"
+      if (NAV_PAGES[[value]]$is_done(rv)) "done" else if (is.null(rv$df) && value != "tab_data") "locked" else "ready"
     }
-    nav_button <- function(label, value, icon, description) {
-      st <- state(value)
+    nav_button <- function(value) {
+      page <- NAV_PAGES[[value]]
+      st   <- state(value)
       tags$button(
         type = "button", class = paste("sem-nav-item", if (identical(active, value)) "active"),
         `data-value` = value, `data-state` = st,
         `aria-current` = if (identical(active, value)) "page" else NULL,
-        title = description,
+        title = page$description,
         onclick = sprintf("SEMpathy.go('%s')", value),
-        tags$span(class = "sem-nav-icon", icon),
-        tags$span(class = "sem-nav-label", label),
+        tags$span(class = "sem-nav-icon", page$icon),
+        tags$span(class = "sem-nav-label", page$label),
         tags$span(class = paste("sem-status-dot", st), `aria-label` = st)
       )
     }
-    tagList(
-      div(class = "sem-nav-group-title", "WORKSPACE"),
-      nav_button("Overview", "tab_home", "⌂", "Your project status and next steps"),
-      div(class = "sem-nav-group-title", "PREPARE"),
-      nav_button("Data", "tab_data", "01", "Import, inspect and confirm your data"),
-      nav_button("Scales & reliability", "tab_scales", "02", "Define latent variables and review reliability"),
-      div(class = "sem-nav-group-title", "MODEL"),
-      nav_button("Confirmatory factor analysis", "tab_cfa", "03", "Build and assess the measurement model"),
-      nav_button("Structural model", "tab_sem", "04", "Specify direct paths and estimate mediation models"),
-      div(class = "sem-nav-group-title", "FOLLOW-UP"),
-      nav_button("Moderation", "tab_moderation", "05", "Estimate latent and observed interaction effects"),
-      div(class = "sem-nav-group-title", "DELIVER"),
-      nav_button("Reports & export", "tab_export", "06", "Write up results and save analysis files")
-    )
+    items <- lapply(seq_along(NAV_PAGE_ORDER), function(i) {
+      value <- NAV_PAGE_ORDER[i]
+      page  <- NAV_PAGES[[value]]
+      group_label <- page$group %||% "WORKSPACE"
+      prev_group  <- if (i == 1) NULL else (NAV_PAGES[[NAV_PAGE_ORDER[i - 1]]]$group %||% "WORKSPACE")
+      tagList(
+        if (i == 1 || !identical(group_label, prev_group)) div(class = "sem-nav-group-title", group_label),
+        nav_button(value)
+      )
+    })
+    tagList(items)
   })
 
   output$context_bar <- renderUI({
-    page <- switch(input$main_tabs %||% "tab_home",
-      tab_home = "Project overview", tab_data = "Prepare your data",
-      tab_scales = "Define measures", tab_cfa = "Measurement model",
-      tab_sem = "Structural model", tab_moderation = "Follow-up analyses",
-      tab_export = "Reports & export", "SEMpathy")
+    page <- NAV_PAGES[[input$main_tabs %||% "tab_home"]]$context_title %||% "SEMpathy"
     dataset <- if (is.null(rv$df)) "No dataset loaded" else
       sprintf("%s rows · %s variables", format(nrow(rv$df), big.mark = ","), ncol(rv$df))
     div(class = "sem-context-line", tags$span(class = "sem-context-page", page),
