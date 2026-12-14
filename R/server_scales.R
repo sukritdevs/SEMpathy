@@ -21,7 +21,9 @@ server_scales <- function(id, rv) {
   observe({
     sg <- scale_groups_r()
     req(length(sg) > 0)
-    rv$reverse_flagged <- check_reverse_coding(rv$df, sg)
+    # Checked against the un-reversed data: flags computed from already-reversed data
+    # dropped items from the list, and the next Confirm then silently un-reversed them.
+    rv$reverse_flagged <- check_reverse_coding(rv$df_original %||% rv$df, sg)
   })
 
   output$reverse_coding_ui <- renderUI({
@@ -312,8 +314,7 @@ server_scales <- function(id, rv) {
         "Alpha uses pairwise available data and its standard-error interval ",
         tags$a(href = "https://doi.org/10.1007/BF02310555", target = "_blank", style = "color:inherit;", "(Cronbach, 1951)"),
         ". Omega uses complete rows and a percentile bootstrap interval. Interpretation bands (acceptable/good/excellent) follow ",
-        tags$a(href = "https://doi.org/10.4324/9780203056533", target = "_blank", style = "color:inherit;", "Nunnally & Bernstein (1994)"),
-        "."),
+        "Nunnally & Bernstein (1994)."),
       DTOutput(session$ns("reliability_table_inline")))
   })
 
@@ -374,7 +375,7 @@ server_scales <- function(id, rv) {
     rv$latent_vars[[nm]] <- items
     rv$reliability_results <- NULL
     updateTextInput(session, "custom_lv_name", value = "")
-    updateSelectizeInput(session, "custom_lv_items", selected = character(0), server = TRUE)
+    updateSelectizeInput(session, "custom_lv_items", selected = character(0))
     showNotification(paste("Added custom LV:", nm), type = "message")
   })
 
@@ -543,10 +544,10 @@ server_scales <- function(id, rv) {
   observeEvent(input$desc_sel_all_btn, {
     req(rv$df)
     all_num <- names(rv$df)[sapply(rv$df, is.numeric)]
-    updateSelectizeInput(session, "desc_vars", selected = all_num, server = TRUE)
+    updateSelectizeInput(session, "desc_vars", selected = all_num)
   })
   observeEvent(input$desc_desel_all_btn, {
-    updateSelectizeInput(session, "desc_vars", selected = character(0), server = TRUE)
+    updateSelectizeInput(session, "desc_vars", selected = character(0))
   })
 
   observeEvent(input$run_desc_btn, {
@@ -645,26 +646,20 @@ server_scales <- function(id, rv) {
       "Z-test: non-normal?" = "Z_sig", "Skew/kurtosis rule: normal?" = "SK_Normal"
     )
     header_map <- header_map[header_map %in% names(display)]
+    # Once colnames= has renamed a column, formatStyle() only knows it by the new name;
+    # styling by the old name made the whole table fail to render.
+    shown_as <- function(column) names(header_map)[match(column, header_map)]
+    non_normal <- styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa"))
+    # SK_Normal / Z_sig ask "is it normal?", so their colors are the other way round.
+    normal <- styleEqual(c("Yes", "No", "—"), c("#1b5e20", "#c62828", "#aaaaaa"))
     datatable(display, colnames = header_map,
               options = list(scrollX = TRUE, dom = "t", pageLength = 30),
               rownames = FALSE) |>
-      formatStyle("SW_sig",
-        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
-        fontWeight = "bold") |>
-      formatStyle("AD_sig",
-        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
-        fontWeight = "bold") |>
-      formatStyle("KS_sig",
-        color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),
-        fontWeight = "bold") |>
-      # SK_Normal / Z_sig are phrased as "is it normal?", so the color mapping is
-      # inverted relative to the *_sig columns above ("is the test significant?").
-      formatStyle("SK_Normal",
-        color = styleEqual(c("Yes", "No", "—"), c("#1b5e20", "#c62828", "#aaaaaa")),
-        fontWeight = "bold") |>
-      formatStyle("Z_sig",
-        color = styleEqual(c("Yes", "No", "—"), c("#1b5e20", "#c62828", "#aaaaaa")),
-        fontWeight = "bold")
+      formatStyle(shown_as("SW_sig"), color = non_normal, fontWeight = "bold") |>
+      formatStyle(shown_as("AD_sig"), color = non_normal, fontWeight = "bold") |>
+      formatStyle(shown_as("KS_sig"), color = non_normal, fontWeight = "bold") |>
+      formatStyle(shown_as("SK_Normal"), color = normal, fontWeight = "bold") |>
+      formatStyle(shown_as("Z_sig"), color = normal, fontWeight = "bold")
   })
 
   # ── Directional correlation tables ───────────────────────────────────────────
