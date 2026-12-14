@@ -1,18 +1,19 @@
 #' @include app_init.R
 NULL
 
-server_sem <- function(server_env) {
-  eval(substitute({
+server_sem <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
   # ── Tab 4: SEM ─────────────────────────────────────────────────────────────
+  # NOTE ON DYNAMIC IDS: see the identical comment in server_scales.R.
 
   output$sem_path_pred_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("sem_pred", "From / Predictor(s):", choices = names(rv$latent_vars), multiple = TRUE)
+    selectInput(session$ns("sem_pred"), "From / Predictor(s):", choices = names(rv$latent_vars), multiple = TRUE)
   })
 
   output$sem_path_out_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("sem_out", "To / Outcome:", choices = rev(names(rv$latent_vars)))
+    selectInput(session$ns("sem_out"), "To / Outcome:", choices = rev(names(rv$latent_vars)))
   })
 
   observeEvent(input$add_path_btn, {
@@ -185,14 +186,14 @@ server_sem <- function(server_env) {
     req(rv$model_registry)
     nms <- names(rv$model_registry)
     if (length(nms) < 2) return(p(class = "hint", "Save at least 2 models."))
-    selectInput("lrt_m1", "Model 1 (constrained):", choices = nms)
+    selectInput(session$ns("lrt_m1"), "Model 1 (constrained):", choices = nms)
   })
 
   output$lrt_model2_ui <- renderUI({
     req(rv$model_registry)
     nms <- names(rv$model_registry)
     if (length(nms) < 2) return(NULL)
-    selectInput("lrt_m2", "Model 2 (unconstrained):", choices = rev(nms))
+    selectInput(session$ns("lrt_m2"), "Model 2 (unconstrained):", choices = rev(nms))
   })
 
   observeEvent(input$lrt_btn, {
@@ -221,7 +222,7 @@ server_sem <- function(server_env) {
     tagList(
       br(),
       h6(sprintf("LRT: %s vs. %s", rv$lrt_result$m1, rv$lrt_result$m2)),
-      DTOutput("lrt_table")
+      DTOutput(session$ns("lrt_table"))
     )
   })
 
@@ -241,47 +242,47 @@ server_sem <- function(server_env) {
   # Simple mediation selects
   output$med_x_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("med_x", "X (predictor):", choices = names(rv$latent_vars))
+    selectInput(session$ns("med_x"), "X (predictor):", choices = names(rv$latent_vars))
   })
   output$med_m_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("med_m", "M (mediator):", choices = names(rv$latent_vars))
+    selectInput(session$ns("med_m"), "M (mediator):", choices = names(rv$latent_vars))
   })
   output$med_y_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("med_y", "Y (outcome):", choices = rev(names(rv$latent_vars)))
+    selectInput(session$ns("med_y"), "Y (outcome):", choices = rev(names(rv$latent_vars)))
   })
 
   # Parallel mediation selects
   output$par_med_x_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("par_med_x", "X (predictor):", choices = names(rv$latent_vars))
+    selectInput(session$ns("par_med_x"), "X (predictor):", choices = names(rv$latent_vars))
   })
   output$par_med_ms_ui <- renderUI({
     req(rv$latent_vars)
-    checkboxGroupInput("par_med_ms", "M variables (select 2+):", choices = names(rv$latent_vars))
+    checkboxGroupInput(session$ns("par_med_ms"), "M variables (select 2+):", choices = names(rv$latent_vars))
   })
   output$par_med_y_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("par_med_y", "Y (outcome):", choices = rev(names(rv$latent_vars)))
+    selectInput(session$ns("par_med_y"), "Y (outcome):", choices = rev(names(rv$latent_vars)))
   })
 
   # Serial mediation selects
   output$ser_med_x_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("ser_med_x", "X:", choices = names(rv$latent_vars))
+    selectInput(session$ns("ser_med_x"), "X:", choices = names(rv$latent_vars))
   })
   output$ser_med_m1_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("ser_med_m1", "M1:", choices = names(rv$latent_vars))
+    selectInput(session$ns("ser_med_m1"), "M1:", choices = names(rv$latent_vars))
   })
   output$ser_med_m2_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("ser_med_m2", "M2:", choices = rev(names(rv$latent_vars)))
+    selectInput(session$ns("ser_med_m2"), "M2:", choices = rev(names(rv$latent_vars)))
   })
   output$ser_med_y_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("ser_med_y", "Y:", choices = rev(names(rv$latent_vars)))
+    selectInput(session$ns("ser_med_y"), "Y:", choices = rev(names(rv$latent_vars)))
   })
 
   # Syntax preview
@@ -346,6 +347,13 @@ server_sem <- function(server_env) {
       if (length(ms) < 2) {
         showNotification("Select at least 2 mediators for parallel mediation.", type = "warning"); return()
       }
+      # Same duplicate-chain check as the "simple" branch above — without this,
+      # re-clicking "Add path" with an unchanged selection silently queued up
+      # repeat chains that run_mediation_sem() would fit and report redundantly.
+      existing <- sapply(rv$med_paths, function(p)
+        !is.null(p$type) && p$type == "parallel" && identical(p$x, x) &&
+          setequal(p$ms, ms) && identical(p$y, y))
+      if (any(existing)) { showNotification("This path is already added.", type = "warning"); return() }
       rv$med_paths <- c(rv$med_paths, list(list(type = "parallel", x = x, ms = ms, y = y)))
       showNotification(sprintf("Added parallel: %s -> {%s} -> %s", x, paste(ms, collapse=","), y),
                        type = "message")
@@ -357,6 +365,10 @@ server_sem <- function(server_env) {
       if (length(unique(vars_check)) < 4) {
         showNotification("X, M1, M2, and Y must all be different.", type = "warning"); return()
       }
+      existing <- sapply(rv$med_paths, function(p)
+        !is.null(p$type) && p$type == "serial" && identical(p$x, x) &&
+          identical(p$m1, m1) && identical(p$m2, m2) && identical(p$y, y))
+      if (any(existing)) { showNotification("This path is already added.", type = "warning"); return() }
       rv$med_paths <- c(rv$med_paths, list(list(type = "serial", x = x, m1 = m1, m2 = m2, y = y)))
       showNotification(sprintf("Added serial: %s -> %s -> %s -> %s", x, m1, m2, y),
                        type = "message")
@@ -430,7 +442,7 @@ server_sem <- function(server_env) {
       tags$p(class = "hint",
         "ind# = indirect; ind#_# = parallel indirect; ind_serial# = serial indirect;",
         " tot# = total. Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-      DTOutput("mediation_table")
+      DTOutput(session$ns("mediation_table"))
     )
   })
 
@@ -450,7 +462,286 @@ server_sem <- function(server_env) {
     })
   }, height = 680, res = 100)
 
-  observeEvent(input$proceed_to_mod_btn, { nav_and_scroll("tab_moderation") })
+  observeEvent(input$proceed_to_mod_btn, { goto_page(rv, "tab_moderation") })
 
-  }), envir = server_env)
+  # See the identical comment in server_cfa.R: reactively mirrors shared rv
+  # state into this module's own UI instead of letting server_data.R's
+  # upload/restore handlers or projects_server.R push into it directly.
+  observeEvent(list(rv$df, rv$variable_labels), {
+    req(rv$df)
+    updateSelectInput(session, "sem_inv_group_var",
+                      choices = variable_choice_map(names(rv$df), rv$variable_labels))
+  }, ignoreInit = TRUE)
+
+  # ── Measurement Invariance — SEM level ────────────────────────────────────
+  # Relocated from server_moderation.R: every input/output below is declared in
+  # mod_sem.R's Invariance section, not mod_moderation.R — see the Phase C
+  # cross-module reference audit (Finding 0). Shares render_cfa_inv_fit_dt()/
+  # render_cfa_inv_diff_dt() would be a nicer factoring, but those now live inside
+  # server_cfa.R's own moduleServer scope once modularized, so this SEM module
+  # keeps its own copies rather than reaching across module boundaries for them.
+
+  render_sem_inv_fit_dt <- function(fit_tbl) {
+    dt <- datatable(fit_tbl, options = list(dom = "t", pageLength = 6), rownames = FALSE)
+    if ("Status" %in% names(fit_tbl)) {
+      dt <- formatStyle(dt, "Status",
+        backgroundColor = styleEqual(c("FAILED"), c("#fff3cd")),
+        fontWeight      = styleEqual(c("FAILED"), c("bold")))
+    }
+    dt
+  }
+  render_sem_inv_diff_dt <- function(diff_tbl) {
+    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4, scrollX = TRUE),
+                    rownames = FALSE)
+    color_verdict_col <- function(dt, col) {
+      if (!col %in% names(diff_tbl)) return(dt)
+      vals <- diff_tbl[[col]]
+      fail_v <- unique(vals[grepl("FAIL", vals)])
+      pass_v <- unique(vals[grepl("PASS", vals)])
+      cant_v <- unique(vals[grepl("Cannot|—", vals)])
+      all_v  <- c(fail_v, pass_v, cant_v)
+      cols_v <- c(rep("#c62828", length(fail_v)), rep("#2e7d32", length(pass_v)),
+                  rep("#888888", length(cant_v)))
+      if (length(all_v) > 0)
+        dt <- formatStyle(dt, col, color = styleEqual(all_v, cols_v), fontWeight = "bold")
+      dt
+    }
+    dt <- color_verdict_col(dt, "CFI verdict")
+    dt <- color_verdict_col(dt, "RMSEA verdict")
+    dt <- color_verdict_col(dt, "Overall")
+    if ("χ² verdict" %in% names(diff_tbl)) {
+      fail_v <- unique(diff_tbl[["χ² verdict"]][grepl("FAIL", diff_tbl[["χ² verdict"]])])
+      if (length(fail_v) > 0)
+        dt <- formatStyle(dt, "χ² verdict",
+                          color = styleEqual(fail_v, rep("#e65100", length(fail_v))),
+                          fontWeight = "bold")
+    }
+    dt
+  }
+
+  observeEvent(input$run_sem_inv_btn, {
+    req(rv$df, input$sem_inv_group_var, rv$sem_model)
+    group_var <- input$sem_inv_group_var
+    inv_type  <- input$sem_inv_type %||% "sem"
+
+    withProgress(message = sprintf("Running %s invariance tests (all steps)...", toupper(inv_type)),
+                 value = 0.1, {
+      setProgress(0.15, detail = "Configural model...")
+      inv <- run_invariance_tests(rv$sem_model, rv$df, group_var, rv$ordinal_cols,
+                                   rv$estimator, rv$missing_choice, type = inv_type)
+      setProgress(0.7, detail = "Summarising...")
+      summ <- summarise_invariance(inv)
+      setProgress(0.95)
+    })
+
+    failed_steps <- names(summ$step_errors)
+    if (length(failed_steps) > 0) {
+      for (nm in failed_steps) {
+        showNotification(
+          sprintf("Invariance step '%s' failed: %s. Shown in yellow — interpret with caution.",
+                  nm, summ$step_errors[[nm]]),
+          type = "warning", duration = 20
+        )
+      }
+    }
+
+    inv_interp <- interpret_invariance(summ$diff_table)
+    rv$invariance_result <- c(
+      summ[c("fit_table","diff_table","fits")],
+      list(conclusion            = inv_interp$text,
+           inv_level_decisions   = inv_interp$level_decisions,
+           structural_comparison = NULL,
+           group_var             = group_var,
+           step_errors           = summ$step_errors,
+           categorical           = inv$categorical,
+           model                 = inv$model,
+           type                  = inv$type)
+    )
+    n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
+    n_total <- nrow(rv$invariance_result$fit_table)
+    showNotification(
+      sprintf("Invariance tests complete (%d/%d steps succeeded).", n_ok, n_total),
+      type = if (n_ok == n_total) "message" else "warning"
+    )
+  })
+
+  output$sem_inv_fit_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$fit_table)
+    tagList(
+      h6("Fit indices by model:"),
+      DTOutput(session$ns("sem_inv_fit_table_out")),
+      br()
+    )
+  })
+  output$sem_inv_fit_table_out <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$fit_table)
+    render_sem_inv_fit_dt(rv$invariance_result$fit_table)
+  })
+  output$sem_inv_diff_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$diff_table)
+    tagList(
+      h6("Difference tests (primary: ΔCFI > .01; chi-sq is sensitive to N — see Note column):"),
+      DTOutput(session$ns("sem_inv_diff_table_out")),
+      br()
+    )
+  })
+  output$sem_inv_diff_table_out <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$diff_table)
+    render_sem_inv_diff_dt(rv$invariance_result$diff_table)
+  })
+  output$sem_inv_interpret_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$conclusion)
+    txt  <- rv$invariance_result$conclusion
+    decs <- rv$invariance_result$inv_level_decisions
+    is_cat <- isTRUE(rv$invariance_result$categorical)
+    descs_local <- if (is_cat) list(
+      Configural = "Same factor structure across groups; loadings/thresholds may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and thresholds equal; latent mean comparisons valid.",
+      Strict     = "Loadings, thresholds, and residual variances all equal across groups."
+    ) else list(
+      Configural = "Same factor structure across groups; loadings/intercepts may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and intercepts equal; latent mean comparisons valid.",
+      Strict     = "Loadings, intercepts, and residual variances all equal across groups."
+    )
+    param_note <- if (is_cat)
+      div(class = "alert alert-info", style = "font-size:0.85em; padding:6px 10px;",
+        "Ordinal/categorical indicators detected: Scalar constrains ", tags$b("thresholds"),
+        " (not intercepts), and Strict uses ", tags$b("'theta' parameterization"),
+        " so residual variances are meaningfully constrained ",
+        tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
+               style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"), ".")
+    else NULL
+    make_inv_level_cards <- function(decs) {
+      if (is.null(decs)) return(NULL)
+      tagList(lapply(names(decs), function(lv) {
+        d      <- decs[[lv]]
+        status <- d$status %||% "untestable"
+        icon_lbl <- switch(status,
+          supported         = "✓ Supported (ΔCFI/ΔRMSEA criteria met)",
+          supported_caution = "⚠ Criteria met but prior level rejected — see caution",
+          rejected          = "✗ Not supported (ΔCFI/ΔRMSEA criteria — NOT Δχ² p-value)",
+          untestable        = "— Not testable (model failed or not tested)"
+        )
+        bg_col     <- switch(status,
+          supported         = "#e8f5e9",
+          supported_caution = "#fff8e1",
+          rejected          = "#ffebee",
+          "#f5f5f5")
+        border_col <- switch(status,
+          supported         = "#2e7d32",
+          supported_caution = "#f57f17",
+          rejected          = "#c62828",
+          "#9e9e9e")
+        div(style = sprintf(
+              "background:%s; border-left:4px solid %s; padding:8px 12px; margin:4px 0; border-radius:4px;",
+              bg_col, border_col),
+          tags$b(lv), " — ", icon_lbl, br(),
+          tags$small(descs_local[[lv]] %||% ""),
+          if (!is.null(d$reason) && nzchar(d$reason))
+            tags$small(class = "hint", style = "display:block; margin-top:3px;",
+                       paste0("[", d$reason, "]"))
+        )
+      }))
+    }
+    level_cards <- make_inv_level_cards(decs)
+    crit_note   <- div(class = "alert alert-warning", style = "font-size:0.85em; padding:6px 10px;",
+      tags$b("Decision criteria:"),
+      " Verdict is based on |ΔCFI| > .01 (Cheung & Rensvold, 2002) and ΔRMSEA > .015 (Chen, 2007). ",
+      tags$b("Δχ² p-value is NOT used for the verdict"), " — it is shown for completeness only, ",
+      "as it is sensitive to sample size."
+    )
+    tagList(
+      h6("Interpretation:"),
+      param_note,
+      crit_note,
+      div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
+      if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
+    )
+  })
+
+  # SEM-prefixed ids (sem_run_struct_compare_btn / sem_struct_compare_result_ui /
+  # ...) — see the identical comment in server_cfa.R about the duplicate-id bug
+  # this fixes.
+  output$sem_struct_compare_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$group_var)
+    div(class = "result-card",
+      h6("Compare structural paths across groups (post-invariance moderation test)"),
+      tags$p(class = "hint",
+        "Constrains structural (regression) paths to be equal across groups and tests against the metric model.",
+        " Significant LRT (p < .05) means structural paths differ — group acts as moderator."),
+      actionButton(session$ns("sem_run_struct_compare_btn"), "Run Structural Comparison",
+                   class = "btn-warning btn-block"),
+      br(),
+      uiOutput(session$ns("sem_struct_compare_result_ui"))
+    )
+  })
+
+  observeEvent(input$sem_run_struct_compare_btn, {
+    req(rv$invariance_result, rv$df)
+    if (is.null(rv$sem_model) || !nzchar(trimws(rv$sem_model))) {
+      showNotification("Build and fit a SEM model in Tab 4 first.", type = "warning")
+      return()
+    }
+    group_var <- rv$invariance_result$group_var
+    withProgress(message = "Comparing structural paths across groups...", value = 0.2, {
+      sc <- run_structural_comparison(rv$sem_model, rv$df, group_var, rv$ordinal_cols,
+                                      rv$estimator, rv$missing_choice)
+      setProgress(0.9)
+    })
+    if (!is.null(sc$error)) {
+      showNotification(paste("Structural comparison failed:", sc$error), type = "error")
+      return()
+    }
+    rv$invariance_result$structural_comparison <- sc
+    showNotification("Structural comparison complete.", type = "message")
+  })
+
+  output$sem_struct_compare_result_ui <- renderUI({
+    sc <- rv$invariance_result$structural_comparison
+    if (is.null(sc)) return(NULL)
+    if (!is.null(sc$error))
+      return(div(class = "alert alert-danger", sc$error))
+
+    lrt_ui <- if (!is.null(sc$lrt)) {
+      lrt_df <- as.data.frame(sc$lrt)
+      p_val2 <- tryCatch(lrt_df[["Pr(>Chisq)"]][2], error = function(e) NA)
+      tagList(
+        h6("LRT: metric model vs. structurally constrained model"),
+        tableOutput(session$ns("sem_struct_compare_lrt_table")),
+        if (!is.na(p_val2) && p_val2 < .05)
+          div(class = "alert alert-warning",
+              "Significant difference (p < .05): structural paths differ across groups — the grouping variable acts as a moderator.")
+        else
+          div(class = "alert alert-success",
+              "No significant difference: structural paths do not significantly differ across groups.")
+      )
+    } else p("LRT could not be computed.")
+
+    params_ui <- if (!is.null(sc$params)) {
+      tagList(
+        h6("Group-specific structural path coefficients (standardised):"),
+        DTOutput(session$ns("sem_struct_compare_params_dt"))
+      )
+    } else NULL
+
+    tagList(lrt_ui, br(), params_ui)
+  })
+
+  output$sem_struct_compare_lrt_table <- renderTable({
+    sc <- rv$invariance_result$structural_comparison
+    req(!is.null(sc), !is.null(sc$lrt))
+    as.data.frame(sc$lrt)
+  }, rownames = TRUE)
+
+  output$sem_struct_compare_params_dt <- renderDT({
+    sc <- rv$invariance_result$structural_comparison
+    req(!is.null(sc), !is.null(sc$params))
+    params <- sc$params[sc$params$op == "~", ]
+    params <- apa_format_table(params)
+    datatable(params, options = list(dom = "t", pageLength = 20), rownames = FALSE)
+  })
+
+  })
 }
