@@ -1,10 +1,11 @@
 #' @include app_init.R
 NULL
 
-moderationUI <- function() {
-  tabPanel("5 · Moderation", value = "tab_moderation",
+moderationUI <- function(id) {
+  ns <- NS(id)
+  tagList(
     br(),
-    tabsetPanel(type = "pills", id = "mod_mode_tabs",
+    tabsetPanel(type = "pills", id = ns("mod_mode_tabs"),
 
       # ── Tab A: Single Path ──────────────────────────────────────────────────
       tabPanel("Single Path", value = "mod_single",
