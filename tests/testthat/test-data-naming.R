@@ -8,6 +8,14 @@ test_that("sanitize_sem_data_names() replaces blank/NA column names with a posit
   expect_true(all(nzchar(names(out$df))))
 })
 
+test_that("sanitize_sem_data_names() de-duplicates column names that sanitize to the same id", {
+  df <- data.frame(a = 1, b = 2, c = 3, check.names = FALSE)
+  names(df) <- c("Item 1!", "Item 1?", "Item 1#")  # all three strip to "Item_1"
+  out <- sanitize_sem_data_names(df)
+  expect_equal(length(unique(names(out$df))), 3)
+  expect_true(all(grepl("^Item_1", names(out$df))))
+})
+
 test_that("sanitize_sem_data_names() prefixes an id that would start with a digit", {
   df <- data.frame(a = 1, check.names = FALSE)
   names(df) <- "1st_item"

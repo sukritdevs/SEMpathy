@@ -1,0 +1,118 @@
+# Ported from the repo-root test_recent_fixes.R (PART 2) — the single most
+# valuable regression test in the old script. Documents and guards a real
+# historical bug: for ordinal/categorical indicators, Scalar ("intercepts")
+# and Strict ("residuals") equality constraints were silent no-ops under
+# lavaan's default delta parameterization, so Scalar/Strict fit measures
+# collapsed to be numerically identical to Metric. The fix routes categorical
+# models through group.equal = "thresholds" (Scalar) and
+# parameterization = "theta" (so "residuals" is meaningful at Strict).
+#
+# Also guards the exact shape of the list this function returns, since
+# R/app_shell_server.R and R/server_moderation.R build rv$invariance_result
+# from these exact fields — an implicit interface that's otherwise
+# undocumented anywhere in the codebase.
+
+model_1f <- build_model_string(list(F1 = c("x1", "x2", "x3")))
+
+test_that("run_invariance_tests() fits all four steps for continuous indicators", {
+  df_cont <- simulate_two_group_data(400, ordinal = FALSE)
+  inv_cont <- run_invariance_tests(
+    model = model_1f, df = df_cont, group_var = "group",
+    ordinal_cols = character(0), estimator = "ML", missing_method = "listwise",
+    type = "cfa"
+  )
+  expect_true(all(vapply(inv_cont[c("config", "metric", "scalar", "strict")], inherits, logical(1), "lavaan")))
+  expect_false(inv_cont$categorical)
+})
+
+test_that("run_invariance_tests() adds real constraints at each continuous-data step (model df strictly increases)", {
+  # NOTE: lavInspect(fit, "npar")/coef() report one entry PER parameter SLOT,
+  # including a duplicate for each group's copy of a cross-group-labeled
+  # (constrained-equal) parameter — they do NOT deduplicate by label, so
+  # npar does not shrink when a group.equal constraint is added even though
+  # the constraint is real. Model df (sample moments minus TRULY independent
+  # parameters) is the correct, chi-square-test-relevant quantity to check
+  # here, and is what get_fit_indices()/summarise_invariance() actually use
+  # throughout this codebase.
+  df_cont <- simulate_two_group_data(400, ordinal = FALSE)
+  inv_cont <- run_invariance_tests(
+    model = model_1f, df = df_cont, group_var = "group",
+    ordinal_cols = character(0), estimator = "ML", missing_method = "listwise",
+    type = "cfa"
+  )
+  model_df <- vapply(inv_cont[c("config", "metric", "scalar", "strict")],
+                     function(f) lavaan::fitMeasures(f, "df"), numeric(1))
+  expect_true(all(diff(model_df) >= 0))
+  expect_gt(model_df["metric"], model_df["config"])
+  expect_gt(model_df["scalar"], model_df["metric"])
+  expect_gt(model_df["strict"], model_df["scalar"])
+})
+
+test_that("run_invariance_tests() fits all four steps for ordinal indicators, correctly flagged categorical", {
+  df_ord <- simulate_two_group_data(400, ordinal = TRUE)
+  inv_ord <- run_invariance_tests(
+    model = model_1f, df = df_ord, group_var = "group",
+    ordinal_cols = c("x1", "x2", "x3"), estimator = "WLSMV", missing_method = "listwise",
+    type = "cfa"
+  )
+  expect_true(all(vapply(inv_ord[c("config", "metric", "scalar", "strict")], inherits, logical(1), "lavaan")))
+  expect_true(inv_ord$categorical)
+})
+
+test_that("[regression] ordinal Strict step is actually fit under theta parameterization", {
+  df_ord <- simulate_two_group_data(400, ordinal = TRUE)
+  inv_ord <- run_invariance_tests(
+    model = model_1f, df = df_ord, group_var = "group",
+    ordinal_cols = c("x1", "x2", "x3"), estimator = "WLSMV", missing_method = "listwise",
+    type = "cfa"
+  )
+  expect_equal(inv_ord$strict@Options$parameterization, "theta")
+})
+
+test_that("[regression] ordinal Scalar/Strict fit measures are no longer identical to Metric (the bug this test exists for)", {
+  df_ord <- simulate_two_group_data(400, ordinal = TRUE)
+  inv_ord <- run_invariance_tests(
+    model = model_1f, df = df_ord, group_var = "group",
+    ordinal_cols = c("x1", "x2", "x3"), estimator = "WLSMV", missing_method = "listwise",
+    type = "cfa"
+  )
+  fm_metric <- lavaan::fitMeasures(inv_ord$metric, c("chisq", "df", "cfi", "rmsea"))
+  fm_scalar <- lavaan::fitMeasures(inv_ord$scalar, c("chisq", "df", "cfi", "rmsea"))
+  fm_strict <- lavaan::fitMeasures(inv_ord$strict, c("chisq", "df", "cfi", "rmsea"))
+
+  expect_false(isTRUE(all.equal(unname(fm_metric), unname(fm_scalar), tolerance = 1e-6)))
+  expect_false(isTRUE(all.equal(unname(fm_scalar), unname(fm_strict), tolerance = 1e-6)))
+  expect_gt(fm_scalar["df"], fm_metric["df"])
+  expect_gt(fm_strict["df"], fm_scalar["df"])
+})
+
+test_that("[regression] ordinal Scalar step uses group.equal='thresholds', not 'intercepts'", {
+  df_ord <- simulate_two_group_data(400, ordinal = TRUE)
+  inv_ord <- run_invariance_tests(
+    model = model_1f, df = df_ord, group_var = "group",
+    ordinal_cols = c("x1", "x2", "x3"), estimator = "WLSMV", missing_method = "listwise",
+    type = "cfa"
+  )
+  scalar_geq <- inv_ord$scalar@Options$group.equal
+  expect_true("thresholds" %in% scalar_geq)
+  expect_false("intercepts" %in% scalar_geq)
+})
+
+test_that("summarise_invariance() + the rv$invariance_result shape matches what app_shell_server.R/server_moderation.R build", {
+  df_ord <- simulate_two_group_data(400, ordinal = TRUE)
+  inv_ord <- run_invariance_tests(
+    model = model_1f, df = df_ord, group_var = "group",
+    ordinal_cols = c("x1", "x2", "x3"), estimator = "WLSMV", missing_method = "listwise",
+    type = "cfa"
+  )
+  summ_ord <- summarise_invariance(inv_ord)
+  inv_result_shape <- c(
+    summ_ord[c("fit_table", "diff_table", "fits")],
+    list(conclusion = "test", inv_level_decisions = NULL, structural_comparison = NULL,
+         group_var = "group", step_errors = summ_ord$step_errors,
+         categorical = inv_ord$categorical, model = inv_ord$model, type = inv_ord$type)
+  )
+  expect_false(is.null(inv_result_shape$categorical))
+  expect_false(is.null(inv_result_shape$group_var))
+  expect_true(is.data.frame(inv_result_shape$fit_table))
+})

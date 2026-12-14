@@ -41,12 +41,25 @@ test_that("get_orthogonal_pairs() applies fine-grained pairwise exclusions indep
   expect_true(pairs %in% c("F1__F2", "F2__F1"))
 })
 
+test_that("get_orthogonal_pairs() de-duplicates a pair flagged both ways and never pairs a factor with itself", {
+  pairs <- get_orthogonal_pairs(
+    factor_names = c("F1", "F2"),
+    factor_pair_settings = list(F1 = c("F2"), F2 = c("F1"))
+  )
+  expect_equal(length(pairs), 1)  # same pair from both directions collapses to one
+})
+
 test_that("get_orthogonal_pairs() ignores factors not present in factor_names", {
   pairs <- get_orthogonal_pairs(
     factor_names = c("F1", "F2"),
     factor_corr_settings = list(F1 = "orthogonal", Ghost = "orthogonal")
   )
   expect_true(all(grepl("^(F1|F2)__(F1|F2)$", pairs)))
+})
+
+test_that("build_orthogonal_lines() turns pair keys into lavaan ~~ 0* constraint lines", {
+  out <- build_orthogonal_lines(c("F1__F2", "F1__F3"))
+  expect_equal(out, c("F1 ~~ 0*F2", "F1 ~~ 0*F3"))
 })
 
 test_that("apa_p() formats p-values in APA style (no leading zero, '< .001' floor)", {

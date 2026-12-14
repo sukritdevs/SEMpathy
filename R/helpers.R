@@ -409,7 +409,19 @@ get_model_implied_reliability <- function(cfa_fit) {
       error = function(e) NULL))
     ave_vec     <- suppressWarnings(tryCatch(semTools::AVE(cfa_fit), error = function(e) NULL))
 
-    get_val <- function(vec, f) if (!is.null(vec) && f %in% names(vec)) unname(vec[[f]]) else NA_real_
+    # compRelSEM(..., simplify = TRUE) returns a NAMED vector when the model
+    # has 2+ factors, but silently collapses to a bare UNNAMED scalar for a
+    # single-factor model (standard R simplify-to-length-1 behavior) — the
+    # name-based lookup below would then always miss and return NA, even
+    # though the value is right there. This broke reliability display for
+    # every single-factor model, including "Per-Factor CFA" (fit one factor
+    # at a time), likely the single most common real-world case.
+    get_val <- function(vec, f) {
+      if (is.null(vec)) return(NA_real_)
+      if (length(factor_names) == 1 && is.null(names(vec)) && length(vec) == 1) return(unname(vec[[1]]))
+      if (f %in% names(vec)) return(unname(vec[[f]]))
+      NA_real_
+    }
 
     rel_df <- data.frame(
       Factor = factor_names,

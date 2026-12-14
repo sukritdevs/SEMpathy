@@ -31,6 +31,16 @@ test_that("enumerate_moderation_paths() lists a/d/b/direct paths for a serial ch
   expect_true(any(grepl("^direct: X → Y$", labels)))
 })
 
+test_that("enumerate_moderation_paths() de-duplicates identical x->y pairs across multiple mediation chains", {
+  # Two "simple" chains sharing the same direct X->Y path should only list it once.
+  paths <- enumerate_moderation_paths(list(
+    list(type = "simple", x = "X", m = "M1", y = "Y"),
+    list(type = "simple", x = "X", m = "M2", y = "Y")
+  ))
+  direct_hits <- sum(sapply(paths, function(p) p$x == "X" && p$y == "Y"))
+  expect_equal(direct_hits, 1)
+})
+
 test_that("enumerate_moderation_paths() returns an empty list for no mediation paths", {
   expect_length(enumerate_moderation_paths(list()), 0)
 })
