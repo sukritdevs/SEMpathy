@@ -277,8 +277,13 @@ server_scales <- function(server_env) {
     req(rv$reliability_results)
     div(class = "sem-card reliability-results-card",
       h4("Reliability results"),
-      p(class = "hint", "Alpha uses pairwise available data and its standard-error interval. Omega uses complete rows and a percentile bootstrap interval."),
-      DTOutput("reliability_table_inline"))
+      p(class = "hint",
+        "Alpha uses pairwise available data and its standard-error interval ",
+        tags$a(href = "https://doi.org/10.1007/BF02310555", target = "_blank", style = "color:inherit;", "(Cronbach, 1951)"),
+        ". Omega uses complete rows and a percentile bootstrap interval. Interpretation bands (acceptable/good/excellent) follow ",
+        tags$a(href = "https://doi.org/10.4324/9780203056533", target = "_blank", style = "color:inherit;", "Nunnally & Bernstein (1994)"),
+        "."),
+      DTOutput(session$ns("reliability_table_inline")))
   })
 
   output$reliability_table_inline <- renderDT({

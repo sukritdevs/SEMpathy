@@ -3068,10 +3068,16 @@ generate_apa_report <- function(rv, out_path) {
     rodriguez2016 = "Rodriguez, A., Reise, S. P., & Haviland, M. G. (2016). Evaluating bifactor models: Calculating and interpreting statistical indices. Psychological Methods, 21(2), 137–150. https://doi.org/10.1037/met0000045",
     chenwestsousa2006 = "Chen, F. F., West, S. G., & Sousa, K. H. (2006). A comparison of bifactor and second-order models of quality of life. Multivariate Behavioral Research, 41(2), 189–225. https://doi.org/10.1207/s15327906mbr4102_5",
     reisebonifay2013 = "Reise, S. P., Bonifay, W. E., & Haviland, M. G. (2013). Scoring and modeling psychological measures in the presence of multidimensionality. Journal of Personality Assessment, 95(2), 129–140. https://doi.org/10.1080/00223891.2012.725437",
-    kim2013 = "Kim, H. Y. (2013). Statistical notes for clinical researchers: Assessing normal distribution (2) using skewness and kurtosis. Restorative Dentistry & Endodontics, 38(1), 52–54. https://doi.org/10.5395/rde.2013.38.1.52"
+    kim2013 = "Kim, H. Y. (2013). Statistical notes for clinical researchers: Assessing normal distribution (2) using skewness and kurtosis. Restorative Dentistry & Endodontics, 38(1), 52–54. https://doi.org/10.5395/rde.2013.38.1.52",
+    cronbach1951 = "Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests. Psychometrika, 16(3), 297–334. https://doi.org/10.1007/BF02310555",
+    nunnallybernstein1994 = "Nunnally, J. C., & Bernstein, I. H. (1994). Psychometric theory (3rd ed.). McGraw-Hill. https://doi.org/10.4324/9780203056533"
   )
   if (!is.null(rv$normality_result) && is.data.frame(rv$normality_result) &&
       "Z_sig" %in% names(rv$normality_result)) cite("kim2013")
+  if (!is.null(rv$reliability_results) && is.data.frame(rv$reliability_results) &&
+      is.null(rv$reliability_results$Error)) {
+    cite("cronbach1951"); cite("nunnallybernstein1994")
+  }
 
   if (length(refs_used) > 0) {
     doc <- officer::body_add_break(doc)
