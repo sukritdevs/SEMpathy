@@ -1,14 +1,15 @@
 #' @include app_init.R
 NULL
 
-semUI <- function() {
-  tabPanel("4 · SEM", value = "tab_sem",
+semUI <- function(id) {
+  ns <- NS(id)
+  tagList(
     div(class = "sem-step-intro",
       span(class = "sem-eyebrow", "STEP 04 · TEST STRUCTURAL RELATIONSHIPS"),
       h3("Structural equation model"),
       p("Specify paths between your latent variables, fit the model, and review the estimates and diagram.")
     ),
-    tabsetPanel(id = "sem_subtabs", type = "pills",
+    tabsetPanel(id = ns("sem_subtabs"), type = "pills",
 
       tabPanel("Structural model", value = "sem_structural",
         fluidRow(
