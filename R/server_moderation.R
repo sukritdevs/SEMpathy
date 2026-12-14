@@ -86,11 +86,22 @@ server_moderation <- function(id, rv) {
     if (is.list(result) && !is.null(result[["error"]])) {
       showNotification(paste("modsem error:", result[["error"]]), type = "error", duration = 30)
     } else {
+      n_used <- modsem_rows_used(result)
       rv$modsem_result <- list(fit = result, method = method, model_string = mod_mdl,
-                               x = input$mod_x, z = input$mod_z, y = input$mod_y)
+                               x = input$mod_x, z = input$mod_z, y = input$mod_y,
+                               n_used = n_used, n_total = nrow(rv$df))
       rv$simple_slopes <- NULL; rv$jn_result <- NULL
-      showNotification("Latent moderation model fitted.", type = "message")
+      showNotification(paste("Latent moderation model fitted.", describe_rows_used(n_used, nrow(rv$df))),
+                       type = if (isTRUE(n_used < nrow(rv$df))) "warning" else "message", duration = 10)
     }
+  })
+
+  output$modsem_rows_ui <- renderUI({
+    result <- rv$modsem_result
+    req(result, result$n_total)
+    dropped <- !isTRUE(result$n_used >= result$n_total)
+    div(class = paste("alert", if (dropped) "alert-warning" else "alert-info"),
+        describe_rows_used(result$n_used, result$n_total))
   })
 
   output$modsem_summary <- renderPrint({
@@ -360,10 +371,11 @@ server_moderation <- function(id, rv) {
       lbl <- paths[[i]]$label; res <- results[[i]]
       if (!is.null(res$error))
         data.frame(Path=lbl, `Interaction (b)`="Error", SE=res$error, t="—", p="—", Sig="—",
-                   check.names=FALSE, stringsAsFactors=FALSE)
+                   `Rows used`="—", check.names=FALSE, stringsAsFactors=FALSE)
       else
         data.frame(Path=lbl, `Interaction (b)`=bfmt(res$est), SE=bfmt(res$se),
                    t=bfmt(res$t), p=pfmt(res$p), Sig=sig_stars(res$p),
+                   `Rows used`=if (is.na(res$n_used)) "—" else paste(res$n_used, "of", nrow(rv$df)),
                    check.names=FALSE, stringsAsFactors=FALSE)
     })
     rv$multipath_result <- do.call(rbind, tbl_rows)

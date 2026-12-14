@@ -238,10 +238,53 @@ check_reverse_coding <- function(df, scale_groups) {
   if (is.null(out) || nrow(out) == 0) NULL else out
 }
 
-reverse_item <- function(vals) {
-  mn <- min(vals, na.rm = TRUE)
-  mx <- max(vals, na.rm = TRUE)
-  mn + mx - vals
+# `low` and `high` are the ends of the response scale the user confirmed. Without them
+# the observed range is used, which is wrong when nobody chose an end category.
+reverse_item <- function(vals, low = min(vals, na.rm = TRUE), high = max(vals, na.rm = TRUE)) {
+  low + high - vals
+}
+
+# The response scale assumed for each item that is about to be reversed: the observed
+# range of all numeric items in its scale (they normally share one answer format), shown
+# to the user to confirm or correct.
+assumed_reverse_coding <- function(df, scale_groups, to_reverse) {
+  range_of <- function(cols) {
+    v <- unlist(df[, cols, drop = FALSE], use.names = FALSE)
+    v <- v[is.finite(v)]
+    if (length(v)) range(v) else c(NA_real_, NA_real_)
+  }
+  rows <- lapply(to_reverse, function(item) {
+    scale <- Filter(function(items) item %in% items, scale_groups)
+    peers <- if (length(scale)) intersect(scale[[1]], names(df)) else item
+    peers <- peers[vapply(df[peers], is.numeric, logical(1))]
+    own <- range_of(item)
+    pooled <- range_of(peers)
+    data.frame(item = item, low = pooled[1], high = pooled[2],
+               observed_low = own[1], observed_high = own[2], stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
+}
+
+# NULL when `low`-`high` can be the response scale of these values, else why not.
+reverse_range_problem <- function(vals, low, high) {
+  if (length(low) != 1L || length(high) != 1L || !is.finite(low) || !is.finite(high))
+    return("enter both the lowest and the highest answer option")
+  if (low >= high) return("the lowest answer option must be below the highest")
+  seen <- vals[is.finite(vals)]
+  if (length(seen) && (min(seen) < low || max(seen) > high))
+    return(sprintf("the data run from %s to %s, outside %s to %s",
+                   format(min(seen)), format(max(seen)), format(low), format(high)))
+  NULL
+}
+
+describe_reverse_coding <- function(low, high) {
+  if (!isTRUE(is.finite(low) && is.finite(high) && low < high)) return("")
+  if (low == round(low) && high == round(high) && high - low <= 10) {
+    old <- seq(low, high)
+    return(paste(sprintf("%s \u2192 %s", old, low + high - old), collapse = ", "))
+  }
+  sprintf("new = %s - old (so %s \u2192 %s and %s \u2192 %s)",
+          format(low + high), format(low), format(high), format(high), format(low))
 }
 
 # ── Prefix detection ──────────────────────────────────────────────────────────
@@ -692,6 +735,7 @@ compute_scale_totals <- function(df, latent_vars, type = "mean") {
   added <- character(0)
   skipped <- character(0)
   labels <- character(0)
+  notes <- character(0)
   for (nm in names(latent_vars)) {
     items <- latent_vars[[nm]]
     avail <- intersect(items, names(df))
@@ -701,6 +745,9 @@ compute_scale_totals <- function(df, latent_vars, type = "mean") {
       next
     }
     item_df <- as.matrix(df[, numeric_items, drop = FALSE])
+    answered <- rowSums(!is.na(item_df))
+    partial <- sum(answered > 0 & answered < ncol(item_df))
+    empty <- sum(answered == 0)
     add_score <- function(suffix, score) {
       requested <- lavaan_safe_name(paste0(nm, "_", suffix))
       col_name <- make.unique(c(names(df), added, requested), sep = "_")
@@ -709,6 +756,14 @@ compute_scale_totals <- function(df, latent_vars, type = "mean") {
       df[[col_name]] <<- score
       added <<- c(added, col_name)
       labels <<- c(labels, stats::setNames(paste(nm, suffix), col_name))
+      note <- if (suffix == "sum" && partial + empty > 0) {
+        sprintf("%s: blank for %d of %d rows that are missing at least one of its %d items.",
+                col_name, partial + empty, nrow(item_df), ncol(item_df))
+      } else if (suffix == "mean" && partial + empty > 0) {
+        sprintf("%s: %d of %d rows are averaged over fewer than %d items; %d rows with no answers are blank.",
+                col_name, partial, nrow(item_df), ncol(item_df), empty)
+      }
+      notes <<- c(notes, note)
     }
     if (type %in% c("mean", "both")) {
       add_score("mean", rowMeans(item_df, na.rm = TRUE))
@@ -719,7 +774,7 @@ compute_scale_totals <- function(df, latent_vars, type = "mean") {
       add_score("sum", rowSums(item_df))
     }
   }
-  list(df = df, added = added, skipped = skipped, labels = labels)
+  list(df = df, added = added, skipped = skipped, labels = labels, notes = notes)
 }
 
 # ── Descriptive statistics ────────────────────────────────────────────────────
@@ -1288,6 +1343,21 @@ run_modsem <- function(model_string, df, method, nodes = 24,
     )))
     result
   }, error = function(e) list(error = e$message))
+}
+
+# modsem drops every row with a missing value on any observed variable in the model,
+# whatever missing-data method was chosen for CFA/SEM. This is how many it kept.
+modsem_rows_used <- function(fit_obj) {
+  n <- tryCatch(as.numeric(sum(stats::nobs(fit_obj))), error = function(e) NA_real_)
+  if (length(n) == 1L && is.finite(n) && n > 0) n else NA_real_
+}
+
+describe_rows_used <- function(used, total) {
+  if (length(used) != 1L || is.na(used))
+    return(sprintf("Rows used: not reported (%d in the data). Moderation uses complete rows only.", total))
+  if (used >= total) return(sprintf("Rows used: all %d.", total))
+  sprintf("Rows used: %d of %d. %d rows with a missing value on any item in the model were left out (moderation needs complete data).",
+          used, total, total - used)
 }
 
 # Returns a cleaned character string (no EM iteration lines)
@@ -1935,6 +2005,7 @@ test_moderated_path <- function(cfa_model, df, ordinal_cols, y_var, x_var, w_var
     se  = if ("se"     %in% names(row)) row$se     else NA_real_,
     t   = if ("z"      %in% names(row)) row$z      else if ("t" %in% names(row)) row$t else NA_real_,
     p   = if ("pvalue" %in% names(row)) row$pvalue else NA_real_,
+    n_used = modsem_rows_used(result),
     fit = result  # full modsem fit object for downstream simple slopes / JN analysis
   )
 }
@@ -2943,12 +3014,20 @@ generate_replication_script <- function(rv) {
   }
 
   if (length(rv$reversed_items %||% character(0)) > 0) {
-    add(
-      "# ── 2. Reverse-code items ────────────────────────────────────────────────",
-      "reverse_item <- function(x) { mn <- min(x, na.rm = TRUE); mx <- max(x, na.rm = TRUE); mn + mx - x }",
-      sprintf("for (col in %s) df[[col]] <- reverse_item(df[[col]])", r_vec(rv$reversed_items)),
-      ""
-    )
+    ranges <- rv$reverse_ranges[intersect(rv$reversed_items, names(rv$reverse_ranges))]
+    unconfirmed <- setdiff(rv$reversed_items, names(ranges))
+    add("# ── 2. Reverse-code items ────────────────────────────────────────────────")
+    if (length(ranges)) {
+      add("# new = lowest answer option + highest answer option - old, on the confirmed response scale",
+          sprintf('df[["%s"]] <- %s - df[["%s"]]', names(ranges),
+                  vapply(ranges, function(r) format(sum(r)), character(1)), names(ranges)))
+    }
+    # Sessions saved before response scales were confirmed used the observed range.
+    if (length(unconfirmed)) {
+      add("reverse_item <- function(x) { mn <- min(x, na.rm = TRUE); mx <- max(x, na.rm = TRUE); mn + mx - x }",
+          sprintf("for (col in %s) df[[col]] <- reverse_item(df[[col]])", r_vec(unconfirmed)))
+    }
+    blank()
   }
 
   lv <- rv$latent_vars %||% list()

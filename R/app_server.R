@@ -30,6 +30,10 @@ app_server <- function(input, output, session) {
     reverse_flagged     = NULL,
     # TRUE once 'Confirm Scales' has run, so the reverse-coding boxes keep the user's picks
     reverse_confirmed   = NULL,
+    # Confirmed lowest/highest answer option of each reversed item
+    reverse_ranges      = NULL,
+    # What is missing from computed scale scores, shown under them
+    totals_notes        = character(0),
     med_paths           = list(),
     med_result          = NULL,
     totals_added        = character(0),

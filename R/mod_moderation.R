@@ -5,6 +5,11 @@ moderationUI <- function(id) {
   ns <- NS(id)
   tagList(
     br(),
+    div(class = "alert alert-info",
+      tags$b("Moderation needs complete data. "),
+      "Any row with a missing value on any item in the model is left out of these analyses,",
+      "whatever missing-data option is chosen under CFA > Configure. Results show how many rows were used."
+    ),
     tabsetPanel(type = "pills", id = ns("mod_mode_tabs"),
 
       # ── Tab A: Single Path ──────────────────────────────────────────────────
@@ -70,6 +75,7 @@ moderationUI <- function(id) {
           ),
           mainPanel(width = 8,
             h5("Latent moderation results:"),
+            uiOutput(ns("modsem_rows_ui")),
             verbatimTextOutput(ns("modsem_summary")),
             hr(),
             h5("Simple slopes"),

@@ -31,18 +31,31 @@ server_scales <- function(id, rv) {
   output$reverse_coding_ui <- renderUI({
     flagged <- rv$reverse_flagged
     if (is.null(flagged) || nrow(flagged) == 0) return(NULL)
+    data <- isolate(rv$df_original %||% rv$df)
     items_by_scale <- split(flagged$Item, flagged$Scale)
     boxes <- lapply(names(items_by_scale), function(sc) {
       items <- items_by_scale[[sc]]
+      numbers <- items[vapply(items, function(x) is.numeric(data[[x]]), logical(1))]
+      text <- setdiff(items, numbers)
+      scale_line <- if (length(numbers)) {
+        confirmed <- rv$reverse_ranges[[numbers[1]]]
+        assumed <- assumed_reverse_coding(data, isolate(scale_groups_r()), numbers[1])
+        if (is.null(confirmed)) sprintf(
+          "Assumed answer scale: %s to %s (lowest and highest answer seen in this scale). Confirm scales will ask you to check it before anything is reversed.",
+          format(assumed$low), format(assumed$high))
+        else sprintf("Confirmed answer scale: %s to %s.", format(confirmed[1]), format(confirmed[2]))
+      }
       wellPanel(style = "background:#fff8e1; border-left:4px solid #f9a825; margin-bottom:8px;",
         tags$b(paste("Potential reverse-coded items —", sc, ":")),
-        checkboxGroupInput(session$ns(card_id("reverse", sc)), NULL,
-                           choices = variable_choice_map(items, rv$variable_labels),
+        if (length(numbers)) checkboxGroupInput(session$ns(card_id("reverse", sc)), NULL,
+                           choices = variable_choice_map(numbers, rv$variable_labels),
                            selected = if (isTRUE(isolate(rv$reverse_confirmed)))
-                             intersect(items, isolate(rv$reversed_items)) else items,
+                             intersect(numbers, isolate(rv$reversed_items)) else numbers,
                            inline = TRUE),
-        tags$small(class = "hint",
-          "Checked items will be reversed (min + max - x) when you click Confirm Scales.")
+        if (length(numbers)) tags$small(class = "hint", scale_line),
+        if (length(text)) tags$small(class = "hint", style = "display:block;",
+          sprintf("Not numbers, so they cannot be reversed here (recode them first): %s.",
+                  paste(display_variable_labels(text, rv$variable_labels), collapse = ", ")))
       )
     })
     tagList(
@@ -237,23 +250,116 @@ server_scales <- function(id, rv) {
     )
   })
 
+  # ── Reverse coding waits for a yes ──────────────────────────────────────────
+  # The data only show the answers people gave, not the options they were offered, so the
+  # assumed answer scale of every item is shown, editable, before it is reversed.
+  pending_reverse <- reactiveVal(NULL)
+  asked <- 0L
+  rev_id <- function(ask, end, k) paste0("rev_", end, "_", ask, "_", k)
+
+  # What is in the boxes of the open dialog, falling back to what it was opened with.
+  entered_reverse <- function(pending) {
+    coding <- pending$coding
+    for (k in seq_len(nrow(coding))) {
+      for (end in c("low", "high")) {
+        typed <- input[[rev_id(pending$ask, end, k)]]
+        if (!is.null(typed)) coding[[end]][k] <- as.numeric(typed)
+      }
+    }
+    coding
+  }
+  reverse_problems <- function(coding) {
+    data <- rv$df_original %||% rv$df
+    lapply(seq_len(nrow(coding)), function(k)
+      reverse_range_problem(data[[coding$item[k]]], coding$low[k], coding$high[k]))
+  }
+
+  show_reverse_modal <- function(pending) {
+    coding <- pending$coding
+    rows <- lapply(seq_len(nrow(coding)), function(k) {
+      div(class = "row",
+        div(class = "col-sm-4",
+          tags$strong(display_variable_labels(coding$item[k], rv$variable_labels)), tags$br(),
+          tags$small(class = "hint", sprintf("answers in the data: %s to %s",
+                     format(coding$observed_low[k]), format(coding$observed_high[k])))),
+        div(class = "col-sm-4", numericInput(session$ns(rev_id(pending$ask, "low", k)),
+                                             "Lowest answer option", coding$low[k])),
+        div(class = "col-sm-4", numericInput(session$ns(rev_id(pending$ask, "high", k)),
+                                             "Highest answer option", coding$high[k]))
+      )
+    })
+    showModal(modalDialog(
+      title = "Please confirm the reverse coding",
+      p("This is the answer scale SEMpathy is assuming for each item. It is guessed from the answers in the data,",
+        "so it is wrong if nobody picked the lowest or the highest option. Correct the numbers if needed."),
+      rows,
+      tags$b("Each answer will be recoded like this:"),
+      uiOutput(session$ns("reverse_preview_ui")),
+      footer = tagList(modalButton("Cancel"),
+                       actionButton(session$ns("confirm_reverse_btn"), "Confirm and reverse", class = "btn-primary")),
+      size = "l", easyClose = FALSE
+    ))
+  }
+
+  output$reverse_preview_ui <- renderUI({
+    pending <- pending_reverse()
+    req(pending)
+    coding <- entered_reverse(pending)
+    problems <- reverse_problems(coding)
+    tags$ul(lapply(seq_len(nrow(coding)), function(k) {
+      tags$li(tags$strong(coding$item[k]), ": ",
+        if (is.null(problems[[k]])) describe_reverse_coding(coding$low[k], coding$high[k])
+        else tags$span(class = "text-danger", problems[[k]]))
+    }))
+  })
+
   observeEvent(input$confirm_scales_btn, {
     sg <- scale_groups_r()
     if (length(sg) == 0 && length(rv$custom_lvs) == 0) {
       showNotification("No scales detected.", type = "warning"); return()
     }
+    data <- rv$df_original %||% rv$df
+    ticked <- unlist(lapply(names(sg), function(prefix) input[[card_id("reverse", prefix)]]))
+    ticked <- unique(as.character(ticked))
+    ticked <- ticked[vapply(ticked, function(x) is.numeric(data[[x]]), logical(1))]
+    if (!length(ticked)) return(apply_scales(list()))
 
+    coding <- assumed_reverse_coding(data, sg, ticked)
+    for (k in seq_len(nrow(coding))) {
+      confirmed <- rv$reverse_ranges[[coding$item[k]]]
+      if (!is.null(confirmed)) { coding$low[k] <- confirmed[1]; coding$high[k] <- confirmed[2] }
+    }
+    asked <<- asked + 1L
+    pending <- list(ask = asked, coding = coding)
+    pending_reverse(pending)
+    show_reverse_modal(pending)
+  })
+
+  observeEvent(input$confirm_reverse_btn, {
+    pending <- pending_reverse()
+    req(pending)
+    coding <- entered_reverse(pending)
+    problems <- reverse_problems(coding)
+    bad <- which(!vapply(problems, is.null, logical(1)))
+    if (length(bad)) {
+      showNotification(paste("Check the answer scale.", paste0(coding$item[bad], ": ", unlist(problems[bad]), collapse = "; ")),
+                       type = "error", duration = 10)
+      return()
+    }
+    pending_reverse(NULL)
+    removeModal()
+    apply_scales(stats::setNames(
+      lapply(seq_len(nrow(coding)), function(k) as.numeric(c(coding$low[k], coding$high[k]))), coding$item))
+  })
+
+  # `ranges`: the confirmed lowest and highest answer option of each item to reverse.
+  apply_scales <- function(ranges) {
+    sg <- scale_groups_r()
     # Always start from the original data so repeated confirms don't double-reverse
     df <- rv$df_original %||% rv$df
-    reversed <- character(0)
-    for (prefix in names(sg)) {
-      to_rev <- input[[card_id("reverse", prefix)]]
-      for (col in to_rev) if (col %in% names(df)) {
-        df[[col]] <- reverse_item(df[[col]])
-        reversed  <- c(reversed, col)
-      }
-    }
-    rv$reversed_items <- reversed
+    for (col in names(ranges)) df[[col]] <- reverse_item(df[[col]], ranges[[col]][1], ranges[[col]][2])
+    rv$reversed_items <- as.character(names(ranges))
+    rv$reverse_ranges <- ranges
     rv$reverse_confirmed <- TRUE
 
     lv_new <- list(); lv_parents <- list(); cards <- isolate(rv$scale_cards) %||% list()
@@ -331,6 +437,7 @@ server_scales <- function(id, rv) {
       df[scores] <- rv$df[scores]
     } else if (length(scores)) {
       rv$totals_added <- character(0)
+      rv$totals_notes <- character(0)
       showNotification("Scales or data changed, so the computed scale scores were removed. Compute them again.",
                        type = "warning", duration = 10)
     }
@@ -343,7 +450,7 @@ server_scales <- function(id, rv) {
     rv$factor_extras <- list()
     rv$cfa_fit       <- NULL
     showNotification(sprintf("%d latent variable(s) confirmed. Click 'Calculate Reliability' or proceed to next step.", length(lv_new)), type = "message")
-  })
+  }
 
   observeEvent(input$calc_reliability_btn, {
     req(rv$latent_vars, rv$df)
@@ -549,6 +656,7 @@ server_scales <- function(id, rv) {
     }
     rv$df <- result$df
     rv$totals_added <- unique(c(rv$totals_added, result$added))
+    rv$totals_notes <- unique(c(rv$totals_notes, result$notes))
     rv$variable_labels <- c(rv$variable_labels, result$labels)
     if (length(result$skipped)) {
       showNotification(paste("Skipped measures with fewer than two numeric items:",
@@ -559,6 +667,13 @@ server_scales <- function(id, rv) {
       sprintf("Added %d score column(s).", length(result$added)),
       type = "message", duration = 8
     )
+  })
+
+  output$totals_missing_ui <- renderUI({
+    notes <- rv$totals_notes
+    if (!length(notes) || !length(rv$totals_added)) return(NULL)
+    div(class = "alert alert-warning", tags$b("Missing answers in these scores:"),
+        tags$ul(lapply(notes, tags$li)))
   })
 
   output$totals_preview_table <- renderDT({

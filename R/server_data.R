@@ -18,7 +18,7 @@ server_data <- function(id, rv) {
       hof_definitions = list(), factor_corr_settings = list(), cor_hypotheses = list(),
       lv_expanded = character(0), dim_compare = NULL, reversed_items = character(0),
       factor_pair_settings = list(), reverse_flagged = NULL, reverse_confirmed = NULL, lrt_result = NULL,
-      scale_cards = NULL,
+      scale_cards = NULL, reverse_ranges = NULL, totals_notes = character(0),
       variable_labels = character(0)
     )
     for (name in names(defaults)) rv[[name]] <- defaults[[name]]

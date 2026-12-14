@@ -223,8 +223,10 @@ test_that("a second 'Confirm Scales' keeps reverse-coded items reversed", {
   shiny::testServer(server_scales, args = list(rv = rv), {
     session$flushReact()
     session$setInputs(reverse_q = rv$reverse_flagged$Item, confirm_scales_btn = 1)
+    session$setInputs(confirm_reverse_btn = 1)
     expect_gt(stats::cor(rv$df$q1, rv$df$q4), 0)
     session$setInputs(reverse_q = as.character(rv$reverse_flagged$Item), confirm_scales_btn = 2)
+    session$setInputs(confirm_reverse_btn = 2)
     expect_gt(stats::cor(rv$df$q1, rv$df$q4), 0)
   })
 })

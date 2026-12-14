@@ -71,6 +71,10 @@ scalesUI <- function(id) {
               uiOutput(ns("totals_lv_list_ui")),
               radioButtons(ns("totals_type"), "Score type",
                 choices = c("Mean" = "mean", "Sum" = "sum", "Both" = "both"), selected = "mean"),
+              p(class = "hint", tags$b("Missing answers. "),
+                "A sum is left blank for anyone who skipped even one item of that measure, because adding",
+                "fewer items gives a lower total that cannot be compared with a full one. Blank means",
+                "no score, not zero. A mean uses the items the person did answer."),
               actionButton(ns("compute_totals_btn"), "Compute and add scores", class = "btn-success btn-block"),
               br(),
               downloadButton(ns("download_totals_btn"), "Download updated data", class = "btn-default btn-block")
@@ -82,6 +86,7 @@ scalesUI <- function(id) {
                 div(h4("New score columns"), p(class = "hint", "Review the computed columns before continuing.")),
                 actionButton(ns("goto_desc_btn"), "Continue to descriptives", class = "btn-primary btn-sm")
               ),
+              uiOutput(ns("totals_missing_ui")),
               DTOutput(ns("totals_preview_table"))
             )
           )
