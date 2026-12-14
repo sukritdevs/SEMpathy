@@ -49,3 +49,24 @@ test_that("variable_choice_map() shows the label with the raw id in brackets whe
   expect_match(names(out)[1], "\\[x1\\]$")
   expect_equal(names(out)[2], "x2")  # label == id, no brackets appended
 })
+
+test_that("migrate_sem_project_state() remaps latent_vars/ordinal_cols and wipes fitted models when names actually change", {
+  df <- data.frame(a = 1, b = 2, check.names = FALSE)
+  names(df) <- c("Item One!", "Item Two!")
+  snapshot <- list(
+    df = df,
+    latent_vars = list(F1 = c("Item One!", "Item Two!")),
+    ordinal_cols = c("Item One!"),
+    cfa_fit = "pretend-fitted-object",
+    sem_fit = "pretend-fitted-object"
+  )
+  result <- migrate_sem_project_state(snapshot)
+  expect_true(result$names_changed)
+  new_names <- names(result$snapshot$df)
+  expect_setequal(result$snapshot$latent_vars$F1, new_names)
+  expect_true(result$snapshot$ordinal_cols %in% new_names)
+  # Downstream fitted models must be wiped since their lavaan syntax
+  # referenced the OLD column names and would silently be wrong otherwise.
+  expect_null(result$snapshot$cfa_fit)
+  expect_null(result$snapshot$sem_fit)
+})
