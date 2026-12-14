@@ -1,13 +1,13 @@
 #' @include app_init.R
 NULL
 
-server_dimensionality <- function(server_env) {
-  eval(substitute({
+server_dimensionality <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
   # ── Tab 3⑤: Dimensionality / model comparison ─────────────────────────────
 
   output$dim_subfactor_select_ui <- renderUI({
     req(rv$latent_vars)
-    checkboxGroupInput("dim_subfactors", "Sub-factors to compare (select ≥ 2):",
+    checkboxGroupInput(session$ns("dim_subfactors"), "Sub-factors to compare (select ≥ 2):",
                        choices = names(rv$latent_vars), inline = TRUE)
   })
 
@@ -263,5 +263,5 @@ server_dimensionality <- function(server_env) {
     }
   )
 
-  }), envir = server_env)
+  })
 }
