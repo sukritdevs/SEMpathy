@@ -349,6 +349,22 @@ server_cfa <- function(id, rv) {
     mdl
   }
 
+  # rv holds the Configure-tab choices for every later fit. Without this, changing the
+  # estimator or missing-data option and clicking "Fit" silently used the previous one.
+  observeEvent(input$estimator_choice, { rv$estimator <- input$estimator_choice }, ignoreInit = TRUE)
+  observeEvent(input$missing_choice,   { rv$missing_choice <- input$missing_choice }, ignoreInit = TRUE)
+  observeEvent(input$factor_structure, {
+    rv$orthogonal   <- identical(input$factor_structure, "orthogonal")
+    rv$higher_order <- identical(input$factor_structure, "higher_order")
+  }, ignoreInit = TRUE)
+  # ...and the reverse direction, for a restored project or session.
+  observeEvent(rv$estimator, updateRadioButtons(session, "estimator_choice", selected = rv$estimator))
+  observeEvent(rv$missing_choice, updateRadioButtons(session, "missing_choice", selected = rv$missing_choice))
+  observeEvent(list(rv$orthogonal, rv$higher_order), {
+    updateRadioButtons(session, "factor_structure", selected = if (isTRUE(rv$orthogonal)) "orthogonal"
+                       else if (isTRUE(rv$higher_order)) "higher_order" else "correlated")
+  }, ignoreInit = TRUE)
+
   observeEvent(input$carry_to_joint_btn, {
     req(rv$latent_vars)
     rv$estimator      <- input$estimator_choice %||% "WLSMV"
@@ -625,10 +641,10 @@ server_cfa <- function(id, rv) {
     decs <- rv$invariance_result$inv_level_decisions
     is_cat <- isTRUE(rv$invariance_result$categorical)
     descs_local <- if (is_cat) list(
-      Configural = "Same factor structure across groups; loadings/thresholds may differ.",
+      Configural = "Same factor structure across groups; loadings, thresholds and intercepts may differ.",
       Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
-      Scalar     = "Loadings and thresholds equal; latent mean comparisons valid.",
-      Strict     = "Loadings, thresholds, and residual variances all equal across groups."
+      Scalar     = "Loadings, thresholds and intercepts equal; latent mean comparisons valid.",
+      Strict     = "Loadings, thresholds, intercepts, and residual variances all equal across groups."
     ) else list(
       Configural = "Same factor structure across groups; loadings/intercepts may differ.",
       Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
@@ -637,8 +653,8 @@ server_cfa <- function(id, rv) {
     )
     param_note <- if (is_cat)
       div(class = "alert alert-info", style = "font-size:0.85em; padding:6px 10px;",
-        "Ordinal/categorical indicators detected: Scalar constrains ", tags$b("thresholds"),
-        " (not intercepts), and Strict uses ", tags$b("'theta' parameterization"),
+        "Ordinal/categorical indicators detected: Scalar constrains ", tags$b("thresholds and intercepts"),
+        ", and Strict uses ", tags$b("'theta' parameterization"),
         " so residual variances are meaningfully constrained ",
         tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
                style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"), ".")
@@ -678,7 +694,7 @@ server_cfa <- function(id, rv) {
     level_cards <- make_inv_level_cards(decs)
     crit_note   <- div(class = "alert alert-warning", style = "font-size:0.85em; padding:6px 10px;",
       tags$b("Decision criteria:"),
-      " Verdict is based on |ΔCFI| > .01 (Cheung & Rensvold, 2002) and ΔRMSEA > .015 (Chen, 2007). ",
+      " A step is rejected if CFI drops by more than .01 (Cheung & Rensvold, 2002) or ΔRMSEA > .015 (Chen, 2007). ",
       tags$b("Δχ² p-value is NOT used for the verdict"), " — it is shown for completeness only, ",
       "as it is sensitive to sample size."
     )

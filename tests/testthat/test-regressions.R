@@ -1,0 +1,245 @@
+# One test per defect found in the 2026-12-14 testing pass. Each states what used to
+# happen; all use simulated data with a known answer.
+
+# Ordinal items on one factor; `dif` shifts items 1-2 in group b, `mean_diff` shifts the factor.
+sim_dif <- function(dif = 0, mean_diff = 0, n = 800, seed = 5) {
+  set.seed(seed)
+  g <- rep(c("a", "b"), each = n)
+  f <- rnorm(2 * n) + ifelse(g == "b", mean_diff, 0)
+  d <- as.data.frame(sapply(c(.8, .75, .7, .65, .7, .75), function(l) l * f + rnorm(2 * n, sd = sqrt(1 - l^2))))
+  names(d) <- paste0("x", 1:6)
+  d$x1 <- d$x1 + ifelse(g == "b", dif, 0)
+  d$x2 <- d$x2 + ifelse(g == "b", dif, 0)
+  d[] <- lapply(d, function(v) as.integer(cut(v, c(-Inf, -.8, 0, .8, 1.6, Inf))))
+  d$g <- g
+  d
+}
+run_inv <- function(d) suppressWarnings(run_invariance_tests(
+  "F =~ x1+x2+x3+x4+x5+x6", d, "g", paste0("x", 1:6), "WLSMV", "listwise"))
+
+test_that("ordinal invariance rejects scalar invariance for biased items (was reported as Strict)", {
+  summ <- suppressWarnings(summarise_invariance(run_inv(sim_dif(dif = 1, mean_diff = .3))))
+  expect_equal(interpret_invariance(summ$diff_table)$supported, "Metric")
+})
+
+test_that("ordinal invariance still passes when only the latent mean differs", {
+  inv <- run_inv(sim_dif(mean_diff = .8))
+  summ <- suppressWarnings(summarise_invariance(inv))
+  expect_equal(interpret_invariance(summ$diff_table)$supported, "Strict")
+  pt <- lavaan::parTable(inv$scalar)
+  expect_gt(pt$est[pt$op == "~1" & pt$lhs == "F" & pt$group == 2], .5)
+})
+
+test_that("ordinal invariance steps fit for binary and three-category items", {
+  for (k in 2:3) {
+    d <- sim_dif()
+    d[paste0("x", 1:6)] <- lapply(d[paste0("x", 1:6)], function(v)
+      if (k == 2) as.integer(v > 2) else as.integer(cut(v, c(0, 1, 3, 5))))
+    summ <- suppressWarnings(summarise_invariance(run_inv(d)))
+    expect_false(any(summ$fit_table$Status == "FAILED"))
+  }
+})
+
+test_that("a CFI increase is not treated as non-invariance", {
+  dt <- data.frame(Comparison = "Configural → Metric", "ΔCFI" = .02, "ΔRMSEA" = -.01,
+                   "p(Δχ²)" = "< .001", check.names = FALSE)
+  out <- interpret_invariance(dt)$level_decisions$Metric
+  expect_equal(out$status, "supported")
+  expect_match(out$reason, "p < .001", fixed = TRUE)   # was printed as "p = .001"
+})
+
+test_that("ordinal and higher-order reliability is computed, not blank", {
+  sim <- simulate_bifactor_data()
+  fits <- fit_dimensionality_set(sim)
+
+  corr <- get_model_implied_reliability(fits$Correlated)
+  expect_false(anyNA(corr[["ω_t (total)"]]))
+  # agrees with semTools on the latent-response scale, where semTools does work
+  ref <- suppressWarnings(semTools::compRelSEM(fits$Correlated, obs.var = FALSE, ord.scale = FALSE, simplify = TRUE))
+  expect_equal(corr[["ω_h (hierarchical)"]], unname(round(unlist(ref)[corr$Factor], 3)), tolerance = .002)
+
+  so <- get_model_implied_reliability(fits$SecondOrder)
+  sub <- so$Factor %in% names(sim$items)
+  # a subscale's own reliability, the same as in the correlated model (semTools gave .38-.51)
+  expect_equal(so[["ω_h (hierarchical)"]][sub], corr[["ω_h (hierarchical)"]], tolerance = .005)
+  expect_true(all(so[["ω from higher-order factor"]][sub] < so[["ω_h (hierarchical)"]][sub]))
+  expect_false(is.na(so[["ω_h (hierarchical)"]][so$Factor == "Higher"]))
+})
+
+test_that("single-factor ordinal reliability stays within 0-1 (omega was 1.37)", {
+  sim <- simulate_bifactor_data()
+  fit <- fit_cfa(build_model_string(sim$items[1]), sim$df, names(sim$df), "WLSMV", "pairwise")
+  out <- get_model_implied_reliability(fit)
+  ref <- suppressWarnings(semTools::compRelSEM(fit, obs.var = FALSE, ord.scale = FALSE, simplify = TRUE))
+  expect_equal(out[["ω_h (hierarchical)"]], round(as.numeric(unlist(ref)), 3), tolerance = .002)
+})
+
+test_that("the normality table renders (styling used the pre-rename column names)", {
+  set.seed(1)
+  rv <- shiny::reactiveValues(df = data.frame(a = rnorm(100), b = rnorm(100)), variable_labels = character(0),
+                              latent_vars = list(), custom_lvs = list(), hidden_vars = character(0),
+                              lv_expanded = character(0), totals_added = character(0))
+  shiny::testServer(server_scales, args = list(rv = rv), {
+    session$setInputs(desc_vars = c("a", "b"), run_desc_btn = 1)
+    expect_no_error(output$normality_table)
+  })
+})
+
+test_that("reliability handles mixed ordinal and continuous items", {
+  sim <- simulate_bifactor_data(ordinal = FALSE)
+  d <- sim$df
+  d$x1 <- as.integer(cut(d$x1, c(-Inf, -.5, .5, Inf)))
+  fit <- suppressWarnings(fit_cfa(build_model_string(sim$items), d, "x1", "WLSMV", "listwise"))
+  out <- get_model_implied_reliability(fit)
+  expect_false(anyNA(out[["ω_t (total)"]]))
+  expect_match(out$Scale[1], "Mixed")
+})
+
+test_that("correlation p-values use the pairwise N (p was .0003 where the truth is .32)", {
+  set.seed(2)
+  d <- data.frame(a = rnorm(500)); d$b <- .3 * d$a + rnorm(500); d$a[41:500] <- NA
+  out <- get_correlations(d, c("a", "b"))
+  expect_equal(out$p[1, 2], stats::cor.test(d$a, d$b)$p.value)
+})
+
+test_that("a sum score is missing when any item is missing (was 0 for an empty row)", {
+  d <- data.frame(a = c(5, NA, NA), b = c(5, 5, NA), c = c(5, 5, NA))
+  out <- compute_scale_totals(d, list(S = names(d)), "both")$df
+  expect_equal(out$S_sum, c(15, NA, NA))
+  expect_equal(out$S_mean, c(5, 5, NA))
+})
+
+test_that("omega does not silently reverse a negatively keyed item", {
+  set.seed(4); f <- rnorm(400)
+  d <- data.frame(q1 = .8 * f + rnorm(400, sd = .6), q2 = .8 * f + rnorm(400, sd = .6),
+                  q3 = .8 * f + rnorm(400, sd = .6), q4 = -.8 * f + rnorm(400, sd = .6))
+  expect_silent(out <- run_reliability(d, list(q = names(d))))
+  # composite of three positive and one negative item: (3*.8 - .8)^2 / ((3*.8 - .8)^2 + 4*.36) = .64
+  expect_equal(out$Omega, .64, tolerance = .05)   # was .87
+  expect_match(out$Note, "reverse-code")
+})
+
+test_that("column and factor names that are R reserved words still fit", {
+  renamed <- sanitize_sem_data_names(data.frame("if" = 1:3, "NA" = 1:3, "for" = 1:3, check.names = FALSE))
+  expect_equal(names(renamed$df), c("if_", "NA_", "for_"))
+  expect_equal(lavaan_safe_name("TRUE"), "TRUE_")
+})
+
+test_that("covariance lines are neither cycles nor regression equations", {
+  expect_false(model_has_cycle("A =~ x1+x2\nB ~ A\nA ~~ 0*B"))
+  expect_true(model_has_cycle("y ~ a\na ~ y"))
+  expect_equal(inject_interaction("A ~~ 0*B\nA ~ X", "A", "X", "Z"), "A ~~ 0*B\nA ~ X + Z + X:Z")
+})
+
+test_that("paths into or out of a higher-order factor are listed", {
+  sim <- simulate_bifactor_data(sizes = c(3, 3, 3, 3), ordinal = FALSE)
+  model <- paste0(build_model_string(sim$items[1:3]), "\nH =~ S1+S2+S3\nS4 =~ x10+x11+x12\nH ~ S4")
+  fit <- suppressWarnings(fit_sem_model(model, sim$df, character(0), "ML", "listwise"))
+  expect_equal(get_sem_paths(fit, names(sim$items))$Path, "H ~ S4")
+})
+measurement <- "X =~ x1+x2+x3\nZ =~ z1+z2+z3\nY =~ y1+y2+y3"
+
+test_that("the replication script runs on the raw file, ordinal items and all", {
+  sim <- simulate_bifactor_data()
+  raw <- sim$df; names(raw) <- paste("Anx item", seq_along(raw), "(1-4)")
+  set.seed(2); raw$Gender <- sample(c("m", "f"), nrow(raw), TRUE)
+  dir <- tempfile("rep_"); dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE))
+  utils::write.csv(raw, file.path(dir, "raw.csv"), row.names = FALSE)
+
+  df <- sanitize_sem_data_names(read_data_file(file.path(dir, "raw.csv")))$df
+  lv <- list(Factor_A = names(df)[1:3], B = names(df)[4:7], C = names(df)[8:10])
+  ord <- names(df)[1:10]
+  model <- paste0(build_model_string(lv), "\nH =~ Factor_A + B + C")
+  fit <- fit_cfa(model, df, ord, "WLSMV", "pairwise")
+  rv <- list(df = df, ordinal_cols = ord, latent_vars = lv, cfa_model = model, cfa_fit = fit,
+             estimator = "WLSMV", missing_choice = "pairwise", totals_added = c("Factor_A_mean", "B_sum"),
+             reliability_results = data.frame(Factor = "B"), desc_result = data.frame(Variable = ord[1:3]),
+             dim_compare = list(models = build_dimensionality_models(lv), subfactor_items = lv),
+             invariance_result = list(group_var = "Gender", categorical = TRUE, model = model, type = "cfa"))
+  script <- sub('# df <- read.csv\\("your_data.csv", check.names = FALSE\\)',
+                'df <- read.csv("raw.csv", check.names = FALSE)', generate_replication_script(rv))
+  writeLines(script, file.path(dir, "rep.R"))
+  old <- setwd(dir); on.exit(setwd(old), add = TRUE, after = FALSE)
+  status <- system2(file.path(R.home("bin"), "Rscript"), "rep.R", stdout = "rep.log", stderr = "rep.log")
+  log <- readLines("rep.log")
+  expect_equal(status, 0L, info = paste(utils::tail(log, 15), collapse = "\n"))
+})
+
+test_that("a second 'Confirm Scales' keeps reverse-coded items reversed", {
+  set.seed(1); f <- rnorm(300)
+  item <- function(s = 1) as.integer(cut(s * .8 * f + rnorm(300, sd = .6), c(-Inf, -1, -.3, .3, 1, Inf)))
+  d <- data.frame(q1 = item(), q2 = item(), q3 = item(), q4 = item(-1), q5r = item(-1))
+  rv <- shiny::reactiveValues(df = d, df_original = d, latent_vars = list(), custom_lvs = list(),
+                              hidden_vars = character(0), lv_expanded = character(0))
+  shiny::testServer(server_scales, args = list(rv = rv), {
+    session$flushReact()
+    session$setInputs(reverse_q = rv$reverse_flagged$Item, confirm_scales_btn = 1)
+    expect_gt(stats::cor(rv$df$q1, rv$df$q4), 0)
+    session$setInputs(reverse_q = as.character(rv$reverse_flagged$Item), confirm_scales_btn = 2)
+    expect_gt(stats::cor(rv$df$q1, rv$df$q4), 0)
+  })
+})
+
+test_that("Confirm Scales makes factor names valid and unique, and drops stale results", {
+  set.seed(1)
+  d <- as.data.frame(replicate(6, sample(1:5, 100, TRUE))); names(d) <- c(paste0("q", 1:3), paste0("w", 1:3))
+  rv <- shiny::reactiveValues(df = d, df_original = d, latent_vars = list(), custom_lvs = list(),
+                              hidden_vars = character(0), lv_expanded = character(0))
+  shiny::testServer(server_scales, args = list(rv = rv), {
+    rv$sem_fit <- "old"; rv$dim_compare <- list(1)
+    session$setInputs(lv_name_1 = "My Anxiety", lv_name_2 = "My_Anxiety", confirm_scales_btn = 1)
+    expect_equal(names(rv$latent_vars), c("My_Anxiety", "My_Anxiety_1"))
+    expect_null(rv$sem_fit)
+    expect_null(rv$dim_compare)
+    rv$sem_fit <- "new"
+    session$setInputs(confirm_scales_btn = 2)   # nothing changed, so results are kept
+    expect_equal(rv$sem_fit, "new")
+  })
+})
+
+test_that("the estimator chosen on Configure is the one the joint model is fitted with", {
+  set.seed(1); f <- rnorm(200); g <- .5 * f + rnorm(200)
+  d <- data.frame(replicate(3, f + rnorm(200)), replicate(3, g + rnorm(200))); names(d) <- paste0("v", 1:6)
+  rv <- shiny::reactiveValues(df = d, latent_vars = list(A = names(d)[1:3], B = names(d)[4:6]),
+                              ordinal_cols = character(0), estimator = "WLSMV", missing_choice = "pairwise",
+                              factor_fits = list(), factor_extras = list(), cfa_model = "", cfa_extra = character(0),
+                              hof_definitions = list(), factor_corr_settings = list(), factor_pair_settings = list())
+  shiny::testServer(server_cfa, args = list(rv = rv), {
+    session$setInputs(estimator_choice = "WLSMV", missing_choice = "pairwise", factor_structure = "correlated",
+                      carry_to_joint_btn = 1)
+    session$setInputs(estimator_choice = "ML")
+    session$setInputs(cfa_syntax_edit = rv$cfa_model, fit_joint_btn = 1)
+    expect_equal(lavaan::lavInspect(rv$cfa_fit, "options")$estimator, "ML")
+  })
+})
+
+test_that("the Word report includes dimensionality results without a joint CFA", {
+  sim <- simulate_bifactor_data()
+  fits <- fit_dimensionality_set(sim)
+  table <- get_dimensionality_fit_table(fits)
+  lrt <- run_dimensionality_lrt(fits)
+  rv <- list(df = sim$df, latent_vars = sim$items, ordinal_cols = names(sim$df),
+             dim_compare = list(fit_table = table, lrt_table = lrt, puc = .73,
+                                ecv_result = list(overall = .48),
+                                verdict = interpret_dimensionality(table, lrt, .48, .73, .6)))
+  out <- tempfile(fileext = ".docx"); on.exit(unlink(out))
+  generate_apa_report(rv, out)
+  text <- officer::docx_summary(officer::read_docx(out))$text
+  expect_true(any(grepl("Dimensionality", text)))
+})
+
+test_that("mediation chains that share a path can be fitted together", {
+  set.seed(3); n <- 400
+  x <- rnorm(n); m <- .5 * x + rnorm(n); w <- .3 * x + .3 * m + rnorm(n); y <- .4 * w + .2 * m + rnorm(n)
+  mk <- function(l, p) { d <- as.data.frame(sapply(1:3, function(i) .8 * l + rnorm(n, sd = .6))); names(d) <- paste0(p, 1:3); d }
+  d <- cbind(mk(x, "x"), mk(m, "m"), mk(w, "w"), mk(y, "y"))
+  model <- "X =~ x1+x2+x3\nM =~ m1+m2+m3\nW =~ w1+w2+w3\nY =~ y1+y2+y3"
+  paths <- list(list(type = "parallel", x = "X", ms = c("M", "W"), y = "Y"),
+                list(type = "serial", x = "X", m1 = "M", m2 = "W", y = "Y"),
+                list(type = "simple", x = "X", m = "M", y = "W"))
+  out <- run_mediation_sem(model, d, character(0), "ML", "listwise", paths, use_bootstrap = FALSE)
+  expect_null(out$error)
+  expect_false(anyNA(out$table$Estimate))
+  expect_true(all(c("ind1_1", "ind1_2", "ind_serial2", "ind3") %in% out$table$Effect))
+})

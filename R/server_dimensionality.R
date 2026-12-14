@@ -71,6 +71,11 @@ server_dimensionality <- function(id, rv) {
       showNotification("All 4 models failed to fit — see warnings above.", type = "error"); return()
     }
 
+    stuck <- names(fits)[!vapply(fits, lavaan::lavInspect, logical(1), "converged")]
+    if (length(stuck))
+      showNotification(paste("Did not converge (no fit indices or tests involving these):",
+                             paste(stuck, collapse = ", ")), type = "warning", duration = 20)
+
     fit_table <- get_dimensionality_fit_table(fits)
     lrt_table <- run_dimensionality_lrt(fits)
 
@@ -156,7 +161,7 @@ server_dimensionality <- function(id, rv) {
   output$dim_interpretation_ui <- renderUI({
     req(rv$dim_compare)
     v       <- rv$dim_compare$verdict
-    ecv     <- if (!is.null(rv$dim_compare$ecv_result)) rv$dim_compare$ecv_result$overall else NA_real_
+    ecv     <- rv$dim_compare$ecv_result$overall %||% NA_real_   # absent if the bifactor failed
     puc     <- rv$dim_compare$puc %||% NA_real_
     omega_h <- rv$dim_compare$omega_h %||% NA_real_
     n_sub   <- length(rv$dim_compare$subfactor_items)
