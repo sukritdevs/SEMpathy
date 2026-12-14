@@ -1,4 +1,11 @@
 
+test_that("sanitize_sem_data_names() prefixes an id that would start with a digit", {
+  df <- data.frame(a = 1, check.names = FALSE)
+  names(df) <- "1st_item"
+  out <- sanitize_sem_data_names(df)
+  expect_match(names(out$df), "^[A-Za-z_]")
+})
+
 test_that("detect_ordinal_candidates() flags numeric columns with 2-7 distinct values and excludes constants/continuous columns", {
   df <- data.frame(
     binary = c(0, 1, 0, 1, 1, 0, 1, 0),
