@@ -14,3 +14,22 @@ test_that("slugify_project_name() lowercases, hyphenates, and trims a human-ente
   expect_equal(slugify_project_name("  Spaced Out  "), "spaced-out")
   expect_equal(slugify_project_name("Café Study"), "caf-study")  # non-ASCII + space collapse to one hyphen
 })
+
+test_that("project_file_wrap() prefers the explicit name argument over snapshot$project_name", {
+  out <- project_file_wrap(list(project_name = "From Snapshot", df = 1), name = "Explicit Name")
+  expect_equal(out$format, "sempathy-project")
+  expect_equal(out$version, 1L)
+  expect_equal(out$name, "Explicit Name")
+  expect_true(inherits(out$saved_at, "POSIXct"))
+  expect_equal(out$snapshot$df, 1)
+})
+
+test_that("project_file_wrap() falls back to snapshot$project_name when no explicit name is given", {
+  out <- project_file_wrap(list(project_name = "From Snapshot"))
+  expect_equal(out$name, "From Snapshot")
+})
+
+test_that("project_file_wrap() name is NULL when neither an explicit name nor snapshot$project_name is available", {
+  out <- project_file_wrap(list(df = 1))
+  expect_null(out$name)
+})

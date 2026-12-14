@@ -17,3 +17,9 @@ test_that("apa_format_table() rounds numeric columns to 3 decimals and APA-forma
 test_that("evaluate_fit() treats NA fit indices as failing that criterion, not as passing", {
   expect_equal(evaluate_fit(list(cfi = NA_real_, rmsea = NA_real_, srmr = NA_real_)), "POOR")
 })
+
+test_that("inject_interaction() adds missing main-effect predictors (x_var/z_var) before the interaction term", {
+  model <- "Y ~ M"  # neither X nor W present yet
+  out <- inject_interaction(model, outcome = "Y", x_var = "X", z_var = "W")
+  expect_match(out, "Y ~ M \\+ X \\+ W \\+ X:W")
+})

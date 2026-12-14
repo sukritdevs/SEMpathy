@@ -158,30 +158,32 @@ cfaUI <- function(id) {
               tags$small(class = "hint",
                 "Edit directly or use 'Sync from scales' to regenerate."),
               br(), br(),
-              textAreaInput("cfa_syntax_edit", NULL, value = "", rows = 12, width = "100%"),
-              fluidRow(
-                column(6, actionButton("sync_cfa_syntax_btn", "Sync from scales",
-                                       class = "btn-default btn-sm btn-block")),
-                column(6, actionButton("fit_joint_btn", "Fit Joint CFA",
-                                       class = "btn-success btn-block"))
-              ),
+              textAreaInput(ns("cfa_syntax_edit"), NULL, value = "", rows = 12, width = "100%"),
+              # Stacked full-width, not a 6/6 fluidRow: this panel's own column
+              # (column(4) of the page) only leaves ~75px per half — enough for
+              # neither label without wrapping onto one word per line.
+              actionButton(ns("sync_cfa_syntax_btn"), "Sync from scales",
+                           class = "btn-default btn-sm btn-block"),
               br(),
-              actionButton("run_mi_joint_btn", "Add Top MI Suggestion",
+              actionButton(ns("fit_joint_btn"), "Fit Joint CFA",
+                           class = "btn-success btn-block"),
+              br(),
+              actionButton(ns("run_mi_joint_btn"), "Add Top MI Suggestion",
                            class = "btn-warning btn-block"),
               hr(),
               h6("Joint modification indices:"),
-              DTOutput("joint_mi_table")
+              DTOutput(ns("joint_mi_table"))
             )
           ),
           column(8,
             h5("Fit:"),
-            uiOutput("joint_fit_ui"),
+            uiOutput(ns("joint_fit_ui")),
             br(),
             h5("Factor loadings (all factors):"),
             tags$p(class = "hint",
               "Beta* = standardized loading. >= .70 Strong | .40-.69 Moderate | < .40 Weak.",
               " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-            DTOutput("joint_loadings_table"),
+            DTOutput(ns("joint_loadings_table")),
             br(),
             h5("Model-implied reliability (semTools):"),
             tags$p(class = "hint",
@@ -190,23 +192,23 @@ cfaUI <- function(id) {
               HTML("<b>ω_t (total):</b> total composite reliability including all common factors — like alpha but respects factor structure. ≥.70 acceptable, ≥.80 good. Should be ≥ ω_h.<br>"),
               HTML("<b>AVE (Average Variance Extracted):</b> proportion of indicator variance captured by the latent factor vs. measurement error. ≥.50 = convergent validity (Fornell-Larcker, 1981).")
             ),
-            DTOutput("model_implied_rel_table"),
+            DTOutput(ns("model_implied_rel_table")),
             br(),
             fluidRow(
-              column(6, checkboxInput("show_cfa_diagram",
+              column(6, checkboxInput(ns("show_cfa_diagram"),
                                       "Show path diagram (uncheck for complex models)", TRUE)),
               column(3, div(style = "text-align:right; margin-top:4px;",
-                downloadButton("download_cfa_results", "Export CFA", class = "btn-default btn-sm")
+                downloadButton(ns("download_cfa_results"), "Export CFA", class = "btn-default btn-sm")
               )),
               column(3, div(style = "text-align:right; margin-top:4px;",
-                actionButton("proceed_to_sem_btn", "Proceed to SEM", class = "btn-primary")
+                actionButton(ns("proceed_to_sem_btn"), "Proceed to SEM", class = "btn-primary")
               ))
             ),
-            conditionalPanel("input.show_cfa_diagram == true",
+            conditionalPanel(sprintf("input['%s'] == true", ns("show_cfa_diagram")),
               tags$details(class = "sem-diagram-settings",
                 tags$summary("Customize path diagram"),
-                diagram_settings_inputs("cfa")),
-              plotOutput("cfa_path_diagram", height = "680px", width = "100%")
+                diagram_settings_inputs(ns, "cfa")),
+              plotOutput(ns("cfa_path_diagram"), height = "680px", width = "100%")
             )
           )
         )
