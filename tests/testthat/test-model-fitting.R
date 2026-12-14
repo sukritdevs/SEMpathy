@@ -71,6 +71,10 @@ test_that("build_orthogonal_lines() turns pair keys into lavaan ~~ 0* constraint
   expect_equal(out, c("F1 ~~ 0*F2", "F1 ~~ 0*F3"))
 })
 
+test_that("build_orthogonal_lines() returns character(0) for no pairs", {
+  expect_equal(build_orthogonal_lines(character(0)), character(0))
+})
+
 test_that("apa_p() formats p-values in APA style (no leading zero, '< .001' floor)", {
   expect_equal(apa_p(0.5), ".500")
   expect_equal(apa_p(0.05), ".050")
@@ -90,14 +94,54 @@ test_that("apa_format_table() passes through non-data-frame input unchanged", {
   expect_equal(apa_format_table("not a data frame"), "not a data frame")
 })
 
+test_that("evaluate_fit() classifies GOOD/ACCEPTABLE/POOR against FIT_THRESHOLDS correctly", {
+  good <- list(cfi = 0.97, rmsea = 0.03, srmr = 0.04)
+  acceptable <- list(cfi = 0.92, rmsea = 0.07, srmr = 0.09)  # good cfi/rmsea but not srmr -> not GOOD
+  poor <- list(cfi = 0.80, rmsea = 0.12, srmr = 0.15)
+
+  expect_equal(evaluate_fit(good), "GOOD")
+  expect_equal(evaluate_fit(acceptable), "ACCEPTABLE")
+  expect_equal(evaluate_fit(poor), "POOR")
+})
+
 test_that("evaluate_fit() treats NA fit indices as failing that criterion, not as passing", {
   expect_equal(evaluate_fit(list(cfi = NA_real_, rmsea = NA_real_, srmr = NA_real_)), "POOR")
+})
+
+test_that("interpret_fit() returns a lead sentence matching evaluate_fit()'s verdict and includes each available index", {
+  fi <- list(cfi = 0.97, tli = 0.96, rmsea = 0.03, rmsea_lower = 0.01, rmsea_upper = 0.05,
+             srmr = 0.04, srmr_label = "SRMR")
+  out <- interpret_fit(fi)
+  expect_match(out, "^Good fit:")
+  expect_match(out, "CFI = 0.970")
+  expect_match(out, "RMSEA = 0.030 \\[0.010\u20130.050\\]")
+  expect_match(out, "SRMR = 0.040")
+})
+
+test_that("interpret_fit() reports 'unavailable' when every index is NA", {
+  fi <- list(cfi = NA_real_, tli = NA_real_, rmsea = NA_real_, rmsea_lower = NA_real_,
+             rmsea_upper = NA_real_, srmr = NA_real_, srmr_label = "SRMR")
+  expect_equal(interpret_fit(fi), "Fit indices unavailable.")
+})
+
+test_that("inject_interaction() adds an interaction term to an EXISTING outcome regression line, preserving existing predictors", {
+  model <- "Y ~ X + M"
+  out <- inject_interaction(model, outcome = "Y", x_var = "X", z_var = "W")
+  expect_match(out, "Y ~ X \\+ M \\+ W \\+ X:W")
 })
 
 test_that("inject_interaction() adds missing main-effect predictors (x_var/z_var) before the interaction term", {
   model <- "Y ~ M"  # neither X nor W present yet
   out <- inject_interaction(model, outcome = "Y", x_var = "X", z_var = "W")
   expect_match(out, "Y ~ M \\+ X \\+ W \\+ X:W")
+})
+
+test_that("inject_interaction() does not duplicate a main effect that's already present", {
+  model <- "Y ~ X + W"
+  out <- inject_interaction(model, outcome = "Y", x_var = "X", z_var = "W")
+  # Each of X and W should appear exactly once as a bare term (not counting the interaction term X:W)
+  bare_x <- lengths(regmatches(out, gregexpr("(?<![:\\w])X(?!:)", out, perl = TRUE)))
+  expect_equal(bare_x, 1)
 })
 
 test_that("inject_interaction() adds a brand-new outcome regression line when none exists yet", {
@@ -129,6 +173,14 @@ test_that("get_fit_indices() extracts cfi/rmsea/srmr from a real fitted lavaan o
   expect_true(is.numeric(fi$cfi))
   expect_true(is.numeric(fi$rmsea))
   expect_equal(fi$srmr_label, "SRMR")
+})
+
+test_that("get_factor_loadings() returns one row per item with Strong/Moderate/Weak strength bands", {
+  fit <- make_1f_fit()
+  out <- get_factor_loadings(fit)
+  expect_equal(nrow(out), 3)
+  expect_true(all(out$Strength %in% c("Strong", "Moderate", "Weak")))
+  expect_true(all(c("Factor", "Item", "B", "SE", "p", "Beta", "Sig") %in% names(out)))
 })
 
 test_that("fit_cfa() returns a lavaan object on success and a list(error=) on failure, never raising", {
@@ -166,5 +218,11 @@ test_that("fit_sem_model() fits a structural model with both a measurement and a
 test_that("get_within_factor_mi() returns NULL when no modification index exceeds MI_THRESHOLD", {
   fit <- make_1f_fit()  # a well-fitting single-factor model should have no large within-factor MIs to report (only 1 factor, no cross-factor pairs possible anyway)
   out <- get_within_factor_mi(fit, list(F1 = c("x1", "x2", "x3")))
+  expect_null(out)
+})
+
+test_that("get_structural_mi() returns NULL for a model with no structural (latent-to-latent) paths to modify", {
+  fit <- make_1f_fit()
+  out <- get_structural_mi(fit, latent_names = "F1")
   expect_null(out)
 })

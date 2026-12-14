@@ -84,6 +84,37 @@ test_that("run_mediation_sem() builds parallel-mediator syntax with per-mediator
   expect_true(all(c("ind1_1", "ind1_2", "total_ind1", "tot1") %in% out$table$Effect))
 })
 
+test_that("run_mediation_sem() builds serial-mediator syntax (x->m1->m2->y) with the 3-way product indirect effect", {
+  df <- make_mediation_df()
+  df$m1 <- df$m
+  df$m2 <- 0.4 * df$m1 + rnorm(nrow(df), sd = 0.7)
+  out <- run_mediation_sem("", df, character(0), "ML", "listwise",
+                            list(list(type = "serial", x = "x", m1 = "m1", m2 = "m2", y = "y")),
+                            use_bootstrap = FALSE)
+  expect_null(out$error)
+  expect_true("ind_serial1" %in% out$table$Effect)
+  expect_true("tot1" %in% out$table$Effect)
+})
+
+test_that("run_mediation_sem() switches a non-ML estimator to ML and returns an estimator_note only when bootstrapping", {
+  df  <- make_mediation_df()
+  out <- run_mediation_sem("", df, character(0), "MLR", "listwise",
+                            list(list(type = "simple", x = "x", m = "m", y = "y")),
+                            use_bootstrap = TRUE, n_bootstrap = 20)
+  expect_null(out$error)
+  expect_match(out$estimator_note, "switched to ML")
+  expect_true(out$use_bootstrap)
+})
+
+test_that("run_mediation_sem() keeps the user's estimator (no note) when not bootstrapping", {
+  df  <- make_mediation_df()
+  out <- run_mediation_sem("", df, character(0), "MLR", "listwise",
+                            list(list(type = "simple", x = "x", m = "m", y = "y")),
+                            use_bootstrap = FALSE)
+  expect_null(out$error)
+  expect_null(out$estimator_note)
+})
+
 test_that("run_mediation_sem() returns a list(error=) instead of raising when the model fails to fit", {
   df  <- make_mediation_df()
   out <- run_mediation_sem("", df, character(0), "ML", "listwise",
