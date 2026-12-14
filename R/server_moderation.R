@@ -50,6 +50,16 @@ server_moderation <- function(id, rv) {
     req(rv$df, rv$sem_model, input$mod_x, input$mod_z, input$mod_y)
     method    <- input$modsem_method %||% DEFAULT_MODSEM_METHOD
     mod_mdl   <- inject_interaction(rv$sem_model, input$mod_y, input$mod_x, input$mod_z)
+    if (model_has_cycle(mod_mdl)) {
+      showNotification(
+        paste0("This combination creates a feedback loop involving ", input$mod_y, ", ",
+               input$mod_x, ", and ", input$mod_z,
+               " — modsem requires a non-recursive (acyclic) structural model. ",
+               "Check 'Build paths' for reciprocal paths involving these variables, ",
+               "or choose a different outcome/predictor/moderator."),
+        type = "error", duration = 30)
+      return()
+    }
     nodes     <- if (method == "lms") (input$lms_nodes %||% 24L) else 24L
     robust_se <- if (method == "lms") isTRUE(input$lms_robust_se)
                  else if (method == "qml") isTRUE(input$qml_robust_se) else FALSE
@@ -70,7 +80,7 @@ server_moderation <- function(id, rv) {
       rv$modsem_result <- list(fit = result, method = method, model_string = mod_mdl,
                                x = input$mod_x, z = input$mod_z, y = input$mod_y)
       rv$simple_slopes <- NULL; rv$jn_result <- NULL
-      showNotification("Moderation model fitted.", type = "message")
+      showNotification("Latent moderation model fitted.", type = "message")
     }
   })
 

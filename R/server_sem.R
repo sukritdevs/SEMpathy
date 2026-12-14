@@ -29,7 +29,14 @@ server_sem <- function(id, rv) {
       all_preds <- unique(c(trimws(strsplit(old_preds, "\\s*\\+\\s*")[[1]]), pred))
       lines[idx[1]] <- paste0(out, " ~ ", paste(all_preds, collapse = " + "))
     } else lines <- c(lines, new_path)
-    updateTextAreaInput(session, "sem_paths", value = paste(lines, collapse = "\n"))
+    updated <- paste(lines, collapse = "\n")
+    updateTextAreaInput(session, "sem_paths", value = updated)
+    # Non-blocking heads-up: a reciprocal pair here (A~B and B~A) is exactly
+    # what later makes moderation's modsem fit fail with a cryptic
+    # "non-recursive" error, so surface it at the source instead.
+    if (model_has_cycle(paste(c(rv$cfa_model, updated), collapse = "\n"))) {
+      showNotification("Heads up: this creates a feedback loop (a reciprocal path) between two variables. Some downstream fits (e.g. moderation) require a non-recursive model.", type = "warning", duration = 12)
+    }
   })
 
   observeEvent(input$add_cov_btn, {
@@ -50,6 +57,17 @@ server_sem <- function(id, rv) {
     rv$gui_paths <- character(0)
     updateTextAreaInput(session, "sem_paths", value = "")
   })
+
+  # Cross-module restore only: mirrors rv$gui_paths into this module's own
+  # "sem_paths" textarea whenever something OUTSIDE this file changes it (a
+  # project/session restore, or the CFA module resetting it via
+  # goto_page()'s sibling proceed_to_sem_btn handler) — those callers used to
+  # push into "sem_paths" directly, which breaks once this module is namespaced.
+  # The three same-module handlers above already keep the textarea in sync
+  # themselves and don't need this (a redundant, harmless extra sync when they fire).
+  observeEvent(rv$gui_paths, {
+    updateTextAreaInput(session, "sem_paths", value = paste(rv$gui_paths %||% character(0), collapse = "\n"))
+  }, ignoreInit = TRUE)
 
   output$gui_paths_display <- renderUI({
     gp <- rv$gui_paths

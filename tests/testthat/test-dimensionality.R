@@ -69,6 +69,38 @@ make_dimensionality_fits <- function() {
   )
 }
 
+test_that("get_dimensionality_fit_table() reports one row per model with a GOOD/POOR verdict matching its fit", {
+  d  <- make_dimensionality_fits()
+  ft <- get_dimensionality_fit_table(d$fits)
+
+  expect_equal(nrow(ft), 3)
+  expect_setequal(ft$Model, c("Unidimensional", "Correlated", "Bifactor"))
+  expect_true(all(c("CFI", "TLI", "RMSEA", "SRMR", "ChiSq", "df", "p", "AIC", "BIC", "npar", "Status") %in% names(ft)))
+  # The single general factor can't explain both independent group factors -> poor fit;
+  # letting the two group factors load freely (or via the bifactor) fits well.
+  expect_equal(ft$Status[ft$Model == "Unidimensional"], "POOR")
+  expect_equal(ft$Status[ft$Model == "Correlated"], "GOOD")
+  expect_true(is.numeric(ft$npar[ft$Model == "Unidimensional"]))
+})
+
+test_that("run_dimensionality_lrt() only reports comparisons whose BOTH models are present in fits", {
+  d   <- make_dimensionality_fits()  # no SecondOrder fit supplied
+  lrt <- run_dimensionality_lrt(d$fits)
+
+  expect_true(all(grepl("Second-order", lrt$Comparison) == FALSE))
+  expect_setequal(lrt$Comparison, c("Unidimensional vs. Correlated (oblique)", "Unidimensional vs. Bifactor"))
+})
+
+test_that("run_dimensionality_lrt() correctly favors the more complex model when it fits significantly better", {
+  d   <- make_dimensionality_fits()
+  lrt <- run_dimensionality_lrt(d$fits)
+  row <- lrt[lrt$Comparison == "Unidimensional vs. Correlated (oblique)", ]
+
+  expect_gt(row[["Δdf"]], 0)
+  expect_match(row$Verdict, "fits significantly better")
+  expect_equal(row$p, "< .001")
+})
+
 test_that("interpret_dimensionality() returns 'unidimensional' when the more complex model is not a meaningful CFI improvement", {
   fit_table <- data.frame(Model = c("Unidimensional", "Correlated"), CFI = c(0.990, 0.995), stringsAsFactors = FALSE)
   lrt_table <- data.frame(Comparison = "Unidimensional vs. Correlated (oblique)", p = "< .001", stringsAsFactors = FALSE)

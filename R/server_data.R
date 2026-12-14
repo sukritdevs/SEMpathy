@@ -114,20 +114,22 @@ server_data <- function(id, rv) {
     type <- vapply(rv$df, function(x) {
       if (is.numeric(x)) "Numeric" else if (is.ordered(x)) "Ordered factor" else if (is.factor(x)) "Factor" else "Text"
     }, character(1))
+    level_labels <- c(continuous = "Continuous", binary = "Binary", ordinal = "Ordinal", nominal = "Nominal")
+    levels <- rv$measurement_levels[ids]
+    levels[is.na(levels)] <- "continuous"
     dictionary <- data.frame(
       `Variable ID` = ids,
       `Display label` = labels,
       Type = type,
-      `Measurement level` = ifelse(ids %in% rv$ordinal_cols, "Ordinal", "Not marked ordinal"),
+      `Measurement level` = unname(level_labels[levels]),
       check.names = FALSE, stringsAsFactors = FALSE
     )
     datatable(dictionary,
       extensions = "Select",
-      selection = list(mode = "multiple", target = "row",
-                       selected = which(ids %in% rv$ordinal_cols)),
+      selection = list(mode = "multiple", target = "row"),
       editable = list(target = "cell", disable = list(columns = c(0, 2, 3))),
-      options = list(dom = "ftip", scrollX = TRUE, scrollY = "330px", scrollCollapse = TRUE,
-                     pageLength = 12, autoWidth = FALSE, ordering = FALSE, select = list(style = "os"),
+      options = list(dom = "ft", scrollX = TRUE, scrollY = "520px", scrollCollapse = TRUE,
+                     paging = FALSE, autoWidth = FALSE, ordering = FALSE, select = list(style = "os"),
                      columnDefs = list(list(width = "140px", targets = 0),
                                        list(width = "360px", targets = 1))),
       rownames = FALSE, class = "display compact hover stripe sem-column-dictionary")
@@ -146,7 +148,11 @@ server_data <- function(id, rv) {
     rv$variable_labels[ids[edit$row]] <- value
   }, ignoreInit = TRUE)
 
-  observeEvent(input$mark_ordinal_selected_btn, {
+  sync_ordinal_cols_from_levels <- function() {
+    rv$ordinal_cols <- names(rv$measurement_levels)[rv$measurement_levels %in% c("binary", "ordinal")]
+  }
+
+  observeEvent(input$apply_level_selected_btn, {
     req(rv$df)
     rows <- input$column_dictionary_table_rows_selected %||% integer(0)
     if (!length(rows)) {
@@ -154,16 +160,24 @@ server_data <- function(id, rv) {
       return()
     }
     ids <- names(rv$df)[rows]
-    eligible <- ids[vapply(rv$df[ids], function(x) is.numeric(x) || is.factor(x), logical(1))]
-    skipped <- setdiff(ids, eligible)
-    rv$ordinal_cols <- union(rv$ordinal_cols, eligible)
-    if (length(skipped)) showNotification("Text columns were skipped. Convert them to ordered factors before using them as ordinal indicators.", type = "warning")
+    level <- input$bulk_level_choice %||% "ordinal"
+    if (level %in% c("binary", "ordinal")) {
+      eligible <- ids[vapply(rv$df[ids], function(x) is.numeric(x) || is.factor(x), logical(1))]
+      skipped <- setdiff(ids, eligible)
+      rv$measurement_levels[eligible] <- level
+      if (length(skipped)) showNotification("Text columns were skipped. Convert them to ordered factors before using them as ordinal/binary indicators.", type = "warning")
+    } else {
+      rv$measurement_levels[ids] <- level
+    }
+    sync_ordinal_cols_from_levels()
   })
 
-  observeEvent(input$mark_continuous_selected_btn, {
+  observeEvent(input$auto_detect_level_btn, {
     req(rv$df)
     rows <- input$column_dictionary_table_rows_selected %||% integer(0)
-    rv$ordinal_cols <- setdiff(rv$ordinal_cols, names(rv$df)[rows])
+    ids <- if (length(rows)) names(rv$df)[rows] else names(rv$df)
+    rv$measurement_levels[ids] <- detect_measurement_levels(rv$df[ids])
+    sync_ordinal_cols_from_levels()
   })
 
   observeEvent(input$clear_row_selection_btn, {

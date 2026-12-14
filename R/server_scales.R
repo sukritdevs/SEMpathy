@@ -1,9 +1,17 @@
 #' @include app_init.R
 NULL
 
-server_scales <- function(server_env) {
-  eval(substitute({
+server_scales <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
   # ── Tab 2: Scales & Reliability ───────────────────────────────────────────
+  # NOTE ON DYNAMIC IDS: every id built with paste0(...) below and passed to a
+  # NEW UI-generating call (checkboxGroupInput/actionButton/textInput/etc. or a
+  # conditionalPanel JS condition string) is wrapped in session$ns() — that's
+  # required even though this code runs inside moduleServer(), because
+  # constructing a fresh client-facing id via a plain string is NOT
+  # auto-namespaced the way input$foo/output$foo reads are. Every input[[...]]
+  # READ below is deliberately left bare: those DO auto-resolve to this
+  # module's namespace already.
 
   scale_groups_r <- reactive({
     req(rv$df)
@@ -24,7 +32,7 @@ server_scales <- function(server_env) {
       items <- items_by_scale[[sc]]
       wellPanel(style = "background:#fff8e1; border-left:4px solid #f9a825; margin-bottom:8px;",
         tags$b(paste("Potential reverse-coded items —", sc, ":")),
-        checkboxGroupInput(paste0("reverse_", sc), NULL,
+        checkboxGroupInput(session$ns(paste0("reverse_", sc)), NULL,
                            choices = variable_choice_map(items, rv$variable_labels),
                            selected = items, inline = TRUE),
         tags$small(class = "hint",
@@ -63,7 +71,7 @@ server_scales <- function(server_env) {
 
       header <- fluidRow(
         column(10,
-          actionButton(toggle_id,
+          actionButton(session$ns(toggle_id),
             label = paste0(if (is_expanded) "▼ " else "► ", prefix,
                            " — ", length(items), " items"),
             class = "btn-link",
@@ -72,36 +80,36 @@ server_scales <- function(server_env) {
         ),
         column(2,
           div(style = "text-align:right;",
-            actionButton(hide_id, "Hide", class = "btn-xs btn-default")
+            actionButton(session$ns(hide_id), "Hide", class = "btn-xs btn-default")
           )
         )
       )
 
       body <- if (is_expanded) {
         tagList(
-          textInput(paste0("lv_name_", i), "LV name:", value = prefix),
-          checkboxGroupInput(paste0("lv_items_", i), "Items to include:",
+          textInput(session$ns(paste0("lv_name_", i)), "LV name:", value = prefix),
+          checkboxGroupInput(session$ns(paste0("lv_items_", i)), "Items to include:",
                              choices = variable_choice_map(items, rv$variable_labels),
                              selected = items, inline = TRUE),
           if (length(avail_extra) > 0) {
             tagList(
-              checkboxInput(paste0("lv_add_items_open_", safe_id),
+              checkboxInput(session$ns(paste0("lv_add_items_open_", safe_id)),
                             "+ Add more items from dataset", FALSE),
               conditionalPanel(
-                condition = sprintf("input['lv_add_items_open_%s'] == true", safe_id),
-                checkboxGroupInput(paste0("lv_extra_items_", safe_id),
+                condition = sprintf("input['%s'] == true", session$ns(paste0("lv_add_items_open_", safe_id))),
+                checkboxGroupInput(session$ns(paste0("lv_extra_items_", safe_id)),
                                    "Dataset columns not in any scale:",
                                    choices = variable_choice_map(avail_extra, rv$variable_labels), inline = TRUE)
               )
             )
           } else NULL,
-          checkboxInput(paste0("lv_include_", i), "Include this scale", TRUE),
-          checkboxInput(paste0("lv_multi_", i),
+          checkboxInput(session$ns(paste0("lv_include_", i)), "Include this scale", TRUE),
+          checkboxInput(session$ns(paste0("lv_multi_", i)),
                         "✓ This scale has multiple sub-factors", FALSE),
           conditionalPanel(
-            condition = sprintf("input['lv_multi_%d'] == true", i),
+            condition = sprintf("input['%s'] == true", session$ns(paste0("lv_multi_", i))),
             helpText("One sub-factor per line:  SubfactorName: item1, item2, item3"),
-            textAreaInput(paste0("lv_subfactors_", i), NULL, rows = 3, width = "100%",
+            textAreaInput(session$ns(paste0("lv_subfactors_", i)), NULL, rows = 3, width = "100%",
               value = paste0(prefix, "_F1: ",
                              paste(head(items, ceiling(length(items)/2)), collapse = ", "),
                              "\n", prefix, "_F2: ",
@@ -127,7 +135,7 @@ server_scales <- function(server_env) {
           ),
           column(2,
             div(style = "text-align:right;",
-              actionButton(show_id, "Show", class = "btn-xs btn-info")
+              actionButton(session$ns(show_id), "Show", class = "btn-xs btn-info")
             )
           )
         )
@@ -168,7 +176,7 @@ server_scales <- function(server_env) {
           div(class = "custom-lv-title-wrap",
             tags$strong(title = nm, nm),
             tags$span(class = "sem-step-badge", paste(length(items), "items"))),
-          actionButton(paste0("remove_custom_lv_", safe_id), "Remove", class = "btn-xs btn-outline-danger")
+          actionButton(session$ns(paste0("remove_custom_lv_", safe_id)), "Remove", class = "btn-xs btn-outline-danger")
         ),
         tags$details(class = "custom-lv-items",
           tags$summary("View selected items"),
@@ -207,10 +215,20 @@ server_scales <- function(server_env) {
     lv_new <- list(); lv_parents <- list()
     for (i in seq_along(sg)) {
       prefix   <- names(sg)[i]
-      # Hidden scales are treated as excluded, same as unchecking Include
-      included <- isTRUE(input[[paste0("lv_include_", i)]]) && !prefix %in% rv$hidden_vars
+      # A card's Include/Items/etc. controls only exist in the DOM once its
+      # accordion card has been expanded at least once (see make_active_card()
+      # in lv_accordion_ui) — a card a user never opened sends NULL for all of
+      # them, not its widget's own declared default. Confirming scales without
+      # opening every card used to silently exclude every unopened one (and,
+      # once included, could crash on nchar(character(0)) below) instead of
+      # accepting that card's shown defaults, as a user would reasonably expect.
+      # Treat a never-rendered Include as its declared default (TRUE) and a
+      # never-rendered item selection as "all detected items" (its declared
+      # default), matching what the user would see if they opened the card.
+      include_val <- input[[paste0("lv_include_", i)]]
+      included <- (is.null(include_val) || isTRUE(include_val)) && !prefix %in% rv$hidden_vars
       if (!included) next
-      items_sel <- input[[paste0("lv_items_", i)]] %||% character(0)
+      items_sel <- input[[paste0("lv_items_", i)]] %||% sg[[prefix]]
       multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
       if (multi) {
         raw_text <- input[[paste0("lv_subfactors_", i)]] %||% ""
@@ -228,7 +246,8 @@ server_scales <- function(server_env) {
           }
         }
       } else {
-        lv_name <- trimws(input[[paste0("lv_name_", i)]]) %||% prefix
+        lv_name_raw <- input[[paste0("lv_name_", i)]]
+        lv_name <- if (is.null(lv_name_raw)) prefix else trimws(lv_name_raw)
         if (nchar(lv_name) == 0) lv_name <- prefix
         if (length(items_sel) >= 2) lv_new[[lv_name]] <- items_sel
       }
@@ -261,7 +280,10 @@ server_scales <- function(server_env) {
     }
     rel_method <- input$reliability_type %||% "both"
     withProgress(message = "Calculating reliability...", value = 0.5, {
-      rv$reliability_results <- run_reliability(rv$df, rv$latent_vars, rel_method)
+      rv$reliability_results <- tryCatch(
+        run_reliability(rv$df, rv$latent_vars, rel_method),
+        error = function(e) data.frame(Error = paste("Reliability calculation failed:", conditionMessage(e)))
+      )
     })
     session$sendCustomMessage("scrollTop", list())
     showNotification("Reliability calculated. Results shown below.", type = "message")
@@ -325,7 +347,7 @@ server_scales <- function(server_env) {
   # together without making users scroll through a long checkbox list.
   output$custom_lv_items_ui <- renderUI({
     req(rv$df)
-    selectizeInput("custom_lv_items", "Search and select items",
+    selectizeInput(session$ns("custom_lv_items"), "Search and select items",
       choices = variable_choice_map(names(rv$df), rv$variable_labels),
       selected = character(0), multiple = TRUE,
       options = list(plugins = list("remove_button"), placeholder = "Search by label or variable ID..."))
@@ -513,7 +535,7 @@ server_scales <- function(server_env) {
     selected_default <- if (length(tot_cols) > 0) tot_cols
                         else head(unname(flat_choices), min(8, length(flat_choices)))
 
-    selectizeInput("desc_vars", NULL, choices = flat_choices,
+    selectizeInput(session$ns("desc_vars"), NULL, choices = flat_choices,
       selected = selected_default, multiple = TRUE,
       options = list(plugins = list("remove_button"), placeholder = "Search variables..."))
   })
@@ -706,5 +728,5 @@ server_scales <- function(server_env) {
     render_dir_cor_table(rv$spearman_result, input$cor_dir_mode %||% "auto")
   })
 
-  }), envir = server_env)
+  })
 }

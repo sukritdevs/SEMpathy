@@ -161,6 +161,27 @@ detect_ordinal_candidates <- function(df) {
   })]
 }
 
+# Richer per-variable measurement-level taxonomy for the Data tab's dictionary
+# table. Only "binary"/"ordinal" ever feed lavaan's ordered= argument (see
+# rv$ordinal_cols, derived from this) — "nominal" is flagged but never forced
+# into ordered treatment since unordered 3+ category variables aren't valid
+# CFA/SEM indicators without recoding.
+detect_measurement_levels <- function(df) {
+  vapply(df, function(col) {
+    if (is.numeric(col)) {
+      n_unique <- dplyr::n_distinct(col, na.rm = TRUE)
+      if (n_unique <= 1) "continuous"
+      else if (n_unique == 2) "binary"
+      else if (n_unique <= ORDINAL_MAX_UNIQUE) "ordinal"
+      else "continuous"
+    } else if (is.ordered(col)) {
+      "ordinal"
+    } else {
+      "nominal"
+    }
+  }, character(1))
+}
+
 # ── Significance stars ────────────────────────────────────────────────────────
 
 sig_stars <- function(p) {
@@ -898,6 +919,42 @@ inject_interaction <- function(model_string, outcome, x_var, z_var) {
     lines <- c(lines, paste0(outcome, " ~ ", x_var, " + ", z_var, " + ", term))
   }
   paste(lines, collapse = "\n")
+}
+
+# Parses structural ("~", not "=~") lines into a directed lhs<-rhs graph and
+# checks for cycles via DFS. modsem (getSortedEtas()) requires a non-recursive
+# (acyclic) structural model and fails with a cryptic internal error otherwise
+# — this lets callers detect the problem beforehand and explain it in terms
+# the user can act on.
+model_has_cycle <- function(model_string) {
+  lines <- strsplit(model_string, "\n")[[1]]
+  struct <- lines[grepl("~", lines) & !grepl("=~", lines) & nchar(trimws(lines)) > 0]
+  if (length(struct) == 0) return(FALSE)
+  lhs_vars <- trimws(sub("~.*", "", struct))
+  rhs_raw  <- sub(".*~", "", struct)
+  rhs_list <- Map(function(rhs_txt) {
+    rhs_terms <- trimws(unlist(strsplit(gsub("[*:]", " ", rhs_txt), "\\+")))
+    rhs_vars  <- unique(trimws(unlist(strsplit(rhs_terms, "\\s+"))))
+    rhs_vars[nzchar(rhs_vars)]
+  }, rhs_raw)
+  # Aggregate multiple lines with the same lhs (e.g. two separate "A ~ B" /
+  # "A ~ C" lines) into one edge list per lhs, rather than only keeping the
+  # first line's predictors.
+  edges <- tapply(seq_along(lhs_vars), lhs_vars, function(idx) unique(unlist(rhs_list[idx])))
+
+  visiting <- character(0); visited <- character(0)
+  has_cycle_from <- function(node) {
+    if (node %in% visiting) return(TRUE)
+    if (node %in% visited) return(FALSE)
+    visiting <<- c(visiting, node)
+    for (nbr in edges[[node]] %||% character(0)) {
+      if (nbr %in% names(edges) && has_cycle_from(nbr)) return(TRUE)
+    }
+    visiting <<- setdiff(visiting, node)
+    visited  <<- c(visited, node)
+    FALSE
+  }
+  any(vapply(unique(lhs_vars), has_cycle_from, logical(1)))
 }
 
 run_modsem <- function(model_string, df, method, nodes = 24,
