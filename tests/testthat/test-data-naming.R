@@ -22,3 +22,13 @@ test_that("detect_ordinal_candidates() flags numeric columns with 2-7 distinct v
   expect_false("continuous" %in% out)     # 8 distinct values, over ORDINAL_MAX_UNIQUE (7)
   expect_false("character_col" %in% out)  # not numeric
 })
+
+test_that("detect_ordinal_candidates() respects the exact ORDINAL_MAX_UNIQUE boundary", {
+  df <- data.frame(
+    at_boundary = rep(1:7, length.out = 20),      # exactly 7 distinct values -> included
+    over_boundary = rep(1:8, length.out = 20)     # 8 distinct values -> excluded
+  )
+  out <- detect_ordinal_candidates(df)
+  expect_true("at_boundary" %in% out)
+  expect_false("over_boundary" %in% out)
+})
