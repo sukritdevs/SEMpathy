@@ -32,9 +32,14 @@ server_moderation <- function(id, rv) {
       }
     }
 
+    # A refitted SEM rebuilds these; keep what the user had picked.
+    kept <- function(current, default) if (!is.null(current) && current %in% nms) current else default
+    default_x <- kept(isolate(input$mod_x), default_x)
+    default_y <- kept(isolate(input$mod_y), default_y)
+
     tagList(
       selectInput(session$ns("mod_x"), "Predictor (X):", choices = nms, selected = default_x),
-      selectInput(session$ns("mod_z"), "Moderator (Z):", choices = nms),
+      selectInput(session$ns("mod_z"), "Moderator (Z):", choices = nms, selected = isolate(input$mod_z)),
       selectInput(session$ns("mod_y"), "Outcome (Y):",   choices = nms, selected = default_y)
     )
   })
