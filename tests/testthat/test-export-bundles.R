@@ -29,6 +29,23 @@ make_export_sem_fit <- function() {
   list(fit = lavaan::sem(model, data = df), model_string = model, estimator = "ML", missing_method = "listwise")
 }
 
+test_that("generate_output_dir() writes an '[Export error]' placeholder instead of crashing when a result can't be serialized", {
+  sem_result <- make_export_sem_fit()
+  # A bare environment is one of the few values write.csv() truly can't coerce
+  # in this app: a bare *function* would seem like an equally obvious choice,
+  # but plyr (pulled in transitively by one of this package's own blanket
+  # @import dependencies) registers as.data.frame.function, silently turning a
+  # function into a data-frame-producing closure instead of erroring - so it
+  # doesn't actually exercise this error path at all. Confirmed empirically.
+  med <- list(table = new.env(), model_string = "m ~ a*x")
+  dir <- generate_output_dir(sem_result, character(0), med_result = med)
+  out_path <- file.path(dir, "12_mediation_indirect_effects.csv")
+  expect_true(file.exists(out_path))
+  expect_match(readLines(out_path)[1], "\\[Export error\\]")
+  # The rest of the export must still complete despite this one failure.
+  expect_true(file.exists(file.path(dir, "README.txt")))
+})
+
 # ── generate_dimensionality_output_dir() ──────────────────────────────────────
 
 test_that("[regression] two rapid exports never collide on the same tempdir, even within the same wall-clock second", {

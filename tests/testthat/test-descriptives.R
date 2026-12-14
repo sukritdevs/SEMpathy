@@ -38,6 +38,22 @@ test_that("compute_scale_totals() avoids colliding with an existing column of th
   expect_equal(out$df[[new_col]], rowMeans(df[c("x1", "x2")]))
 })
 
+test_that("compute_scale_totals() replaces non-finite row scores (e.g. from all-NA rows) with NA rather than Inf/NaN", {
+  df  <- data.frame(x1 = c(1, NA, 3), x2 = c(2, NA, 4))
+  out <- compute_scale_totals(df, list(F1 = c("x1", "x2")), type = "mean")
+  expect_true(is.na(out$df[["F1_mean"]][2]))
+})
+
+test_that("get_descriptive_stats() flags high skewness/kurtosis and returns 'OK' for a roughly normal variable", {
+  set.seed(1)
+  # A handful of extreme high outliers on top of an otherwise normal variable
+  # produces sample skewness comfortably over the >2 "Flag" threshold.
+  df <- data.frame(normal = rnorm(500), skewed = c(rnorm(490), rep(25, 10)))
+  out <- get_descriptive_stats(df, c("normal", "skewed"))
+  expect_equal(out$Skew_flag[out$Variable == "normal"], "OK")
+  expect_equal(out$Skew_flag[out$Variable == "skewed"], "Flag")
+})
+
 test_that("get_descriptive_stats() returns an NA row (not an error) for a variable with fewer than 2 non-missing values", {
   df  <- data.frame(v = c(NA, NA, 5))
   out <- get_descriptive_stats(df, "v")

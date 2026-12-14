@@ -2,13 +2,17 @@
 #' @include server_dimensionality.R
 NULL
 
-server_cfa <- function(server_env) {
-  eval(substitute({
+server_cfa <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
   # ── Tab 3 ─────────────────────────────────────────────────────────────────
+  # NOTE ON DYNAMIC IDS: see the identical comment in server_scales.R — any id
+  # built with paste0(...)/a literal string and passed to a NEW UI-generating
+  # call inside a renderUI (or a conditionalPanel JS condition) is wrapped in
+  # session$ns() here; every input[[...]]/input$... READ is left bare.
 
   output$hof_indicators_new_ui <- renderUI({
     req(rv$latent_vars)
-    checkboxGroupInput("hof_indicators_new", "First-order factors under HOF:",
+    checkboxGroupInput(session$ns("hof_indicators_new"), "First-order factors under HOF:",
                        choices = names(rv$latent_vars), selected = NULL)
   })
 
@@ -467,10 +471,321 @@ server_cfa <- function(server_env) {
     req(rv$cfa_fit)
     rv$sem_model <- rv$cfa_model
     rv$sem_extra <- character(0)
-    rv$gui_paths <- character(0)
-    updateTextAreaInput(session, "sem_paths", value = "")
-    nav_and_scroll("tab_sem")
+    rv$gui_paths <- character(0)  # SEM's own module reactively clears its "sem_paths" textarea from this
+    goto_page(rv, "tab_sem")
   })
 
-  }), envir = server_env)
+  # This button lives on mod_cfa.R's "Configure" tab and targets mod_cfa.R's own
+  # "cfa_phase_tabs" pill-set — same module both sides, so a direct
+  # updateTabsetPanel() is fine (moved here from server_data.R, which had no
+  # legitimate reason to own it; see the Phase C cross-module reference audit).
+  observeEvent(input$goto_perfactor_btn, {
+    updateTabsetPanel(session, "cfa_phase_tabs", selected = "cfa_per_factor")
+    session$sendCustomMessage("scrollTop", list())
+  })
+
+  # Reactively mirror shared rv state into this module's own UI, instead of letting
+  # OTHER files (server_data.R's upload/restore handlers, projects_server.R's
+  # project-open/autosave-restore) reach in and push these inputs directly — the
+  # latter breaks the moment this module is namespaced, since an outside caller's
+  # session can no longer see a module's own inputs.
+  observeEvent(list(rv$df, rv$variable_labels), {
+    req(rv$df)
+    updateSelectInput(session, "cfa_inv_group_var",
+                      choices = variable_choice_map(names(rv$df), rv$variable_labels))
+  }, ignoreInit = TRUE)
+
+  observeEvent(rv$cfa_model, {
+    updateTextAreaInput(session, "cfa_syntax_edit", value = rv$cfa_model %||% "")
+  }, ignoreInit = TRUE)
+
+  # ── Measurement Invariance — CFA level ────────────────────────────────────
+  # Relocated from server_moderation.R: every input/output below is declared in
+  # mod_cfa.R's "④ Invariance" tab, not mod_moderation.R — it only ever worked
+  # because every server_X.R file shared one flat environment. See the Phase C
+  # cross-module reference audit (Finding 0).
+
+  output$cfa_inv_factor_ui <- renderUI({
+    req(rv$latent_vars)
+    selectInput(session$ns("cfa_inv_factor_choice"), "Factor to test:",
+                choices = names(rv$latent_vars))
+  })
+
+  # Helper: build invariance DTs with yellow for failed/problematic rows
+  render_cfa_inv_fit_dt <- function(fit_tbl) {
+    dt <- datatable(fit_tbl, options = list(dom = "t", pageLength = 6), rownames = FALSE)
+    if ("Status" %in% names(fit_tbl)) {
+      dt <- formatStyle(dt, "Status",
+        backgroundColor = styleEqual(c("FAILED"), c("#fff3cd")),
+        fontWeight      = styleEqual(c("FAILED"), c("bold")))
+    }
+    dt
+  }
+  render_cfa_inv_diff_dt <- function(diff_tbl) {
+    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4, scrollX = TRUE),
+                    rownames = FALSE)
+    color_verdict_col <- function(dt, col) {
+      if (!col %in% names(diff_tbl)) return(dt)
+      vals <- diff_tbl[[col]]
+      fail_v <- unique(vals[grepl("FAIL", vals)])
+      pass_v <- unique(vals[grepl("PASS", vals)])
+      cant_v <- unique(vals[grepl("Cannot|—", vals)])
+      all_v  <- c(fail_v, pass_v, cant_v)
+      cols_v <- c(rep("#c62828", length(fail_v)), rep("#2e7d32", length(pass_v)),
+                  rep("#888888", length(cant_v)))
+      if (length(all_v) > 0)
+        dt <- formatStyle(dt, col, color = styleEqual(all_v, cols_v), fontWeight = "bold")
+      dt
+    }
+    dt <- color_verdict_col(dt, "CFI verdict")
+    dt <- color_verdict_col(dt, "RMSEA verdict")
+    dt <- color_verdict_col(dt, "Overall")
+    # Chi-sq verdict in orange (informational, N-sensitive)
+    if ("χ² verdict" %in% names(diff_tbl)) {
+      fail_v <- unique(diff_tbl[["χ² verdict"]][grepl("FAIL", diff_tbl[["χ² verdict"]])])
+      if (length(fail_v) > 0)
+        dt <- formatStyle(dt, "χ² verdict",
+                          color = styleEqual(fail_v, rep("#e65100", length(fail_v))),
+                          fontWeight = "bold")
+    }
+    dt
+  }
+
+  observeEvent(input$run_cfa_inv_btn, {
+    req(rv$df, input$cfa_inv_group_var)
+    group_var <- input$cfa_inv_group_var
+    scope     <- input$cfa_inv_scope %||% "joint"
+
+    if (scope == "factor") {
+      req(rv$latent_vars, input$cfa_inv_factor_choice)
+      fac  <- input$cfa_inv_factor_choice
+      items <- rv$latent_vars[[fac]]
+      if (length(items) < 2) { showNotification("Factor needs ≥ 2 items.", type="warning"); return() }
+      model <- paste0(fac, " =~ ", paste(items, collapse = " + "))
+    } else {
+      req(rv$cfa_model)
+      model <- rv$cfa_model
+    }
+
+    withProgress(message = "Running CFA invariance tests (all steps)...", value = 0.1, {
+      setProgress(0.15, detail = "Configural model...")
+      inv <- run_invariance_tests(model, rv$df, group_var, rv$ordinal_cols,
+                                   rv$estimator, rv$missing_choice, type = "cfa")
+      setProgress(0.7, detail = "Summarising...")
+      summ <- summarise_invariance(inv)
+      setProgress(0.95)
+    })
+
+    failed_steps <- names(summ$step_errors)
+    if (length(failed_steps) > 0) {
+      for (nm in failed_steps) {
+        showNotification(
+          sprintf("Invariance step '%s' failed: %s. Results shown in yellow — interpret with caution.",
+                  nm, summ$step_errors[[nm]]),
+          type = "warning", duration = 20
+        )
+      }
+    }
+
+    inv_interp <- interpret_invariance(summ$diff_table)
+    rv$invariance_result <- c(
+      summ[c("fit_table","diff_table","fits")],
+      list(conclusion            = inv_interp$text,
+           inv_level_decisions   = inv_interp$level_decisions,
+           structural_comparison = NULL,
+           group_var             = group_var,
+           step_errors           = summ$step_errors,
+           categorical           = inv$categorical,
+           model                 = inv$model,
+           type                  = inv$type)
+    )
+    n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
+    n_total <- nrow(rv$invariance_result$fit_table)
+    showNotification(
+      sprintf("CFA invariance tests complete (%d/%d steps succeeded).", n_ok, n_total),
+      type = if (n_ok == n_total) "message" else "warning"
+    )
+  })
+
+  output$cfa_inv_fit_table <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$fit_table)
+    render_cfa_inv_fit_dt(rv$invariance_result$fit_table)
+  })
+  output$cfa_inv_diff_table <- renderDT({
+    req(rv$invariance_result, rv$invariance_result$diff_table)
+    render_cfa_inv_diff_dt(rv$invariance_result$diff_table)
+  })
+  output$cfa_inv_interpret_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$conclusion)
+    txt  <- rv$invariance_result$conclusion
+    decs <- rv$invariance_result$inv_level_decisions
+    is_cat <- isTRUE(rv$invariance_result$categorical)
+    descs_local <- if (is_cat) list(
+      Configural = "Same factor structure across groups; loadings/thresholds may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and thresholds equal; latent mean comparisons valid.",
+      Strict     = "Loadings, thresholds, and residual variances all equal across groups."
+    ) else list(
+      Configural = "Same factor structure across groups; loadings/intercepts may differ.",
+      Metric     = "Factor loadings equal across groups; correlations/regressions comparable.",
+      Scalar     = "Loadings and intercepts equal; latent mean comparisons valid.",
+      Strict     = "Loadings, intercepts, and residual variances all equal across groups."
+    )
+    param_note <- if (is_cat)
+      div(class = "alert alert-info", style = "font-size:0.85em; padding:6px 10px;",
+        "Ordinal/categorical indicators detected: Scalar constrains ", tags$b("thresholds"),
+        " (not intercepts), and Strict uses ", tags$b("'theta' parameterization"),
+        " so residual variances are meaningfully constrained ",
+        tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
+               style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"), ".")
+    else NULL
+    make_inv_level_cards <- function(decs) {
+      if (is.null(decs)) return(NULL)
+      tagList(lapply(names(decs), function(lv) {
+        d      <- decs[[lv]]
+        status <- d$status %||% "untestable"
+        icon_lbl <- switch(status,
+          supported         = "✓ Supported (ΔCFI/ΔRMSEA criteria met)",
+          supported_caution = "⚠ Criteria met but prior level rejected — see caution",
+          rejected          = "✗ Not supported (ΔCFI/ΔRMSEA criteria — NOT Δχ² p-value)",
+          untestable        = "— Not testable (model failed or not tested)"
+        )
+        bg_col     <- switch(status,
+          supported         = "#e8f5e9",
+          supported_caution = "#fff8e1",
+          rejected          = "#ffebee",
+          "#f5f5f5")
+        border_col <- switch(status,
+          supported         = "#2e7d32",
+          supported_caution = "#f57f17",
+          rejected          = "#c62828",
+          "#9e9e9e")
+        div(style = sprintf(
+              "background:%s; border-left:4px solid %s; padding:8px 12px; margin:4px 0; border-radius:4px;",
+              bg_col, border_col),
+          tags$b(lv), " — ", icon_lbl, br(),
+          tags$small(descs_local[[lv]] %||% ""),
+          if (!is.null(d$reason) && nzchar(d$reason))
+            tags$small(class = "hint", style = "display:block; margin-top:3px;",
+                       paste0("[", d$reason, "]"))
+        )
+      }))
+    }
+    level_cards <- make_inv_level_cards(decs)
+    crit_note   <- div(class = "alert alert-warning", style = "font-size:0.85em; padding:6px 10px;",
+      tags$b("Decision criteria:"),
+      " Verdict is based on |ΔCFI| > .01 (Cheung & Rensvold, 2002) and ΔRMSEA > .015 (Chen, 2007). ",
+      tags$b("Δχ² p-value is NOT used for the verdict"), " — it is shown for completeness only, ",
+      "as it is sensitive to sample size."
+    )
+    tagList(
+      param_note,
+      crit_note,
+      div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
+      if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
+    )
+  })
+
+  # Post-invariance structural comparison panel (CFA tab). Uses CFA-prefixed ids
+  # (cfa_run_struct_compare_btn / cfa_struct_compare_result_ui / ...) — the SEM
+  # invariance tab has its own analogous set in server_sem.R. They used to share
+  # one literal id (run_struct_compare_btn etc.) between two tabPanels that both
+  # stay mounted in the DOM at once, a real duplicate-id bug independent of Phase C.
+  output$cfa_struct_compare_ui <- renderUI({
+    req(rv$invariance_result, rv$invariance_result$group_var)
+    has_sem <- !is.null(rv$sem_model) && nzchar(trimws(rv$sem_model))
+    div(class = "result-card",
+      h6("Compare structural paths across groups (post-invariance moderation test)"),
+      if (!has_sem) {
+        div(class = "alert alert-warning",
+          "No SEM model found. Build and fit a structural model in Tab 4 first, then return here to compare paths across groups.")
+      } else {
+        tagList(
+          tags$p(class = "hint",
+            "Tests whether regression paths differ by group (group as moderator).",
+            " Uses metric-invariant measurement; constrains structural paths and tests via LRT.",
+            " Significant result (p < .05) = structural paths differ across groups."),
+          actionButton(session$ns("cfa_run_struct_compare_btn"), "Run Structural Comparison",
+                       class = "btn-warning btn-block"),
+          br(),
+          uiOutput(session$ns("cfa_struct_compare_result_ui"))
+        )
+      }
+    )
+  })
+
+  observeEvent(input$cfa_run_struct_compare_btn, {
+    req(rv$invariance_result, rv$df)
+    if (is.null(rv$sem_model) || !nzchar(trimws(rv$sem_model))) {
+      showNotification("Build and fit a SEM model in Tab 4 first.", type = "warning")
+      return()
+    }
+    group_var <- rv$invariance_result$group_var
+    withProgress(message = "Comparing structural paths across groups...", value = 0.2, {
+      sc <- run_structural_comparison(rv$sem_model, rv$df, group_var, rv$ordinal_cols,
+                                      rv$estimator, rv$missing_choice)
+      setProgress(0.9)
+    })
+    if (!is.null(sc$error)) {
+      showNotification(paste("Structural comparison failed:", sc$error), type = "error")
+      return()
+    }
+    rv$invariance_result$structural_comparison <- sc
+    showNotification("Structural comparison complete.", type = "message")
+  })
+
+  output$cfa_struct_compare_result_ui <- renderUI({
+    sc <- rv$invariance_result$structural_comparison
+    if (is.null(sc)) return(NULL)
+    if (!is.null(sc$error))
+      return(div(class = "alert alert-danger", sc$error))
+
+    lrt_ui <- if (!is.null(sc$lrt)) {
+      lrt_df <- as.data.frame(sc$lrt)
+      p_val2 <- tryCatch(lrt_df[["Pr(>Chisq)"]][2], error = function(e) NA)
+      tagList(
+        h6("LRT: metric model vs. structurally constrained model"),
+        tableOutput(session$ns("cfa_struct_compare_lrt_table")),
+        if (!is.na(p_val2) && p_val2 < .05)
+          div(class = "alert alert-warning",
+              "Significant difference (p < .05): structural paths differ across groups — the grouping variable acts as a moderator.")
+        else
+          div(class = "alert alert-success",
+              "No significant difference: structural paths do not significantly differ across groups.")
+      )
+    } else p("LRT could not be computed.")
+
+    params_ui <- if (!is.null(sc$params)) {
+      tagList(
+        h6("Group-specific structural path coefficients (standardised):"),
+        DTOutput(session$ns("cfa_struct_compare_params_dt"))
+      )
+    } else NULL
+
+    tagList(lrt_ui, br(), params_ui)
+  })
+
+  output$cfa_struct_compare_lrt_table <- renderTable({
+    sc <- rv$invariance_result$structural_comparison
+    req(!is.null(sc), !is.null(sc$lrt))
+    as.data.frame(sc$lrt)
+  }, rownames = TRUE)
+
+  output$cfa_struct_compare_params_dt <- renderDT({
+    sc <- rv$invariance_result$structural_comparison
+    req(!is.null(sc), !is.null(sc$params))
+    params <- sc$params[sc$params$op == "~", ]
+    params <- apa_format_table(params)
+    datatable(params, options = list(dom = "t", pageLength = 20), rownames = FALSE)
+  })
+
+  # Dimensionality is rendered as a sub-tab of THIS module (cfaUI()'s "⑤
+  # Dimensionality" tabPanel calls dimensionalityUI(ns("dim"))) — nesting its
+  # moduleServer call here, not as a sibling call in app_server(), is what
+  # makes the "dim" id resolve inside the already-active "cfa" namespace
+  # (giving the real, matching "cfa-dim-..." ids), the standard Shiny pattern
+  # for a module invoked from inside another module's own UI.
+  server_dimensionality("dim", rv)
+
+  })
 }

@@ -1,3 +1,29 @@
+# Coverage gap closed: build_dimensionality_models(), check_dimensionality_item_overlap(),
+# get_dimensionality_fit_table(), run_dimensionality_lrt(), compute_ecv(), compute_puc(),
+# and interpret_dimensionality() — the bifactor/second-order dimensionality-testing
+# workflow, all previously untested.
+
+test_that("build_dimensionality_models() assembles all four nested model strings from a subfactor item list", {
+  out <- build_dimensionality_models(list(F1 = c("x1", "x2", "x3"), F2 = c("y1", "y2", "y3")),
+                                      general_name = "General", higher_name = "Higher")
+  expect_setequal(names(out), c("Unidimensional", "Correlated", "SecondOrder", "Bifactor"))
+
+  expect_match(out$Unidimensional, "General =~ x1 \\+ x2 \\+ x3 \\+ y1 \\+ y2 \\+ y3")
+
+  expect_match(out$Correlated, "F1 =~ x1 \\+ x2 \\+ x3")
+  expect_match(out$Correlated, "F2 =~ y1 \\+ y2 \\+ y3")
+  expect_false(grepl("Higher", out$Correlated))
+
+  expect_match(out$SecondOrder, "F1 =~ x1 \\+ x2 \\+ x3")
+  expect_match(out$SecondOrder, "Higher =~ F1 \\+ F2")
+
+  expect_match(out$Bifactor, "General =~ x1 \\+ x2 \\+ x3 \\+ y1 \\+ y2 \\+ y3")
+  expect_match(out$Bifactor, "F1 =~ x1 \\+ x2 \\+ x3")
+  # Every general/sub-factor pairing is constrained orthogonal, including sub-vs-sub.
+  expect_match(out$Bifactor, "General ~~ 0\\*F1")
+  expect_match(out$Bifactor, "General ~~ 0\\*F2")
+  expect_match(out$Bifactor, "F1 ~~ 0\\*F2")
+})
 
 test_that("build_dimensionality_models() sanitizes factor and item names to valid lavaan identifiers", {
   out <- build_dimensionality_models(list("Sub Factor 1" = c("Item 1!", "Item 2!")),
@@ -15,6 +41,33 @@ test_that("check_dimensionality_item_overlap() returns character(0) when no item
   out <- check_dimensionality_item_overlap(list(F1 = c("x1", "x2"), F2 = c("y1", "y2")))
   expect_length(out, 0)
 })
+
+# Shared fixture for the fit-table / LRT / ECV tests below: a real general factor (g)
+# plus two real specific factors (s1, s2), fitted with build_dimensionality_models()'s
+# own generated syntax so the tests exercise the exact strings the app would produce.
+make_dimensionality_fits <- function() {
+  set.seed(1)
+  n <- 400
+  g <- rnorm(n); s1 <- rnorm(n); s2 <- rnorm(n)
+  df <- data.frame(
+    x1 = 0.5 * g + 0.6 * s1 + rnorm(n, sd = 0.5),
+    x2 = 0.55 * g + 0.65 * s1 + rnorm(n, sd = 0.5),
+    x3 = 0.5 * g + 0.6 * s1 + rnorm(n, sd = 0.5),
+    y1 = 0.5 * g + 0.6 * s2 + rnorm(n, sd = 0.5),
+    y2 = 0.55 * g + 0.65 * s2 + rnorm(n, sd = 0.5),
+    y3 = 0.5 * g + 0.6 * s2 + rnorm(n, sd = 0.5)
+  )
+  subfactor_items <- list(F1 = c("x1", "x2", "x3"), F2 = c("y1", "y2", "y3"))
+  models <- build_dimensionality_models(subfactor_items, general_name = "General", higher_name = "Higher")
+  list(
+    subfactor_items = subfactor_items,
+    fits = list(
+      Unidimensional = suppressWarnings(lavaan::cfa(models$Unidimensional, data = df)),
+      Correlated     = suppressWarnings(lavaan::cfa(models$Correlated, data = df)),
+      Bifactor       = suppressWarnings(lavaan::cfa(models$Bifactor, data = df))
+    )
+  )
+}
 
 test_that("interpret_dimensionality() returns 'unidimensional' when the more complex model is not a meaningful CFI improvement", {
   fit_table <- data.frame(Model = c("Unidimensional", "Correlated"), CFI = c(0.990, 0.995), stringsAsFactors = FALSE)

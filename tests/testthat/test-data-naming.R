@@ -1,9 +1,27 @@
 
+test_that("sanitize_sem_data_names() replaces blank/NA column names with a positional placeholder", {
+  df <- data.frame(a = 1, b = 2, c = 3, check.names = FALSE)
+  names(df) <- c("", "  ", NA)
+  out <- sanitize_sem_data_names(df)
+  expect_equal(unname(out$labels), c("Column 1", "Column 2", "Column 3"))
+  # Every id must still be a syntactically valid, non-empty identifier.
+  expect_true(all(nzchar(names(out$df))))
+})
+
 test_that("sanitize_sem_data_names() prefixes an id that would start with a digit", {
   df <- data.frame(a = 1, check.names = FALSE)
   names(df) <- "1st_item"
   out <- sanitize_sem_data_names(df)
   expect_match(names(out$df), "^[A-Za-z_]")
+})
+
+test_that("lavaan_safe_name() is vectorized and produces syntactically valid lavaan identifiers", {
+  out <- lavaan_safe_name(c("Depression", "Anxiety!!", "", "3rd Factor", NA))
+  expect_equal(out[1], "Depression")
+  expect_equal(out[2], "Anxiety")
+  expect_equal(out[3], "factor")   # empty -> fallback
+  expect_match(out[4], "^[A-Za-z_]")
+  expect_match(out[5], "^[A-Za-z_]")  # NA -> sanitized to something valid, not literal "NA" starting with a letter already so just check validity
 })
 
 test_that("detect_ordinal_candidates() flags numeric columns with 2-7 distinct values and excludes constants/continuous columns", {
@@ -48,6 +66,23 @@ test_that("variable_choice_map() shows the label with the raw id in brackets whe
   expect_equal(unname(out), vars)  # values are always the raw ids
   expect_match(names(out)[1], "\\[x1\\]$")
   expect_equal(names(out)[2], "x2")  # label == id, no brackets appended
+})
+
+test_that("variable_choice_map() falls back to the raw id when no label is available", {
+  out <- variable_choice_map(c("x1", "x2"), labels = c(x1 = "Anxiety"))
+  expect_equal(names(out)[2], "x2")
+})
+
+test_that("display_variable_labels() returns the label or falls back to the id", {
+  out <- display_variable_labels(c("x1", "x2"), labels = c(x1 = "Anxiety"))
+  expect_equal(out, c("Anxiety", "x2"))
+})
+
+test_that("migrate_sem_project_state() is a no-op (names_changed = FALSE) when column names are already sanitized", {
+  df <- data.frame(x1 = 1:5, x2 = 6:10)
+  snapshot <- list(df = df, latent_vars = list(F1 = c("x1", "x2")))
+  result <- migrate_sem_project_state(snapshot)
+  expect_false(result$names_changed)
 })
 
 test_that("migrate_sem_project_state() remaps latent_vars/ordinal_cols and wipes fitted models when names actually change", {
