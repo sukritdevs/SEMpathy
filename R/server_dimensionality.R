@@ -128,21 +128,29 @@ server_dimensionality <- function(id, rv) {
 
   output$dim_omega_ui <- renderUI({
     req(rv$dim_compare)
-    if (is.null(rv$dim_compare$puc) || is.na(rv$dim_compare$puc)) return(NULL)
+    if (is.null(rv$dim_compare$puc) || is.na(rv$dim_compare$puc))
+      return(p(class = "hint", "The bifactor model did not fit, so ECV, PUC and omega could not be computed."))
+    omega_h <- rv$dim_compare$omega_h %||% NA_real_
     tagList(
       br(),
       p(tags$b("PUC = "), sprintf("%.3f", rv$dim_compare$puc),
-        if (!is.na(rv$dim_compare$omega_h))
-          tagList(tags$b("  |  ωH (general factor) = "), sprintf("%.3f", rv$dim_compare$omega_h))
-        else NULL),
-      h6("Model-implied reliability for the bifactor solution (semTools):"),
-      DTOutput("dim_omega_full_table")
+        tags$b("  |  ωH (general factor) = "),
+        if (is.na(omega_h)) "could not be computed (see the reliability table)" else sprintf("%.3f", omega_h)),
+      h6("Model-implied reliability for the bifactor solution:"),
+      # session$ns(): this output id is generated server-side, inside a module.
+      DTOutput(session$ns("dim_omega_full_table"))
     )
   })
 
   output$dim_omega_full_table <- renderDT({
-    req(rv$dim_compare, rv$dim_compare$omega_tbl, is.data.frame(rv$dim_compare$omega_tbl))
-    datatable(rv$dim_compare$omega_tbl, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+    req(rv$dim_compare, rv$dim_compare$omega_tbl)
+    tbl <- rv$dim_compare$omega_tbl
+    if (!is.data.frame(tbl))
+      return(datatable(data.frame(Note = paste("Reliability could not be computed:", tbl$error)),
+                       options = list(dom = "t"), rownames = FALSE))
+    note <- attr(tbl, "note")
+    datatable(tbl, options = list(dom = "t", pageLength = 10, scrollX = TRUE), rownames = FALSE,
+              caption = if (!is.null(note)) tags$caption(style = "caption-side: bottom;", note))
   })
 
   output$dim_interpretation_ui <- renderUI({
@@ -151,6 +159,7 @@ server_dimensionality <- function(id, rv) {
     ecv     <- if (!is.null(rv$dim_compare$ecv_result)) rv$dim_compare$ecv_result$overall else NA_real_
     puc     <- rv$dim_compare$puc %||% NA_real_
     omega_h <- rv$dim_compare$omega_h %||% NA_real_
+    n_sub   <- length(rv$dim_compare$subfactor_items)
 
     headline <- switch(v$verdict,
       unidimensional             = "Recommendation: Unidimensional model",
@@ -221,10 +230,21 @@ server_dimensionality <- function(id, rv) {
                 "prone to non-convergence, negative variances (Heywood cases), or unstable estimates ",
                 cite("https://doi.org/10.1177/0013164413495237", "(Wolf, Harrington, Clark, & Miller, 2013)"),
                 " — check the Status column above."),
-        tags$li("The Bifactor-vs-Correlated and Bifactor-vs-Second-order comparisons are ", tags$b("not"),
-                " strictly nested (bifactor forces group factors orthogonal, while the correlated model lets them ",
-                "covary freely) — no χ² test is shown for those pairs; compare via AIC/BIC/CFI/RMSEA instead ",
-                cite("https://doi.org/10.1207/s15327906mbr4102_5", "(Chen, West, & Sousa, 2006)"), ".")
+        tags$li("The second-order model is a proportionality-constrained bifactor model ",
+                cite("https://doi.org/10.1007/BF02294531", "(Yung, Thissen, & McLeod, 1999)"), " ",
+                cite("https://doi.org/10.1207/s15327906mbr4102_5", "(Chen, West, & Sousa, 2006)"),
+                ", so the two are nested and compared with a χ² difference test. A significant result means ",
+                "the proportionality constraints do not hold."),
+        tags$li("The Bifactor-vs-Correlated comparison is ", tags$b("not"), " strictly nested (bifactor forces ",
+                "group factors orthogonal, while the correlated model lets them covary freely) — no χ² test is ",
+                "shown for that pair; compare via AIC/BIC/CFI/RMSEA instead."),
+        if (n_sub == 3)
+          tags$li("With three sub-factors, the second-order and correlated-factor models are ",
+                  tags$b("equivalent"), " (0 df difference): the data cannot choose between them."),
+        if (n_sub == 2)
+          tags$li("With two sub-factors, the second-order factor is ", tags$b("not identified"),
+                  ": do not interpret the df or fit of the Second-order row, and no difference test is ",
+                  "reported for it.")
       )
     )
 

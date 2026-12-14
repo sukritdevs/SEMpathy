@@ -375,14 +375,117 @@ interpret_reliability <- function(v) {
 #   - omega_t       : compRelSEM(..., obs.var = TRUE)         — observed-covariance denominator
 #   - AVE           : AVE()                                   — NA for cross-loaded items, by design
 #
-# Bifactor models (e.g. the Dimensionality tab's Bifactor fit) need special handling for
-# omega_h: by default compRelSEM() treats every factor that loads on a composite's items as
-# contributing "true score" variance, which would incorrectly fold each specific/group
-# factor's contribution into the general factor's omega. This is auto-detected below (any
-# factor whose indicator set spans literally every item in the model, with >= 2 factors
-# total) and corrected via compRelSEM's `true =` argument so that omega hierarchical for the
-# general factor reflects only the general factor's own variance
-# (Rodriguez, Reise, & Haviland, 2016, doi:10.1037/met0000045; Reise, 2012, doi:10.1080/00273171.2012.715555).
+# Bifactor models (a general factor on every item plus orthogonal specific factors, e.g. the
+# Dimensionality tab's Bifactor fit) do NOT take that route for the omegas: compRelSEM()
+# cannot express omega hierarchical subscale, and with semTools 0.5.8 it stops with an error
+# for ordinal items. They are computed by bifactor_reliability() below instead.
+#
+# Anything that cannot be computed is returned as NA AND explained in attr(x, "note"), so
+# that no caller has to show unexplained blank cells.
+
+# Returns list(general, specifics, items) when cfa_fit is a bifactor model, else NULL.
+bifactor_structure <- function(cfa_fit) {
+  if (lavaan::lavInspect(cfa_fit, "ngroups") != 1L) return(NULL)
+  pt        <- lavaan::parTable(cfa_fit)
+  load_rows <- pt[pt$op == "=~", ]
+  factors   <- unique(load_rows$lhs)
+  # Higher-order and structural models are not bifactor models.
+  if (length(factors) < 2 || any(load_rows$rhs %in% factors) || any(pt$op == "~")) return(NULL)
+
+  item_map  <- split(load_rows$rhs, factor(load_rows$lhs, levels = factors))
+  all_items <- unique(load_rows$rhs)
+  general   <- factors[vapply(factors, function(f) setequal(item_map[[f]], all_items), logical(1))]
+  if (length(general) != 1L) return(NULL)
+
+  # The variance decomposition is only valid when every factor covariance is fixed to 0.
+  covs <- pt[pt$op == "~~" & pt$lhs %in% factors & pt$rhs %in% factors & pt$lhs != pt$rhs, ]
+  if (any(covs$free != 0) || any(!is.na(covs$est) & covs$est != 0)) return(NULL)
+
+  list(general = general, specifics = setdiff(factors, general),
+       items = item_map, all_items = all_items)
+}
+
+# Bifactor omegas from standardized loadings (Rodriguez, Reise, & Haviland, 2016,
+# doi:10.1037/met0000045). Over the items of one composite (all items for the general
+# factor, a subscale's own items for a specific factor):
+#   common = sum over factors of (sum of loadings)^2
+#   total  = common + sum of residual (co)variances   [= sum(1 - h2) with no correlated errors]
+#   omega_t = common / total
+#   omega_h = (sum of the row factor's own loadings)^2 / total
+# so the general row holds omega_t and omega_H, and each subscale row holds omega_s and
+# omega_HS. For ordinal items these describe the latent response variables, not the
+# observed category scores.
+bifactor_reliability <- function(cfa_fit, bf) {
+  std     <- lavaan::lavInspect(cfa_fit, "std")
+  lambda  <- unclass(std$lambda)
+  theta   <- unclass(std$theta)
+  factors <- c(bf$general, bf$specifics)
+
+  omega_for <- function(f) {
+    items <- bf$items[[f]]
+    # Only factors that actually load on these items: a specific factor with a broken
+    # (NaN) solution must not contaminate the other subscales.
+    loading_here <- factors[vapply(factors, function(g) any(bf$items[[g]] %in% items), logical(1))]
+    parts <- vapply(loading_here, function(g) sum(lambda[intersect(items, bf$items[[g]]), g])^2,
+                    numeric(1))
+    total <- sum(parts) + sum(theta[items, items])
+    c(h = unname(parts[f]) / total, t = sum(parts) / total)
+  }
+  omegas <- vapply(factors, omega_for, numeric(2))
+
+  ordered_items <- intersect(lavaan::lavInspect(cfa_fit, "ordered"), bf$all_items)
+  scale_label <- if (length(ordered_items) == 0) "Standardized items"
+    else if (length(ordered_items) == length(bf$all_items)) "Latent response (ordinal items)"
+    else "Mixed (latent response for ordinal items)"
+
+  alpha_error <- NULL
+  alpha <- tryCatch(
+    suppressWarnings(
+      if (length(ordered_items) == 0)
+        semTools::compRelSEM(cfa_fit, tau.eq = TRUE, simplify = TRUE)
+      else
+        # Alpha from the polychoric correlations, on the same scale as the omegas.
+        semTools::compRelSEM(cfa_fit, tau.eq = TRUE, ord.scale = FALSE, simplify = TRUE)),
+    error = function(e) { alpha_error <<- conditionMessage(e); NULL })
+
+  round3 <- function(x) {
+    x <- unname(as.numeric(x))
+    x[!is.finite(x)] <- NA_real_
+    round(x, 3)
+  }
+  rel_df <- data.frame(Factor = factors, check.names = FALSE, stringsAsFactors = FALSE)
+  rel_df[["Level"]] <- c("General: ωH / ω total",
+                         rep("Subscale: ωHS / ωs", length(bf$specifics)))
+  rel_df[["α (Cronbach)"]] <- round3(vapply(factors, function(f)
+    if (!is.null(alpha) && f %in% names(alpha)) alpha[[f]] else NA_real_, numeric(1)))
+  rel_df[["ω_h (hierarchical)"]] <- round3(omegas["h", ])
+  rel_df[["ω_t (total)"]]        <- round3(omegas["t", ])
+  rel_df[["AVE"]]                <- NA_real_
+  rel_df[["Scale"]]              <- scale_label
+
+  note <- c(
+    paste("Bifactor solution: omegas are computed from standardized loadings (Rodriguez, Reise,",
+          "& Haviland, 2016). General row: ω_h = ωH, ω_t = total ω. Subscale rows, over that",
+          "subscale's items only: ω_h = ωHS (the specific factor alone), ω_t = ωs (general +",
+          "specific). AVE is not defined when items load on two factors."),
+    if (length(ordered_items) > 0)
+      paste("Ordinal items: α and ω refer to the latent response variables underlying the items,",
+            "not to sum scores of the observed categories."),
+    if (!isTRUE(lavaan::lavInspect(cfa_fit, "converged")))
+      "WARNING: the model did not converge; do not interpret these values.",
+    if (any(diag(theta) < 0, na.rm = TRUE))
+      "WARNING: negative residual variance (Heywood case); interpret these values with caution.",
+    if (anyNA(rel_df[["ω_h (hierarchical)"]]) || anyNA(rel_df[["ω_t (total)"]]))
+      paste("Some omegas could not be computed because the standardized solution is not finite",
+            "(check for negative factor variances)."),
+    if (anyNA(rel_df[["α (Cronbach)"]]))
+      paste0("Alpha could not be computed",
+             if (!is.null(alpha_error)) paste0(": ", sub("\n.*", "", alpha_error)) else ".")
+  )
+  attr(rel_df, "note") <- paste(note, collapse = " ")
+  rel_df
+}
+
 get_model_implied_reliability <- function(cfa_fit) {
   if (!requireNamespace("semTools", quietly = TRUE))
     return(list(error = "semTools not installed. Run: install.packages('semTools')"))
@@ -390,6 +493,9 @@ get_model_implied_reliability <- function(cfa_fit) {
     pt        <- lavaan::parTable(cfa_fit)
     load_rows <- pt[pt$op == "=~", ]
     if (nrow(load_rows) == 0) return(list(error = "No measurement (=~) paths found in this model."))
+
+    bf <- bifactor_structure(cfa_fit)
+    if (!is.null(bf)) return(bifactor_reliability(cfa_fit, bf))
 
     item_map     <- split(load_rows$rhs, load_rows$lhs)
     all_items    <- unique(unlist(item_map))
@@ -400,14 +506,16 @@ get_model_implied_reliability <- function(cfa_fit) {
     true_override <- if (length(general_candidates) > 0)
       stats::setNames(as.list(general_candidates), general_candidates) else list()
 
-    alpha_vec   <- suppressWarnings(tryCatch(
-      semTools::compRelSEM(cfa_fit, tau.eq = TRUE, simplify = TRUE), error = function(e) NULL))
-    omega_t_vec <- suppressWarnings(tryCatch(
-      semTools::compRelSEM(cfa_fit, obs.var = TRUE, simplify = TRUE), error = function(e) NULL))
-    omega_h_vec <- suppressWarnings(tryCatch(
-      semTools::compRelSEM(cfa_fit, obs.var = FALSE, true = true_override, simplify = TRUE),
-      error = function(e) NULL))
-    ave_vec     <- suppressWarnings(tryCatch(semTools::AVE(cfa_fit), error = function(e) NULL))
+    errs <- character(0)
+    attempt <- function(expr) suppressWarnings(tryCatch(expr, error = function(e) {
+      errs <<- c(errs, sub("\n.*", "", conditionMessage(e)))
+      NULL
+    }))
+    alpha_vec   <- attempt(semTools::compRelSEM(cfa_fit, tau.eq = TRUE, simplify = TRUE))
+    omega_t_vec <- attempt(semTools::compRelSEM(cfa_fit, obs.var = TRUE, simplify = TRUE))
+    omega_h_vec <- attempt(semTools::compRelSEM(cfa_fit, obs.var = FALSE, true = true_override,
+                                                simplify = TRUE))
+    ave_vec     <- attempt(semTools::AVE(cfa_fit))
 
     # compRelSEM(..., simplify = TRUE) returns a NAMED vector when the model
     # has 2+ factors, but silently collapses to a bare UNNAMED scalar for a
@@ -434,6 +542,26 @@ get_model_implied_reliability <- function(cfa_fit) {
 
     for (nm in setdiff(names(rel_df), "Factor"))
       rel_df[[nm]] <- round(suppressWarnings(as.numeric(rel_df[[nm]])), 3)
+
+    blank_rel <- rel_df$Factor[is.na(rel_df[["α (Cronbach)"]]) |
+                               is.na(rel_df[["ω_h (hierarchical)"]]) |
+                               is.na(rel_df[["ω_t (total)"]])]
+    blank_ave <- rel_df$Factor[is.na(rel_df[["AVE"]])]
+    note <- c(
+      if (length(blank_rel) > 0)
+        paste0("α and/or ω could not be computed for: ", paste(blank_rel, collapse = ", "), ". ",
+               if (length(errs) > 0)
+                 paste0("semTools ", utils::packageVersion("semTools"), " stopped with: ",
+                        paste(unique(sub("^Setting ord\\.scale=TRUE.*",
+                                         "alpha is not available on the observed ordinal scale", errs)),
+                              collapse = " | "), ".")
+               else "semTools returns no composite reliability for these factors.",
+               " Blank cells are not zero."),
+      if (length(blank_ave) > 0)
+        paste0("AVE is not available for: ", paste(blank_ave, collapse = ", "),
+               " (for example higher-order factors, or items loading on more than one factor).")
+    )
+    if (length(note) > 0) attr(rel_df, "note") <- paste(note, collapse = " ")
     rel_df
   }, error = function(e) list(error = e$message))
 }

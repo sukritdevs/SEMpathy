@@ -253,7 +253,9 @@ server_cfa <- function(id, rv) {
     res <- get_model_implied_reliability(fi_data$fit)
     if (!is.null(res$error))
       return(datatable(data.frame(Note = res$error), options = list(dom = "t"), rownames = FALSE))
-    datatable(res, options = list(dom = "t", pageLength = 10), rownames = FALSE)
+    note <- attr(res, "note")
+    datatable(res, options = list(dom = "t", pageLength = 10), rownames = FALSE,
+              caption = if (!is.null(note)) tags$caption(style = "caption-side: bottom;", note))
   })
 
   output$per_factor_mi_table <- renderDT({
@@ -407,10 +409,12 @@ server_cfa <- function(id, rv) {
     res <- get_model_implied_reliability(rv$cfa_fit)
     if (!is.null(res$error))
       return(datatable(data.frame(Note = res$error), options = list(dom = "t"), rownames = FALSE))
+    note <- attr(res, "note")
     datatable(add_row_order(res),
               options = list(dom = "t", pageLength = 20,
                              order = list(list(0, "asc"))),
-              rownames = FALSE)
+              rownames = FALSE,
+              caption = if (!is.null(note)) tags$caption(style = "caption-side: bottom;", note))
   })
 
   output$joint_mi_table <- renderDT({

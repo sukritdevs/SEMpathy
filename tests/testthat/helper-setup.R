@@ -47,3 +47,36 @@ simulate_two_group_data <- function(n_per_group = 400, ordinal = FALSE, seed = 2
   }
   df
 }
+
+# Shared fixture: simulated items with a general factor plus one specific factor per
+# subscale (sizes = items per subscale), ordinal (4 categories) or continuous. Used by
+# test-dimensionality.R and test-reliability.R.
+simulate_bifactor_data <- function(sizes = c(3, 4, 3), ordinal = TRUE, n = 600, seed = 11) {
+  set.seed(seed)
+  general <- rnorm(n)
+  columns <- list(); items <- list(); k <- 0
+  for (s in seq_along(sizes)) {
+    specific <- rnorm(n)
+    names_s <- character(0)
+    for (i in seq_len(sizes[s])) {
+      k <- k + 1
+      name <- paste0("x", k)
+      lg <- 0.5 + 0.03 * i
+      ls <- 0.45 + 0.03 * s
+      y <- lg * general + ls * specific + rnorm(n, sd = sqrt(1 - lg^2 - ls^2))
+      if (ordinal) y <- as.integer(cut(y, c(-Inf, -1, -0.2, 0.6, Inf)))
+      columns[[name]] <- y
+      names_s <- c(names_s, name)
+    }
+    items[[paste0("S", s)]] <- names_s
+  }
+  list(df = as.data.frame(columns), items = items)
+}
+
+# Fits the four competing structures to simulate_bifactor_data() exactly as the app does.
+fit_dimensionality_set <- function(sim, ordinal = TRUE) {
+  models <- build_dimensionality_models(sim$items)
+  lapply(models, function(m) suppressWarnings(fit_cfa(
+    m, sim$df, if (ordinal) names(sim$df) else character(0),
+    if (ordinal) "WLSMV" else "ML", if (ordinal) "pairwise" else "listwise")))
+}
