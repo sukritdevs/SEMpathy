@@ -2,26 +2,10 @@
 #' @include mod_dimensionality.R
 NULL
 
-diagram_settings_inputs <- function(prefix) {
-  id <- function(suffix) paste0(prefix, "_diagram_", suffix)
-  div(class = "diagram-settings-grid",
-    selectInput(id("layout"), "Layout", choices = c("Tree" = "tree2", "Tree (classic)" = "tree",
-      "Circle" = "circle", "Spring" = "spring"), selected = "tree2"),
-    selectInput(id("labels"), "Edge labels", choices = c("Standardized" = "std", "Unstandardized" = "est",
-      "Parameter names" = "name", "None" = "no"), selected = "std"),
-    sliderInput(id("edge_size"), "Edge label size", min = 0.4, max = 1.4, value = 0.72, step = 0.05),
-    sliderInput(id("node_size"), "Observed node size", min = 2, max = 10, value = 5, step = 0.5),
-    sliderInput(id("latent_size"), "Latent node size", min = 4, max = 14, value = 9, step = 0.5),
-    sliderInput(id("label_length"), "Node label limit (0 = full)", min = 0, max = 40, value = 24, step = 2),
-    checkboxInput(id("residuals"), "Show residuals", FALSE),
-    checkboxInput(id("intercepts"), "Show intercepts", FALSE),
-    checkboxInput(id("fade"), "Fade weaker paths", FALSE)
-  )
-}
-
-cfaUI <- function() {
-  tabPanel("3 · CFA", value = "tab_cfa",
-    tabsetPanel(id = "cfa_phase_tabs", type = "pills",
+cfaUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    tabsetPanel(id = ns("cfa_phase_tabs"), type = "pills",
 
       tabPanel("① Configure", value = "cfa_configure",
         br(),
