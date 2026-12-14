@@ -1506,9 +1506,11 @@ draw_sem_diagram <- function(fit_obj, settings = list(), variable_labels = NULL)
          cex = 0.9, col = "#555555", adj = 0.5)
     return(invisible(NULL))
   }
-  defaults <- list(layout = "tree2", labels = "std", edge_size = 0.72, label_length = 24,
+  defaults <- list(layout = "tree2", style = "lisrel", labels = "std", edge_size = 0.72, label_length = 24,
                    node_size = 5, latent_size = 9, show_residuals = FALSE,
-                   show_intercepts = FALSE, fade = FALSE)
+                   show_intercepts = FALSE, fade = FALSE, edge_label_position = 0.5,
+                   edge_width = 1, arrow_size = 2, curve = 1.5,
+                   shape_man = "square", shape_lat = "circle")
   settings <- utils::modifyList(defaults, settings %||% list())
   old_par <- par(mar = c(1, 1, 1, 1))
   on.exit(par(old_par))
@@ -1527,8 +1529,11 @@ draw_sem_diagram <- function(fit_obj, settings = list(), variable_labels = NULL)
     what         = "std",
     whatLabels   = settings$labels,
     layout       = settings$layout,
-    style        = "lisrel",
+    style        = settings$style,
     edge.label.cex = settings$edge_size,
+    edge.label.position = settings$edge_label_position,
+    edge.width   = settings$edge_width,
+    asize        = settings$arrow_size,
     nCharNodes   = settings$label_length,
     title        = FALSE,
     fade         = settings$fade,
@@ -1537,7 +1542,9 @@ draw_sem_diagram <- function(fit_obj, settings = list(), variable_labels = NULL)
     nodeLabels   = node_labels,
     sizeMan      = settings$node_size,
     sizeLat      = settings$latent_size,
-    curve        = 1.5,
+    shapeMan     = settings$shape_man,
+    shapeLat     = settings$shape_lat,
+    curve        = settings$curve,
     rotation     = 2
   )
 }
@@ -1546,10 +1553,17 @@ diagram_settings_from_input <- function(input, prefix) {
   read <- function(suffix, default) input[[paste0(prefix, "_diagram_", suffix)]] %||% default
   list(
     layout = read("layout", "tree2"),
+    style = read("style", "lisrel"),
     labels = read("labels", "std"),
     edge_size = as.numeric(read("edge_size", 0.72)),
+    edge_label_position = as.numeric(read("edge_label_position", 0.5)),
+    edge_width = as.numeric(read("edge_width", 1)),
+    arrow_size = as.numeric(read("arrow_size", 2)),
+    curve = as.numeric(read("curve", 1.5)),
     node_size = as.numeric(read("node_size", 5)),
     latent_size = as.numeric(read("latent_size", 9)),
+    shape_man = read("shape_man", "square"),
+    shape_lat = read("shape_lat", "circle"),
     label_length = as.numeric(read("label_length", 24)),
     show_residuals = isTRUE(read("residuals", FALSE)),
     show_intercepts = isTRUE(read("intercepts", FALSE)),
