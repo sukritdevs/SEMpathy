@@ -1576,7 +1576,11 @@ diagram_settings_from_input <- function(input, prefix) {
 generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
                                      estimator = "WLSMV", missing_method = "pairwise",
                                      diagram_settings = list(), variable_labels = NULL) {
-  tmp <- file.path(tempdir(), paste0("cfa_", format(Sys.time(), "%H%M%S")))
+  # tempfile() (not a hand-rolled Sys.time() name) so two exports firing within
+  # the same wall-clock second - e.g. two concurrent user sessions on a hosted
+  # deployment sharing one R process - never collide on the same directory and
+  # silently interleave/overwrite each other's output files.
+  tmp <- tempfile("cfa_")
   dir.create(tmp, showWarnings = FALSE)
 
   fi <- get_fit_indices(cfa_fit)
@@ -1645,7 +1649,10 @@ generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
                                  slopes_result = NULL, jn_result = NULL,
                                  invariance_result = NULL, diagram_settings = list(),
                                  variable_labels = NULL) {
-  tmp <- file.path(tempdir(), paste0("sempathy_", format(Sys.time(), "%Y%m%d_%H%M%S")))
+  # tempfile() (not a hand-rolled Sys.time() name) so two exports firing within
+  # the same wall-clock second never collide on the same directory - see the
+  # identical comment in generate_cfa_output_dir().
+  tmp <- tempfile("sempathy_")
   dir.create(tmp, showWarnings = FALSE)
 
   # ── SEM fit indices ──────────────────────────────────────────────────────────
@@ -2291,7 +2298,10 @@ interpret_dimensionality <- function(fit_table, lrt_table, ecv_overall, puc, ome
 
 generate_dimensionality_output_dir <- function(dim_compare, diagram_settings = list(),
                                                 variable_labels = NULL) {
-  tmp <- file.path(tempdir(), paste0("dimcompare_", format(Sys.time(), "%H%M%S")))
+  # tempfile() (not a hand-rolled Sys.time() name) so two exports firing within
+  # the same wall-clock second never collide on the same directory - see the
+  # identical comment in generate_cfa_output_dir().
+  tmp <- tempfile("dimcompare_")
   dir.create(tmp, showWarnings = FALSE)
 
   write.csv(dim_compare$fit_table, file.path(tmp, "01_fit_comparison.csv"), row.names = FALSE)

@@ -68,3 +68,18 @@ test_that("get_correlations() p-values match a direct cor.test() computation for
   expect_equal(out$r["x", "y"], unname(ref$estimate), tolerance = 1e-8)
   expect_equal(out$p["x", "y"], ref$p.value, tolerance = 1e-6)
 })
+
+test_that("get_correlations() respects the method argument (spearman)", {
+  set.seed(1)
+  df <- data.frame(x = rnorm(50), y = rnorm(50))
+  out <- get_correlations(df, c("x", "y"), method = "spearman")
+  expect_equal(out$method, "spearman")
+  expect_equal(out$r["x", "y"], cor(df$x, df$y, method = "spearman"), tolerance = 1e-8)
+})
+
+test_that("get_correlations() returns NULL matrices when fewer than two requested variables exist in df", {
+  df  <- data.frame(x = 1:10)
+  out <- get_correlations(df, c("x", "ghost"))
+  expect_null(out$r)
+  expect_null(out$p)
+})
