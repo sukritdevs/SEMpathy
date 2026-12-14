@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Group comparison matrix</title>
+<style>
+/* All styles are scoped under .gm so the widget can sit inside another app. */
+.gm { --fg: #000; --bg: #fff; --muted: #555; --faint: #e4e4e4; --pick: #4758AB;
+      --a: #1D5FBF; --b: #D95F02; --mono: "Source Code Pro", Consolas, Menlo, monospace;
+      color: var(--fg); background: var(--bg); font: 14px/1.5 var(--mono); max-width: 900px; margin: 0 auto; padding: 20px 16px; }
+.gm h2 { font-size: 1rem; margin: 0 0 12px; }
+.gm .views { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.gm .views button { font: 13px var(--mono); background: var(--bg); color: var(--fg); border: 1px solid var(--fg); padding: 4px 12px; cursor: pointer; }
+.gm .views button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.gm button:focus-visible { outline: 2px solid var(--pick); outline-offset: 1px; }
+.gm .key, .gm .note { font-size: 12.5px; color: var(--muted); }
+.gm .swatch { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-left: 6px; }
+.gm .scroll { overflow-x: auto; }
+.gm table { border-collapse: collapse; font-size: 12.5px; border-top: 2px solid var(--fg); border-bottom: 2px solid var(--fg); }
+.gm th { border-bottom: 1px solid var(--fg); padding: 5px 7px; text-align: right; }
+.gm th:first-child, .gm td:first-child { text-align: left; white-space: nowrap; }
+.gm td { padding: 1px 2px; text-align: right; }
+.gm td:first-child { padding-left: 7px; padding-right: 7px; }
+.gm button.cell { width: 100%; min-width: 52px; font: 12.5px var(--mono); color: var(--fg); background: transparent; border: 1.5px solid transparent; padding: 2px 4px; text-align: right; cursor: pointer; }
+.gm button.cell.differs { font-weight: 700; }
+.gm button.cell.same { color: #767676; }
+.gm button.cell.outlined { border-color: var(--fg); }
+.gm button.cell.picked { box-shadow: 0 0 0 2px var(--pick); }
+.gm .detail { margin-top: 12px; border: 1px solid var(--fg); padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; max-width: 640px; }
+.gm .bar-row { display: grid; grid-template-columns: 90px minmax(60px, 1fr) 150px; gap: 8px; align-items: center; }
+.gm .track { position: relative; height: 12px; background: linear-gradient(var(--fg), var(--fg)) center / 1px 100% no-repeat, var(--faint); }
+.gm .bar { position: absolute; top: 2px; bottom: 2px; }
+.gm .val { text-align: right; white-space: nowrap; }
+@media (max-width: 480px) { .gm .bar-row { grid-template-columns: 80px minmax(40px, 1fr); } .gm .bar-row .val { grid-column: 2; text-align: left; } }
+</style>
+</head>
+<body style="margin:0">
+<div class="gm" id="gm">
+  <h2>__TITLE__</h2>
+  <div class="views" role="group" aria-label="Choose what to show"></div>
+  <p class="key"></p>
+  <div class="scroll"><table></table></div>
+  <div class="detail" aria-live="polite"></div>
+  <p class="note"></p>
+</div>
+<script>
+(function () {
+  var D = __DATA__;
+  var root = document.getElementById("gm");
+  var table = root.querySelector("table");
+  var detail = root.querySelector(".detail");
+  var key = root.querySelector(".key");
+  var views = root.querySelector(".views");
+  var k = D.labels.length;
+  var view = "diff";
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function num(v) { return v === null ? "NA" : v.toFixed(2).replace(/^(-?)0\./, "$1.").replace(/^-/, "−"); }
+  function signed(v) { return (v > 0 ? "+" : "") + num(v); }
+  function stars(p) { return p === null || p === undefined ? "" : p < .001 ? "***" : p < .01 ? "**" : p < .05 ? "*" : ""; }
+  function ptext(p) { return p === null ? "not tested" : p < .001 ? "p < .001" : "p = " + p.toFixed(3).replace(/^0/, ""); }
+  function differs(i, j) { var p = D.pdiff[i][j]; return typeof p === "number" && p < D.alpha; }
+  function pval(set, i, j) { return D[set].p ? D[set].p[i][j] : null; }
+
+  /* Scale shading to the biggest gap in this matrix, so small edge weights still show. */
+  var biggest = 0.01;
+  for (var x = 0; x < k; x++) for (var y = 0; y < x; y++) biggest = Math.max(biggest, Math.abs(D.a.r[x][y] - D.b.r[x][y]));
+
+  /* Start on the largest real difference. */
+  var picked = [1, 0], best = -1;
+  for (var i0 = 1; i0 < k; i0++) for (var j0 = 0; j0 < i0; j0++) {
+    var g0 = differs(i0, j0) ? Math.abs(D.a.r[i0][j0] - D.b.r[i0][j0]) : -1;
+    if (g0 > best) { best = g0; picked = [i0, j0]; }
+  }
+
+  var sets = [["a", D.groups[0]], ["b", D.groups[1]]];
+  if (D.full) sets.push(["full", "Full"]);
+  views.innerHTML = [["diff", "Difference"]].concat(sets).map(function (v) {
+    return '<button type="button" data-view="' + v[0] + '" aria-pressed="' + (v[0] === view) + '">' + esc(v[1]) + "</button>";
+  }).join("");
+  root.querySelector(".note").textContent = "Click or point at any cell to compare the groups. A difference counts when " + D.test +
+    " gives p < " + D.alpha + ". There are " + (k * (k - 1) / 2) + " comparisons and no correction for multiple testing.";
+
+  function cell(i, j) {
+    var gap = D.a.r[i][j] - D.b.r[i][j];
+    var d = differs(i, j), text, cls, style = "";
+    if (view === "diff") {
+      text = signed(gap);
+      cls = d ? "differs" : "same";
+      if (d) {
+        var alpha = (0.14 + Math.min(Math.abs(gap) / biggest, 1) * 0.42).toFixed(2);
+        style = ' style="background: rgba(' + (gap > 0 ? "29,95,191," : "217,95,2,") + alpha + ')"';
+      }
+    } else {
+      text = num(D[view].r[i][j]) + stars(pval(view, i, j));
+      cls = d ? "differs outlined" : "plain";
+    }
+    var name = D.labels[i] + " and " + D.labels[j] + ", " + text + (d ? ", groups differ" : "");
+    return '<td><button type="button" class="cell ' + cls + '"' + style + ' data-i="' + i + '" data-j="' + j +
+      '" aria-label="' + esc(name) + '">' + text + "</button></td>";
+  }
+
+  function draw() {
+    var h = "<thead><tr><th>Variable</th>";
+    for (var c = 0; c < k; c++) h += "<th>" + (c + 1) + "</th>";
+    h += "</tr></thead><tbody>";
+    for (var i = 0; i < k; i++) {
+      h += "<tr><td>" + (i + 1) + ". " + esc(D.labels[i]) + "</td>";
+      for (var j = 0; j < k; j++) h += j < i ? cell(i, j) : "<td>" + (j === i ? "—" : "") + "</td>";
+      h += "</tr>";
+    }
+    table.innerHTML = h + "</tbody>";
+    key.innerHTML = view === "diff"
+      ? esc(D.groups[0]) + " minus " + esc(D.groups[1]) + '. <span class="swatch" style="background:rgba(29,95,191,.5)"></span> higher in ' + esc(D.groups[0]) +
+        ' <span class="swatch" style="background:rgba(217,95,2,.5)"></span> higher in ' + esc(D.groups[1]) + ". Grey = no real difference. Darker = bigger gap."
+      : "Boxed cells differ between " + esc(D.groups[0]) + " and " + esc(D.groups[1]) + ".";
+    mark();
+  }
+
+  function mark() {
+    var all = table.querySelectorAll("button.cell");
+    for (var n = 0; n < all.length; n++)
+      all[n].classList.toggle("picked", +all[n].dataset.i === picked[0] && +all[n].dataset.j === picked[1]);
+    var i = picked[0], j = picked[1];
+    var rows = sets.map(function (s) {
+      var r = D[s[0]].r[i][j];
+      var colour = s[0] === "a" ? "var(--a)" : s[0] === "b" ? "var(--b)" : "#555";
+      return '<div class="bar-row"><span>' + esc(s[1]) + '</span><span class="track"><span class="bar" style="background:' + colour +
+        ";width:" + (Math.min(Math.abs(r), 1) * 50).toFixed(1) + "%;" + (r < 0 ? "right:50%" : "left:50%") + '"></span></span><span class="val">' +
+        num(r) + stars(pval(s[0], i, j)) + (D[s[0]].n ? " (n = " + D[s[0]].n[i][j] + ")" : "") + "</span></div>";
+    }).join("");
+    detail.innerHTML = "<b>" + esc(D.labels[j]) + " × " + esc(D.labels[i]) + "</b>" + rows + "<div>" + esc(D.groups[0]) + " minus " +
+      esc(D.groups[1]) + ": " + signed(D.a.r[i][j] - D.b.r[i][j]) + ", " + ptext(D.pdiff[i][j]) + "</div>";
+  }
+
+  function pick(e) {
+    var b = e.target.closest("button.cell");
+    if (!b) return;
+    picked = [+b.dataset.i, +b.dataset.j];
+    mark();
+  }
+  table.addEventListener("click", pick);
+  table.addEventListener("mouseover", pick);
+  table.addEventListener("focusin", pick);
+  views.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    view = b.dataset.view;
+    Array.prototype.forEach.call(views.children, function (o) { o.setAttribute("aria-pressed", o === b); });
+    draw();
+  });
+  draw();
+})();
+</script>
+</body>
+</html>
