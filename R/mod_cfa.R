@@ -87,14 +87,14 @@ cfaUI <- function(id) {
         hr(),
         h5("Combine scales into one factor (optional)"),
         fluidRow(
-          column(6, uiOutput("combine_scales_from_ui")),
-          column(3, textInput("combined_factor_name", "New factor name:", "")),
-          column(3, br(), actionButton("combine_scales_btn", "Combine",
+          column(6, uiOutput(ns("combine_scales_from_ui"))),
+          column(3, textInput(ns("combined_factor_name"), "New factor name:", "")),
+          column(3, br(), actionButton(ns("combine_scales_btn"), "Combine",
                                        class = "btn-default btn-block"))
         ),
         br(),
         div(style = "text-align:right;",
-          actionButton("goto_perfactor_btn", "Next: Per-Factor CFA →", class = "btn-primary")
+          actionButton(ns("goto_perfactor_btn"), "Next: Per-Factor CFA →", class = "btn-primary")
         )
       ),
 
@@ -104,31 +104,31 @@ cfaUI <- function(id) {
           column(4,
             wellPanel(
               h5("Select & fit factor"),
-              uiOutput("per_factor_select_ui"),
-              actionButton("fit_per_factor_btn", "Fit This Factor",
+              uiOutput(ns("per_factor_select_ui")),
+              actionButton(ns("fit_per_factor_btn"), "Fit This Factor",
                            class = "btn-info btn-block"),
               br(),
               h6("Correlation with other factors:"),
-              uiOutput("per_factor_corr_ui"),
+              uiOutput(ns("per_factor_corr_ui")),
               hr(),
               h6("Remove item from this factor:"),
-              uiOutput("remove_item_ui"),
+              uiOutput(ns("remove_item_ui")),
               hr(),
               h6("Modification indices (within-factor):"),
-              DTOutput("per_factor_mi_table"),
+              DTOutput(ns("per_factor_mi_table")),
               br(),
-              uiOutput("per_factor_mi_carry_ui")
+              uiOutput(ns("per_factor_mi_carry_ui"))
             )
           ),
           column(8,
             h5("Fit results:"),
-            uiOutput("per_factor_fit_ui"),
+            uiOutput(ns("per_factor_fit_ui")),
             br(),
             h5("Factor loadings:"),
             tags$p(class = "hint",
               "Beta* = standardized loading. >= .70 Strong | .40-.69 Moderate | < .40 Weak.",
               " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-            DTOutput("per_factor_loadings_table"),
+            DTOutput(ns("per_factor_loadings_table")),
             br(),
             h5("Model-implied reliability (semTools):"),
             tags$p(class = "hint",
@@ -136,13 +136,13 @@ cfaUI <- function(id) {
               HTML("<b>ω_t:</b> total omega ≥.70 acceptable. &nbsp;"),
               HTML("<b>AVE:</b> convergent validity — ≥.50 meets Fornell-Larcker criterion.")
             ),
-            DTOutput("per_factor_rel_table"),
+            DTOutput(ns("per_factor_rel_table")),
             br(),
             h5("Overview — all factors:"),
-            DTOutput("factor_overview_table"),
+            DTOutput(ns("factor_overview_table")),
             br(),
             div(style = "text-align:right;",
-              actionButton("carry_to_joint_btn", "Carry All Modifications to Joint CFA",
+              actionButton(ns("carry_to_joint_btn"), "Carry All Modifications to Joint CFA",
                            class = "btn-primary")
             )
           )
