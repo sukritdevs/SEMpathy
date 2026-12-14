@@ -439,17 +439,6 @@ server_cfa <- function(server_env) {
     })
   }, height = 680, res = 100)
 
-  robust_zip <- function(file, out_dir) {
-    all_files <- list.files(out_dir, full.names = TRUE)
-    if (length(all_files) == 0) { writeLines("No files generated.", file); return() }
-    zip_res <- tryCatch(utils::zip(file, files = all_files, flags = "-j"), error = function(e) e)
-    failed <- inherits(zip_res, "error") || (is.numeric(zip_res) && length(zip_res) && any(zip_res != 0))
-    if (failed) {
-      if (requireNamespace("zip", quietly = TRUE)) zip::zipr(file, files = all_files)
-      else stop(if (inherits(zip_res, "error")) zip_res$message else "ZIP creation failed.")
-    }
-  }
-
   cfa_download_handler <- function(file) {
     req(rv$cfa_fit)
     tryCatch({
