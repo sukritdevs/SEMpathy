@@ -95,6 +95,14 @@ test_that("reliability handles mixed ordinal and continuous items", {
   expect_match(out$Scale[1], "Mixed")
 })
 
+test_that("an unidentified second-order model shows no fit indices", {
+  sim <- simulate_bifactor_data(sizes = c(4, 4))
+  table <- suppressWarnings(get_dimensionality_fit_table(fit_dimensionality_set(sim)))
+  row <- table[table$Model == "SecondOrder", ]
+  expect_equal(row$Status, "NOT IDENTIFIED")
+  expect_true(is.na(row$CFI))
+})
+
 test_that("correlation p-values use the pairwise N (p was .0003 where the truth is .32)", {
   set.seed(2)
   d <- data.frame(a = rnorm(500)); d$b <- .3 * d$a + rnorm(500); d$a[41:500] <- NA
@@ -131,13 +139,53 @@ test_that("covariance lines are neither cycles nor regression equations", {
   expect_equal(inject_interaction("A ~~ 0*B\nA ~ X", "A", "X", "Z"), "A ~~ 0*B\nA ~ X + Z + X:Z")
 })
 
+test_that("unsupported estimator / missing-data combinations say what to change", {
+  set.seed(1)
+  d <- as.data.frame(replicate(3, rnorm(100))); d$V1 <- d$V1 + d$V2; d$V3 <- d$V3 + d$V2; d[1:5, 1] <- NA
+  res <- suppressWarnings(fit_cfa("F =~ V1+V2+V3", d, character(0), "MLR", "pairwise"))
+  expect_match(res$error, "listwise deletion or FIML")
+})
+
 test_that("paths into or out of a higher-order factor are listed", {
   sim <- simulate_bifactor_data(sizes = c(3, 3, 3, 3), ordinal = FALSE)
   model <- paste0(build_model_string(sim$items[1:3]), "\nH =~ S1+S2+S3\nS4 =~ x10+x11+x12\nH ~ S4")
   fit <- suppressWarnings(fit_sem_model(model, sim$df, character(0), "ML", "listwise"))
   expect_equal(get_sem_paths(fit, names(sim$items))$Path, "H ~ S4")
 })
+
+# A moderator whose latent SD is about 4, so that "1 raw unit" and "1 SD" differ clearly.
+moderation_data <- function() {
+  set.seed(6); n <- 500
+  fx <- rnorm(n); fz <- rnorm(n); fy <- .4 * fx + .2 * fz + .3 * fx * fz + rnorm(n, sd = .7)
+  mk <- function(l, p, sc) {
+    x <- as.data.frame(sapply(c(1, .9, .8), function(k) sc * (k * l + rnorm(n, sd = .5))))
+    names(x) <- paste0(p, 1:3); x
+  }
+  cbind(mk(fx, "x", 1), mk(fz, "z", 4), mk(fy, "y", 1))
+}
 measurement <- "X =~ x1+x2+x3\nZ =~ z1+z2+z3\nY =~ y1+y2+y3"
+
+test_that("simple slopes are at +/- 1 SD of the moderator, for every modsem method", {
+  d <- moderation_data()
+  model <- paste0(measurement, "\nY ~ X + Z + X:Z")
+  for (method in c("qml", "lms", "dblcent", "ca", "uca", "rca", "pind")) {
+    fit <- suppressWarnings(run_modsem(model, d, method, nodes = 16))
+    slopes <- run_simple_slopes(fit, "X", "Z", "Y")
+    expect_null(slopes$error, info = method)
+    expect_gt(slopes$sd_z, 3.5)
+    expect_equal(slopes$slope_high - slopes$slope_low, 2 * slopes$b_xz_raw * slopes$sd_z, info = method)
+    expect_false(anyNA(c(slopes$se_low, slopes$se_high, slopes$p_high)), info = method)
+  }
+})
+
+test_that("multi-path moderation reports SE and p (blank for QML/LMS before)", {
+  d <- moderation_data()
+  for (method in c("qml", "dblcent")) {
+    out <- suppressWarnings(test_moderated_path(measurement, d, character(0), "Y", "X", "Z", method))
+    expect_false(is.na(out$se), info = method)
+    expect_false(is.na(out$p), info = method)
+  }
+})
 
 test_that("the replication script runs on the raw file, ordinal items and all", {
   sim <- simulate_bifactor_data()
@@ -227,6 +275,52 @@ test_that("the Word report includes dimensionality results without a joint CFA",
   generate_apa_report(rv, out)
   text <- officer::docx_summary(officer::read_docx(out))$text
   expect_true(any(grepl("Dimensionality", text)))
+})
+
+test_that("Johnson-Neyman text names the region that is actually significant", {
+  # strong main effect, weak uncertain interaction: significant BETWEEN the boundaries
+  slopes <- list(b_x = .4, b_xz = .03, se_mean = .06, se_low = .08, se_high = .08)
+  jn <- run_johnson_neyman(slopes)
+  expect_match(jn_region_text(jn), "between")
+  # no main effect, strong interaction: significant outside them
+  jn <- run_johnson_neyman(list(b_x = 0, b_xz = .5, se_mean = .1, se_low = .12, se_high = .12))
+  expect_match(jn_region_text(jn), "below .* and above")
+  # neither: never significant (the text used to claim it was significant everywhere)
+  jn <- run_johnson_neyman(list(b_x = .01, b_xz = .01, se_mean = .1, se_low = .15, se_high = .15))
+  expect_match(jn_region_text(jn), "not significant at any")
+})
+
+test_that("a non-converged model gives 'no indices', not an error (it ended the Shiny session)", {
+  sim <- simulate_bifactor_data()
+  fit <- suppressWarnings(lavaan::cfa(build_model_string(sim$items), sim$df, estimator = "ML",
+                                      control = list(iter.max = 2)))
+  expect_false(lavaan::lavInspect(fit, "converged"))
+  fi <- get_fit_indices(fit)
+  expect_true(is.na(fi$cfi))
+  expect_equal(evaluate_fit(fi), "NOT CONVERGED")
+  expect_match(interpret_fit(fi), "did not converge")
+  expect_no_error(suppressWarnings(get_factor_loadings(fit)))
+  table <- suppressWarnings(get_dimensionality_fit_table(list(Bifactor = fit)))
+  expect_equal(table$Status, "NOT CONVERGED")
+  expect_match(compute_ecv(fit, "General", sim$items)$error, "did not converge")
+})
+
+test_that("an invariance step with no usable fit is 'Cannot compute', not 'supported'", {
+  d <- sim_dif()
+  inv <- run_inv(d)
+  inv$scalar <- suppressWarnings(lavaan::cfa("F =~ x1+x2+x3+x4+x5+x6", d, estimator = "ML", control = list(iter.max = 1)))
+  summ <- suppressWarnings(summarise_invariance(inv))
+  expect_equal(summ$diff_table$Overall[2], "Cannot compute")
+  expect_equal(interpret_invariance(summ$diff_table)$supported, "Metric")
+})
+
+test_that("the Word report survives a dimensionality run whose bifactor model failed", {
+  rv <- list(dim_compare = list(
+    fit_table = data.frame(Model = "Bifactor", Status = "NOT CONVERGED"),
+    lrt_table = NULL, puc = .5, ecv_result = list(error = "did not converge"),
+    verdict = list(verdict = "multidimensional")))
+  out <- tempfile(fileext = ".docx"); on.exit(unlink(out))
+  expect_no_error(generate_apa_report(rv, out))
 })
 
 test_that("mediation chains that share a path can be fitted together", {

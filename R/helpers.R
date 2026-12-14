@@ -1035,6 +1035,7 @@ get_fit_indices <- function(fit_obj) {
 }
 
 evaluate_fit <- function(fi) {
+  if (isFALSE(fi$converged)) return("NOT CONVERGED")
   ok_cfi <- !is.na(fi$cfi)   && fi$cfi   >= FIT_THRESHOLDS$cfi_acceptable
   ok_rm  <- !is.na(fi$rmsea) && fi$rmsea <= FIT_THRESHOLDS$rmsea_acceptable
   g_cfi  <- !is.na(fi$cfi)   && fi$cfi   >= FIT_THRESHOLDS$cfi_good
@@ -1046,6 +1047,9 @@ evaluate_fit <- function(fi) {
 }
 
 interpret_fit <- function(fi) {
+  if (isFALSE(fi$converged))
+    return(paste("The model did not converge, so no fit indices or estimates should be interpreted.",
+                 "Check for too few cases, items that barely correlate, or too complex a model."))
   parts <- character(0)
   q <- function(val, good, acc, dir = "ge") {
     if (dir == "ge") { if (val >= good) "good" else if (val >= acc) "acceptable" else "poor" }
@@ -1117,13 +1121,28 @@ get_factor_loadings <- function(fit_obj) {
 
 # ── CFA / SEM fitting ─────────────────────────────────────────────────────────
 
+# lavaan's messages for unsupported estimator / missing-data combinations do not tell a
+# user what to change, so put that first.
+friendly_fit_error <- function(msg, estimator, missing_method) {
+  flat <- gsub("\\s+", " ", msg)
+  hint <- if (grepl("ordered data is not supported", flat)) {
+    "ML and MLR cannot fit ordinal items. Choose WLSMV or ULSMV under CFA > Configure."
+  } else if (grepl("missing ?= ?\"ml\" (is )?not", flat)) {
+    "FIML needs ML or MLR with continuous items. Choose pairwise or listwise deletion, or another estimator."
+  } else if (grepl("infinite or missing values", flat) && identical(missing_method, "pairwise") &&
+             identical(toupper(estimator), "MLR")) {
+    "MLR cannot use pairwise deletion when data are missing. Choose listwise deletion or FIML."
+  }
+  if (is.null(hint)) msg else paste0(hint, " (lavaan: ", flat, ")")
+}
+
 fit_cfa <- function(model_string, df, ordinal_cols, estimator,
                      missing_method = "pairwise", orthogonal = FALSE) {
   tryCatch(
     lavaan::cfa(model_string, data = df, estimator = estimator,
                 ordered = if (length(ordinal_cols) > 0) ordinal_cols else NULL,
                 missing = missing_method, orthogonal = orthogonal),
-    error = function(e) list(error = e$message)
+    error = function(e) list(error = friendly_fit_error(e$message, estimator, missing_method))
   )
 }
 
@@ -1133,7 +1152,7 @@ fit_sem_model <- function(model_string, df, ordinal_cols, estimator,
     lavaan::sem(model_string, data = df, estimator = estimator,
                 ordered = if (length(ordinal_cols) > 0) ordinal_cols else NULL,
                 missing = missing_method),
-    error = function(e) list(error = e$message)
+    error = function(e) list(error = friendly_fit_error(e$message, estimator, missing_method))
   )
 }
 
@@ -1301,18 +1320,54 @@ summarise_modsem <- function(fit_obj, method) {
 
 # ── Simple slopes ─────────────────────────────────────────────────────────────
 
+# modsem's QML/LMS tables name the columns std.error / z.value / p.value.
+normalise_param_names <- function(r) {
+  old <- c("std.error", "z.value", "p.value"); new <- c("se", "z", "pvalue")
+  hit <- match(names(r), old)
+  names(r)[!is.na(hit)] <- new[hit[!is.na(hit)]]
+  r
+}
+
+# The product term is "X:Z" for QML/LMS but "XZ" for the product-indicator methods.
+interaction_terms <- function(x_var, z_var) {
+  c(paste0(x_var, ":", z_var), paste0(z_var, ":", x_var), paste0(x_var, z_var), paste0(z_var, x_var))
+}
+
+# SD of a variable in a fitted (moderation) model, so that "+/- 1 SD" means what it says.
+# An endogenous variable's total variance is its residual variance plus what its
+# (linear) predictors explain. Returns 1 when the parameters carry no variance for it.
+model_variable_sd <- function(params, v) {
+  total_cov <- function(a, b, seen = character(0)) {
+    preds <- function(y) params[params$op == "~" & params$lhs == y & !grepl(":", params$rhs), ]
+    if (nrow(preds(a)) && !a %in% seen)
+      return(sum(vapply(seq_len(nrow(preds(a))), function(i)
+        preds(a)$est[i] * total_cov(preds(a)$rhs[i], b, c(seen, a)), numeric(1))) +
+          (if (a == b) residual(a, a) else 0))
+    if (nrow(preds(b)) && !b %in% seen) return(total_cov(b, a, seen))
+    residual(a, b)
+  }
+  residual <- function(a, b) {
+    hit <- params$est[params$op == "~~" & ((params$lhs == a & params$rhs == b) |
+                                             (params$lhs == b & params$rhs == a))]
+    if (length(hit)) hit[1] else 0
+  }
+  if (is.null(params) || !all(c("lhs", "op", "rhs", "est") %in% names(params))) return(1)
+  variance <- total_cov(v, v)
+  if (length(variance) == 1 && is.finite(variance) && variance > 0) sqrt(variance) else 1
+}
+
 extract_modsem_params <- function(fit_obj) {
   r <- tryCatch(lavaan::parameterEstimates(fit_obj, standardized = TRUE), error = function(e) NULL)
-  if (!is.null(r) && is.data.frame(r) && "est" %in% names(r) && nrow(r) > 0) return(r)
+  if (!is.null(r) && is.data.frame(r) && "est" %in% names(r) && nrow(r) > 0) return(normalise_param_names(r))
 
   r <- tryCatch(lavaan::parameterEstimates(fit_obj@lavaan, standardized = TRUE), error = function(e) NULL)
-  if (!is.null(r) && is.data.frame(r) && nrow(r) > 0) return(r)
+  if (!is.null(r) && is.data.frame(r) && nrow(r) > 0) return(normalise_param_names(r))
 
   r <- tryCatch({
     fn <- utils::getFromNamespace("parameter_estimates", "modsem")
     fn(fit_obj)
   }, error = function(e) NULL)
-  if (!is.null(r) && is.data.frame(r) && "est" %in% names(r)) return(r)
+  if (!is.null(r) && is.data.frame(r) && "est" %in% names(r)) return(normalise_param_names(r))
 
   cfs <- tryCatch(coef(fit_obj), error = function(e) NULL)
   if (!is.null(cfs) && length(cfs) > 0 && !is.null(names(cfs))) {
@@ -1333,18 +1388,24 @@ extract_modsem_params <- function(fit_obj) {
   NULL
 }
 
-# Simple slopes at -1 SD, mean (0), and +1 SD of the moderator
+# Simple slopes at -1 SD, mean (0), and +1 SD of the moderator. b_xz (and its variance and
+# covariance) are rescaled to "per 1 SD of the moderator", so that the slopes, difference
+# test, Johnson-Neyman points and plots downstream are all on that scale.
 run_simple_slopes <- function(fit_obj, x_var, z_var, y_var) {
   term <- paste0(x_var, ":", z_var)
+  terms <- interaction_terms(x_var, z_var)
 
   params <- extract_modsem_params(fit_obj)
   b_x    <- numeric(0)
   b_xz   <- numeric(0)
+  x_row  <- xz_row <- NULL
 
   if (!is.null(params) && is.data.frame(params) && "est" %in% names(params)) {
     if (all(c("lhs", "op", "rhs") %in% names(params))) {
-      b_x  <- params$est[params$lhs == y_var & params$op == "~" & params$rhs == x_var]
-      b_xz <- params$est[params$lhs == y_var & params$op == "~" & params$rhs == term]
+      x_row  <- params[params$lhs == y_var & params$op == "~" & params$rhs == x_var, ]
+      xz_row <- params[params$lhs == y_var & params$op == "~" & params$rhs %in% terms, ]
+      b_x    <- x_row$est
+      b_xz   <- xz_row$est
     }
   }
 
@@ -1370,7 +1431,9 @@ run_simple_slopes <- function(fit_obj, x_var, z_var, y_var) {
     )))
   }
 
-  b_x <- b_x[1]; b_xz <- b_xz[1]
+  sd_z <- model_variable_sd(params, z_var)
+  sd_x <- model_variable_sd(params, x_var)
+  b_x <- b_x[1]; b_xz_raw <- b_xz[1]; b_xz <- b_xz_raw * sd_z
   slope_low  <- b_x + b_xz * (-1)
   slope_mean <- b_x                    # effect at mean of Z (z = 0)
   slope_high <- b_x + b_xz * (+1)
@@ -1381,13 +1444,17 @@ run_simple_slopes <- function(fit_obj, x_var, z_var, y_var) {
   p_low  <- NA; p_mean  <- NA; p_high  <- NA
 
   if (!is.null(vcov_mat) && !is.null(rownames(vcov_mat))) {
-    rn  <- rownames(vcov_mat)
-    xi  <- which(rn %in% c(paste0(y_var, "~", x_var), paste0(y_var, " ~ ", x_var)))
-    xzi <- which(rn %in% c(paste0(y_var, "~", term),  paste0(y_var, " ~ ", term)))
+    rn <- rownames(vcov_mat)
+    # Rows are named "Y~X", or by parameter label (e.g. "Gamma_X_Y" for CA/UCA).
+    find_row <- function(rhs, row) which(rn %in% c(
+      paste0(y_var, "~", rhs), paste0(y_var, " ~ ", rhs),
+      if (!is.null(row) && "label" %in% names(row)) row$label[nzchar(row$label)]))
+    xi  <- find_row(x_var, x_row)
+    xzi <- find_row(terms, xz_row)
     if (length(xi) > 0 && length(xzi) > 0) {
       vx   <- vcov_mat[xi[1], xi[1]]
-      vxz  <- vcov_mat[xzi[1], xzi[1]]
-      cxxz <- vcov_mat[xi[1], xzi[1]]
+      vxz  <- vcov_mat[xzi[1], xzi[1]] * sd_z^2
+      cxxz <- vcov_mat[xi[1], xzi[1]] * sd_z
 
       se_mean_v <- sqrt(max(0, vx))
       t_mean_v  <- if (se_mean_v > 0) slope_mean / se_mean_v else NA
@@ -1410,7 +1477,8 @@ run_simple_slopes <- function(fit_obj, x_var, z_var, y_var) {
     slope_low  = slope_low,  se_low  = se_low,  t_low  = t_low,  p_low  = p_low,
     slope_mean = slope_mean, se_mean = se_mean, t_mean = t_mean, p_mean = p_mean,
     slope_high = slope_high, se_high = se_high, t_high = t_high, p_high = p_high,
-    b_x = b_x, b_xz = b_xz, x_var = x_var, z_var = z_var, y_var = y_var
+    b_x = b_x, b_xz = b_xz, b_xz_raw = b_xz_raw, sd_x = sd_x, sd_z = sd_z,
+    x_var = x_var, z_var = z_var, y_var = y_var
   )
 }
 
@@ -1466,6 +1534,21 @@ run_johnson_neyman <- function(slopes, alpha = 0.05) {
 
   list(jn_points = jn_points, alpha = alpha, z_crit = z_crit,
        A = A, B = B, C = C, b_x = b_x, b_xz = b_xz, vx = vx, vxz = vxz, cov = cov)
+}
+
+# Where the slope is significant. It is significant where A z^2 + B z + C > 0, so with
+# A < 0 that is BETWEEN the two boundaries, not outside them.
+jn_region_text <- function(jn, digits = 3) {
+  significant_at <- function(z) jn$A * z^2 + jn$B * z + jn$C > 0
+  pts <- jn$jn_points
+  if (!length(pts))
+    return(paste(if (significant_at(0)) "significant at every" else "not significant at any",
+                 "value of the moderator"))
+  shown <- sprintf(paste0("%.", digits, "f"), pts)
+  if (length(pts) == 1)
+    return(paste("significant", if (significant_at(pts + 1)) "above" else "below", shown))
+  if (significant_at(mean(pts))) sprintf("significant between %s and %s", shown[1], shown[2])
+  else sprintf("significant below %s and above %s", shown[1], shown[2])
 }
 
 # Johnson-Neyman plot: t-statistic of slope as a function of Z
@@ -1560,7 +1643,8 @@ SLOPE_COLORS <- c(low = "#2171B5", mean_z = "#6A51A3", high = "#238B45")
 
 plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
                                 show_mean = FALSE, show_ci = FALSE) {
-  xr <- seq(-2.5, 2.5, 0.1)
+  xr <- seq(-2.5, 2.5, 0.1)          # SD units of X
+  sd_x <- slopes$sd_x %||% 1          # slopes are per raw unit of X
 
   lvls <- list(
     list(id = "low",  label = sprintf("Low %s (-1 SD)", z_var),
@@ -1581,10 +1665,10 @@ plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
     ci_ok <- show_ci && !is.na(ld$se) && ld$se > 0
     data.frame(
       X     = xr,
-      Y     = ld$slope * xr,
+      Y     = ld$slope * sd_x * xr,
       Level = ld$label,
-      Y_lo  = if (ci_ok) (ld$slope - 1.96 * ld$se) * xr else NA_real_,
-      Y_hi  = if (ci_ok) (ld$slope + 1.96 * ld$se) * xr else NA_real_,
+      Y_lo  = if (ci_ok) (ld$slope - 1.96 * ld$se) * sd_x * xr else NA_real_,
+      Y_hi  = if (ci_ok) (ld$slope + 1.96 * ld$se) * sd_x * xr else NA_real_,
       stringsAsFactors = FALSE
     )
   })
@@ -1592,15 +1676,14 @@ plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
   df_p$Level  <- factor(df_p$Level, levels = label_order)
 
   if (!requireNamespace("ggplot2", quietly = TRUE)) {
-    yr <- range(c(slopes$slope_low * xr, slopes$slope_high * xr,
-                  if (show_mean) slopes$slope_mean * xr else NULL), na.rm = TRUE)
-    plot(xr, slopes$slope_low * xr, type = "l", lwd = 2,
+    yr <- range(df_p$Y, na.rm = TRUE)
+    plot(xr, slopes$slope_low * sd_x * xr, type = "l", lwd = 2,
          col = SLOPE_COLORS["low"], ylim = yr,
-         xlab = paste(x_var, "(standardized)"),
-         ylab = paste(y_var, "(standardized)"),
+         xlab = paste(x_var, "(SD units)"),
+         ylab = paste(y_var, "(model units)"),
          main = sprintf("Simple Slopes: %s -> %s by levels of %s", x_var, y_var, z_var))
-    if (show_mean) lines(xr, slopes$slope_mean * xr, lwd = 2, col = SLOPE_COLORS["mean_z"])
-    lines(xr, slopes$slope_high * xr, lwd = 2, col = SLOPE_COLORS["high"])
+    if (show_mean) lines(xr, slopes$slope_mean * sd_x * xr, lwd = 2, col = SLOPE_COLORS["mean_z"])
+    lines(xr, slopes$slope_high * sd_x * xr, lwd = 2, col = SLOPE_COLORS["high"])
     abline(h = 0, lty = 2, col = "grey60", lwd = 0.8)
     leg_labs <- label_order
     leg_cols <- unname(col_map[leg_labs])
@@ -1613,8 +1696,8 @@ plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
     ggplot2::geom_line(linewidth = 1.4) +
     ggplot2::scale_color_manual(values = col_map) +
     ggplot2::labs(
-      x     = sprintf("%s (standardized)", x_var),
-      y     = sprintf("%s (standardized)", y_var),
+      x     = sprintf("%s (SD units)", x_var),
+      y     = sprintf("%s (model units)", y_var),
       title = sprintf("Simple Slopes: Effect of %s on %s at levels of %s", x_var, y_var, z_var),
       color = NULL
     ) +
@@ -1688,7 +1771,9 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
     if (ptype == "simple") {
       def_counter <- def_counter + 1L
       idx         <- def_counter
-      a_lb <- sprintf("a%d", idx); b_lb <- sprintf("b%d", idx); c_lb <- sprintf("cp%d", idx)
+      a_lb <- regression(p$m, p$x, sprintf("a%d", idx))
+      b_lb <- regression(p$y, p$m, sprintf("b%d", idx))
+      c_lb <- regression(p$y, p$x, sprintf("cp%d", idx))
       a_lines   <- c(a_lines,   sprintf("%s ~ %s * %s", p$m, a_lb, p$x))
       b_lines   <- c(b_lines,   sprintf("%s ~ %s * %s", p$y, b_lb, p$m))
       b_lines   <- c(b_lines,   sprintf("%s ~ %s * %s", p$y, c_lb, p$x))
@@ -1703,11 +1788,12 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
       # Direct effect
       def_counter <- def_counter + 1L
       idx         <- def_counter
-      c_lb        <- sprintf("cp%d", idx)
+      c_lb        <- regression(p$y, p$x, sprintf("cp%d", idx))
       b_lines     <- c(b_lines, sprintf("%s ~ %s * %s", p$y, c_lb, p$x))
       ind_terms   <- character(0)
       for (j in seq_along(ms)) {
-        a_lb <- sprintf("a%d_%d", idx, j); b_lb <- sprintf("b%d_%d", idx, j)
+        a_lb <- regression(ms[j], p$x, sprintf("a%d_%d", idx, j))
+        b_lb <- regression(p$y, ms[j], sprintf("b%d_%d", idx, j))
         a_lines   <- c(a_lines, sprintf("%s ~ %s * %s", ms[j], a_lb, p$x))
         b_lines   <- c(b_lines, sprintf("%s ~ %s * %s", p$y,   b_lb, ms[j]))
         def_lines <- c(def_lines,
@@ -1722,8 +1808,10 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
     } else if (ptype == "serial") {
       def_counter <- def_counter + 1L
       idx         <- def_counter
-      a_lb  <- sprintf("a%d",  idx); d_lb  <- sprintf("d%d",  idx)
-      b_lb  <- sprintf("b%d",  idx); c_lb  <- sprintf("cp%d", idx)
+      a_lb  <- regression(p$m1, p$x,  sprintf("a%d",  idx))
+      d_lb  <- regression(p$m2, p$m1, sprintf("d%d",  idx))
+      b_lb  <- regression(p$y,  p$m2, sprintf("b%d",  idx))
+      c_lb  <- regression(p$y,  p$x,  sprintf("cp%d", idx))
       a_lines   <- c(a_lines,   sprintf("%s ~ %s * %s",  p$m1, a_lb, p$x))
       a_lines   <- c(a_lines,   sprintf("%s ~ %s * %s",  p$m2, d_lb, p$m1))
       b_lines   <- c(b_lines,   sprintf("%s ~ %s * %s",  p$y,  b_lb, p$m2))
@@ -1834,15 +1922,7 @@ test_moderated_path <- function(cfa_model, df, ordinal_cols, y_var, x_var, w_var
   int_row <- NULL
   if (all(c("lhs", "op", "rhs") %in% names(params))) {
     int_row <- params[params$lhs == y_var & params$op == "~" &
-                        params$rhs == interaction_term, ]
-  }
-  if (is.null(int_row) || nrow(int_row) == 0) {
-    # Try alternate naming
-    alt_term <- paste0(w_var, ":", x_var)
-    if (all(c("lhs", "op", "rhs") %in% names(params))) {
-      int_row <- params[params$lhs == y_var & params$op == "~" &
-                          params$rhs == alt_term, ]
-    }
+                        params$rhs %in% interaction_terms(x_var, w_var), ]
   }
   if (is.null(int_row) || nrow(int_row) == 0) {
     return(list(error = paste("Interaction term not found. Available:",
@@ -2128,12 +2208,11 @@ generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
   if (!is.null(jn_result) && is.null(jn_result$error)) {
     safe_write(function() {
       pts <- jn_result$jn_points %||% numeric(0)
-      jn_txt <- if (length(pts) == 0)
-        "No transition points found. Slope is significant across all moderator values."
-      else
-        sprintf("JN transition point(s): W = %s (alpha = %.2f)\nSlope is significant at moderator values outside this boundary.",
-                paste(round(pts, 3), collapse = " and "),
-                jn_result$alpha %||% 0.05)
+      jn_txt <- c(
+        if (length(pts))
+          sprintf("JN transition point(s): W = %s (alpha = %.2f)",
+                  paste(round(pts, 3), collapse = " and "), jn_result$alpha %||% 0.05),
+        sprintf("The slope is %s (moderator in SD units).", jn_region_text(jn_result)))
       writeLines(jn_txt, file.path(tmp, "11_johnson_neyman.txt"))
     }, file.path(tmp, "11_johnson_neyman.txt"))
   }
@@ -2224,24 +2303,24 @@ run_invariance_tests <- function(model, df, group_var, ordinal_cols, estimator,
   ord    <- if (length(ordinal_cols) > 0) ordinal_cols else NULL
   is_categorical <- length(ord) > 0
 
-  safe_fit <- function(...) tryCatch(fitter(...), error = function(e) list(error = e$message))
+  safe_fit <- function(...) tryCatch(fitter(...), error = function(e)
+    list(error = friendly_fit_error(e$message, estimator, missing_method)))
 
   base_args <- list(model = model, data = df, group = group_var,
                     estimator = estimator, ordered = ord, missing = missing_method)
 
-  # Categorical (ordered) indicators use threshold parameters instead of intercepts,
-  # and lavaan's default 'delta' parameterization does not freely estimate residual
-  # (unique) variances at all — constraining "intercepts"/"residuals" on such a model
-  # is a silent no-op, which is why Scalar and Strict can come out identical to Metric
-  # (and to each other). The fix is to constrain "thresholds" instead of "intercepts",
-  # and to switch to 'theta' parameterization so residual variances are actually free
-  # parameters that "residuals" can meaningfully constrain at the Strict step
-  # (Svetina, Rutkowski, & Rutkowski, 2020).
+  # Categorical (ordered) indicators: constraining "intercepts" alone is a silent no-op
+  # (they are fixed at 0), so Scalar constrains thresholds AND the latent-response
+  # intercepts, and 'theta' parameterization is used so that residual variances are free
+  # parameters that the Strict step can constrain (Wu & Estabrook, 2016,
+  # doi:10.1007/s11336-016-9506-0; Svetina, Rutkowski, & Rutkowski, 2020).
   if (is_categorical) {
     base_args$parameterization <- "theta"
     metric_eq <- "loadings"
-    scalar_eq <- c("loadings", "thresholds")
-    strict_eq <- c("loadings", "thresholds", "residuals")
+    # Both are needed: with thresholds alone lavaan leaves the item intercepts free in
+    # the other groups, so a shifted (biased) item cannot make the step fail.
+    scalar_eq <- c("loadings", "thresholds", "intercepts")
+    strict_eq <- c("loadings", "thresholds", "intercepts", "residuals")
   } else {
     metric_eq <- "loadings"
     scalar_eq <- c("loadings", "intercepts")
@@ -2306,6 +2385,18 @@ summarise_invariance <- function(inv_fits) {
 
     lrt    <- tryCatch(lavaan::lavTestLRT(f1, f2), error = function(e) NULL)
     fi1    <- get_fit_indices(f1); fi2 <- get_fit_indices(f2)
+    if (!fi1$converged || !fi2$converged) {
+      reason <- paste(if (!fi1$converged) pr[1] else pr[2], "model did not converge")
+      return(data.frame(
+        Comparison = label,
+        "Δχ²" = NA_real_, "Δdf" = NA_integer_,
+        "p(Δχ²)" = reason, "χ² verdict" = "—",
+        "ΔCFI" = NA_real_,   "CFI verdict" = "—",
+        "ΔRMSEA" = NA_real_, "RMSEA verdict" = "—",
+        "Overall" = "Cannot compute", check.names = FALSE,
+        stringsAsFactors = FALSE
+      ))
+    }
     dcfi   <- round(fi2$cfi   - fi1$cfi,   3)
     drmsea <- round(fi2$rmsea - fi1$rmsea, 3)
 
@@ -2318,16 +2409,17 @@ summarise_invariance <- function(inv_fits) {
     chi_verdict  <- if (is.na(p_val))  "—"
                     else if (p_val < .05) sprintf("FAIL p=%s (N-sensitive)", apa_p(p_val))
                     else sprintf("PASS p=%s", apa_p(p_val))
-    # ΔCFI: reject if |ΔCFI| > .01 (Cheung & Rensvold 2002)
+    # ΔCFI: reject if CFI drops by more than .01 (Cheung & Rensvold 2002). A rise is
+    # not evidence against invariance.
     cfi_verdict  <- if (is.na(dcfi))   "—"
-                    else if (abs(dcfi) > .01) sprintf("FAIL ΔCFI=%.3f (>|.01|)", dcfi)
-                    else sprintf("PASS ΔCFI=%.3f (≤|.01|)", dcfi)
+                    else if (dcfi < -.01) sprintf("FAIL ΔCFI=%.3f (below −.01)", dcfi)
+                    else sprintf("PASS ΔCFI=%.3f (not below −.01)", dcfi)
     # ΔRMSEA: reject if ΔRMSEA > .015 (Chen 2007)
     rmsea_verdict <- if (is.na(drmsea)) "—"
                      else if (drmsea > .015) sprintf("FAIL ΔRMSEA=%.3f (>.015)", drmsea)
                      else sprintf("PASS ΔRMSEA=%.3f (≤.015)", drmsea)
 
-    cfi_fail   <- !is.na(dcfi)   && abs(dcfi)  > .01
+    cfi_fail   <- !is.na(dcfi)   && dcfi        < -.01
     rmsea_fail <- !is.na(drmsea) && drmsea      > .015
     overall    <- if (cfi_fail || rmsea_fail) "Constraints NOT supported" else "Constraints supported"
 
@@ -2383,26 +2475,27 @@ interpret_invariance <- function(diff_table) {
     dcfi   <- suppressWarnings(as.numeric(dcfi_col))
     drmsea <- suppressWarnings(as.numeric(drmsea_col))
 
-    # Primary criterion: |ΔCFI| > .01 (Cheung & Rensvold, 2002)
+    # Primary criterion: ΔCFI < -.01 (Cheung & Rensvold, 2002)
     # Secondary criterion: ΔRMSEA > .015 (Chen, 2007)
     # Verdict is NOT based on Δχ² p-value — shown informational only
-    cfi_fail   <- !is.na(dcfi)   && abs(dcfi)  > .01
+    cfi_fail   <- !is.na(dcfi)   && dcfi        < -.01
     rmsea_fail <- !is.na(drmsea) && drmsea      > .015
 
     reason_parts <- character(0)
     if (!is.na(dcfi))
       reason_parts <- c(reason_parts,
-        if (cfi_fail) sprintf("ΔCFI = %.3f (|.01| threshold) → REJECT", dcfi)
-        else          sprintf("ΔCFI = %.3f (|.01| threshold) → PASS",   dcfi))
+        if (cfi_fail) sprintf("ΔCFI = %.3f (−.01 threshold) → REJECT", dcfi)
+        else          sprintf("ΔCFI = %.3f (−.01 threshold) → PASS",   dcfi))
     if (!is.na(drmsea))
       reason_parts <- c(reason_parts,
         if (rmsea_fail) sprintf("ΔRMSEA = %.3f (.015 threshold) → REJECT", drmsea)
         else            sprintf("ΔRMSEA = %.3f (.015 threshold) → PASS",   drmsea))
 
     p_col <- if ("p(Δχ²)" %in% names(row)) row[["p(Δχ²)"]] else row[["p_dChiSq"]]
-    p_num <- suppressWarnings(as.numeric(gsub("[<>]\\s*", "", p_col %||% "")))
-    chi_note <- if (!is.na(p_num))
-      sprintf("[Δχ²: p = %s — informational only, N-sensitive, not used for verdict]", apa_p(p_num))
+    p_text <- trimws(p_col %||% "")
+    chi_note <- if (grepl("^[<>]?\\s*[0-9]*\\.?[0-9]+$", p_text))
+      sprintf("[Δχ²: p %s — informational only, N-sensitive, not used for verdict]",
+              if (grepl("^[<>]", p_text)) p_text else paste("=", p_text))
     else "[Δχ²: not available]"
     reason_parts <- c(reason_parts, chi_note)
 
@@ -2536,6 +2629,12 @@ check_dimensionality_item_overlap <- function(subfactor_items) {
 get_dimensionality_fit_table <- function(fits) {
   rows <- lapply(names(fits), function(nm) {
     f    <- fits[[nm]]
+    # lavaan still returns fit indices for an unidentified second-order factor; they are
+    # not interpretable, so they are not shown.
+    if (nm == "SecondOrder" && second_order_unidentified(f))
+      return(data.frame(Model = nm, CFI = NA_real_, TLI = NA_real_, RMSEA = NA_real_, SRMR = NA_real_,
+                        ChiSq = NA_real_, df = NA_integer_, p = "—", AIC = "—", BIC = "—",
+                        npar = NA_real_, Status = "NOT IDENTIFIED", stringsAsFactors = FALSE))
     fi   <- get_fit_indices(f)
     npar <- tryCatch(unname(lavaan::fitMeasures(f, "npar")), error = function(e) NA_real_)
     aic  <- tryCatch(unname(lavaan::fitMeasures(f, "aic")),  error = function(e) NA_real_)
@@ -2676,11 +2775,15 @@ interpret_dimensionality <- function(fit_table, lrt_table, ecv_overall, puc, ome
     row <- lrt_table[grepl("^Unidimensional vs\\. Correlated", lrt_table$Comparison), ]
     if (nrow(row) == 1) {
       p_num <- suppressWarnings(as.numeric(gsub("[<]", "", row$p)))
-      !is.na(p_num) && p_num < .05
+      if (is.na(p_num)) NA else p_num < .05
     } else NA
   }
 
-  multi_meaningfully_better <- isTRUE(lrt_sig) && !is.na(dcfi_multi) && dcfi_multi > .01
+  # A CFI gain of .01 or less settles it; otherwise the difference test is needed, and
+  # without one the answer is "inconclusive", not "unidimensional".
+  multi_meaningfully_better <- if (!is.na(dcfi_multi) && dcfi_multi <= .01) FALSE
+    else if (is.na(dcfi_multi)) NA
+    else lrt_sig
   essentially_unidim <- !is.na(ecv_overall) && ecv_overall >= .70 && !is.na(puc) && puc >= .70
 
   verdict <- if (!isTRUE(multi_meaningfully_better) && !is.na(multi_meaningfully_better)) "unidimensional"
@@ -2823,8 +2926,12 @@ generate_replication_script <- function(rv) {
 
   add(
     "# ── 1. Load data ─────────────────────────────────────────────────────────",
-    '# df <- read.csv("your_data.csv")               # if CSV',
-    '# df <- readxl::read_excel("your_data.xlsx")    # if Excel',
+    '# df <- read.csv("your_data.csv", check.names = FALSE)             # if CSV',
+    '# df <- as.data.frame(readxl::read_excel("your_data.xlsx"))        # if Excel',
+    "",
+    "# Rename the columns to the short IDs SEMpathy used (its own import function).",
+    paste("sanitize_sem_data_names <-", paste(deparse(sanitize_sem_data_names), collapse = "\n")),
+    "df <- sanitize_sem_data_names(df)$df",
     ""
   )
 
@@ -2855,15 +2962,17 @@ generate_replication_script <- function(rv) {
 
   totals_added <- rv$totals_added %||% character(0)
   if (length(totals_added) > 0 && length(lv) > 0) {
-    add(
-      "# ── 4. Scale totals ──────────────────────────────────────────────────────",
-      sprintf("totals_added <- %s", r_vec(totals_added)),
-      "for (nm in names(latent_vars)) {",
-      "  items <- latent_vars[[nm]]",
-      '  if (paste0(nm, "_mean") %in% totals_added) df[[paste0(nm, "_mean")]] <- rowMeans(df[, items], na.rm = TRUE)',
-      '  if (paste0(nm, "_sum")  %in% totals_added) df[[paste0(nm, "_sum")]]  <- rowSums(df[, items], na.rm = TRUE)',
-      "}", ""
-    )
+    add("# ── 4. Scale totals ──────────────────────────────────────────────────────",
+        "# Means use the items answered; a sum is missing if any item is missing.")
+    for (nm in names(lv)) {
+      for (suffix in c("mean", "sum")) {
+        col <- lavaan_safe_name(paste0(nm, "_", suffix))
+        if (col %in% totals_added)
+          add(sprintf('df[["%s"]] <- %s(df[, %s]%s)', col, if (suffix == "mean") "rowMeans" else "rowSums",
+                      r_vec(lv[[nm]]), if (suffix == "mean") ", na.rm = TRUE" else ""))
+      }
+    }
+    blank()
   }
 
   if (!is.null(rv$reliability_results) && length(lv) > 0) {

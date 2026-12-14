@@ -54,6 +54,10 @@ server_moderation <- function(id, rv) {
   observeEvent(input$fit_modsem_btn, {
     req(rv$df, rv$sem_model, input$mod_x, input$mod_z, input$mod_y)
     method    <- input$modsem_method %||% DEFAULT_MODSEM_METHOD
+    if (anyDuplicated(c(input$mod_x, input$mod_z, input$mod_y))) {
+      showNotification("Predictor, moderator and outcome must be three different variables.", type = "warning")
+      return()
+    }
     mod_mdl   <- inject_interaction(rv$sem_model, input$mod_y, input$mod_x, input$mod_z)
     if (model_has_cycle(mod_mdl)) {
       showNotification(
@@ -159,7 +163,9 @@ server_moderation <- function(id, rv) {
     note <- if (!has_se)
       "Note: SEs unavailable for DA methods (LMS/QML) without VCV access. Slope estimates remain valid."
     else
-      sprintf("b_XZ (interaction) = %.3f. Slope = b_X + b_XZ * Z_level.", ss$b_xz)
+      sprintf(paste("b_XZ (interaction, per 1 SD of Z) = %.3f. Slope = b_X + b_XZ * Z in SD units",
+                    "(SD of latent Z = %.3f; raw b_XZ = %.3f). Slopes are unstandardized."),
+              ss$b_xz, ss$sd_z %||% 1, ss$b_xz_raw %||% ss$b_xz)
 
     tagList(DTOutput(session$ns("ss_table")), br(), p(class = "hint", note))
   })
@@ -213,11 +219,7 @@ server_moderation <- function(id, rv) {
       showNotification(jn$error, type = "warning", duration = 20)
     } else {
       pts <- jn$jn_points
-      msg <- if (is.null(pts) || length(pts) == 0)
-        "J-N analysis complete: no significance transition points found."
-      else
-        sprintf("J-N points at %s (alpha = %.2f).",
-                paste(sprintf("%.3f", pts), collapse = " and "), alpha)
+      msg <- sprintf("J-N analysis complete (alpha = %.2f): the slope is %s.", alpha, jn_region_text(jn))
       showNotification(msg, type = "message", duration = 10)
     }
   })
@@ -228,15 +230,14 @@ server_moderation <- function(id, rv) {
     if (!is.null(jn$error)) return(div(class = "alert alert-warning", jn$error))
     pts <- jn$jn_points
     if (is.null(pts) || length(pts) == 0) {
-      return(p(class = "hint",
-               "No J-N transition points found. The effect of X on Y may be non-significant",
-               " throughout the observed range of Z, or significant everywhere."))
+      return(p(class = "hint", sprintf("No J-N transition points: the slope is %s.", jn_region_text(jn))))
     }
     bfmt <- function(v) sprintf("%.4f", v)
     p(style = "font-size:12px;",
       tags$b("Johnson-Neyman significance boundary points: "),
       paste(bfmt(pts), collapse = " and "),
-      sprintf(" (alpha = %.3f, z_crit = +/-%.2f).", jn$alpha, jn$z_crit),
+      sprintf(" (alpha = %.3f, z_crit = +/-%.2f). The slope is %s (moderator in SD units).",
+              jn$alpha, jn$z_crit, jn_region_text(jn, 4)),
       " The shaded green region in the plot below shows where X->Y is significant at this alpha level."
     )
   })
@@ -486,10 +487,10 @@ server_moderation <- function(id, rv) {
     if (!is.null(jn$error)) return(p(class = "hint", jn$error))
     pts <- jn$jn_points
     if (length(pts) == 0) {
-      return(p(class = "hint", "No JN transition points found — slope is significant across the entire moderator range."))
+      return(p(class = "hint", sprintf("No JN transition points: the slope is %s.", jn_region_text(jn))))
     }
-    p(sprintf("Transition point(s) at W = %s (α = %.2f). Slope is significant outside this boundary.",
-              paste(round(pts, 3), collapse = " and "), jn$alpha))
+    p(sprintf("Transition point(s) at W = %s (α = %.2f). The slope is %s (moderator in SD units).",
+              paste(round(pts, 3), collapse = " and "), jn$alpha, jn_region_text(jn)))
   })
 
   output$mp_jn_plot <- renderPlot({
