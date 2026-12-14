@@ -1,7 +1,7 @@
 Package: SEMpathy
 Title: SEMpathy: Structural Equation Modeling Workspace
 Version: 2.0.0
-Authors@R: person("SEMpathy", "Team", role = c("aut", "cre"))
+Authors@R: person("SEMpathy", "Team", role = c("aut", "cre"), email = "sukritb04@gmail.com")
 Description: A guided local Shiny application for scale preparation, confirmatory
     factor analysis, structural equation modeling, mediation, moderation, and
     publication-ready reporting.
@@ -28,31 +28,37 @@ Imports:
     shiny (>= 1.8.0),
     zip
 Suggests:
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    devtools,
+    roxygen2,
+    usethis
 Config/testthat/edition: 3
-Collate:
-    'app_config.R'
+Config/roxygen2/version: 8.1.0
+Collate: 
     'app_init.R'
-    'helpers.R'
+    'app_config.R'
     'helpers_project_store.R'
-    'mod_data.R'
-    'mod_scales.R'
-    'mod_cfa.R'
-    'mod_sem.R'
-    'mod_moderation.R'
-    'mod_export.R'
+    'projects_server.R'
+    'app_server.R'
+    'app_shell_server.R'
+    'app_sys.R'
     'mod_home.R'
     'app_ui.R'
-    'app_shell_server.R'
+    'globals.R'
+    'helpers.R'
     'home_server.R'
-    'projects_server.R'
-    'server_data.R'
-    'server_scales.R'
-    'server_cfa.R'
-    'server_sem.R'
-    'server_moderation.R'
-    'server_dimensionality.R'
-    'server_export.R'
-    'app_server.R'
-    'app_sys.R'
+    'mod_dimensionality.R'
+    'mod_cfa.R'
+    'mod_data.R'
+    'mod_export.R'
+    'mod_moderation.R'
+    'mod_scales.R'
+    'mod_sem.R'
     'run_app.R'
+    'server_dimensionality.R'
+    'server_cfa.R'
+    'server_data.R'
+    'server_export.R'
+    'server_moderation.R'
+    'server_scales.R'
+    'server_sem.R'

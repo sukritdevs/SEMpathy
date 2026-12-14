@@ -1,4 +1,5 @@
 #' @include app_init.R
+#' @include mod_dimensionality.R
 NULL
 
 diagram_settings_inputs <- function(prefix) {
