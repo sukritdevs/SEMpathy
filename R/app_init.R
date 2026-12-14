@@ -52,6 +52,23 @@ diagram_settings_inputs <- function(ns, prefix) {
 # can't do safely once namespaced). A single observer in app_server() consumes it.
 goto_page <- function(rv, page) rv$goto_page <- page
 
+# Pop up the reason when a fit came back but cannot be used.
+warn_if_unusable <- function(fit) {
+  problem <- fit_problem(fit)
+  if (!is.null(problem)) showNotification(problem, type = "warning", duration = 30)
+}
+
+# Drop every fitted result that depends on the data or on the scale definitions.
+reset_model_results <- function(rv, latent_vars) {
+  for (nm in c("sem_fit", "med_result", "modsem_result", "simple_slopes", "jn_result",
+               "multipath_result", "mp_slopes", "mp_jn", "mp_diff_test", "mp_slope_path_obj",
+               "invariance_result", "dim_compare", "lrt_result")) rv[[nm]] <- NULL
+  rv$sem_model <- ""; rv$sem_extra <- character(0); rv$sem_model_history <- list()
+  rv$gui_paths <- character(0); rv$med_paths <- list(); rv$model_registry <- list()
+  rv$multipath_fits <- list(); rv$cfa_extra <- character(0)
+  rv$cfa_model <- build_model_string(latent_vars)
+}
+
 robust_zip <- function(file, out_dir) {
   all_files <- list.files(out_dir, full.names = TRUE)
   if (length(all_files) == 0) { writeLines("No files generated.", file); return() }

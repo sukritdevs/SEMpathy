@@ -20,7 +20,6 @@ server_sem <- function(id, rv) {
     pred <- input$sem_pred; out <- input$sem_out
     if (is.null(pred) || length(pred) == 0 || is.null(out)) return()
     new_path <- paste0(out, " ~ ", paste(pred, collapse = " + "))
-    rv$gui_paths <- c(rv$gui_paths, new_path)
     cur   <- trimws(input$sem_paths %||% "")
     lines <- Filter(nchar, trimws(strsplit(cur, "\n")[[1]]))
     idx   <- grep(paste0("^\\s*", out, "\\s*~\\s"), lines)
@@ -29,6 +28,9 @@ server_sem <- function(id, rv) {
       all_preds <- unique(c(trimws(strsplit(old_preds, "\\s*\\+\\s*")[[1]]), pred))
       lines[idx[1]] <- paste0(out, " ~ ", paste(all_preds, collapse = " + "))
     } else lines <- c(lines, new_path)
+    # gui_paths mirrors the whole textarea (typed lines included): the restore observer
+    # below writes gui_paths back into it, which used to erase anything typed by hand.
+    rv$gui_paths <- lines
     updated <- paste(lines, collapse = "\n")
     updateTextAreaInput(session, "sem_paths", value = updated)
     # Non-blocking heads-up: a reciprocal pair here (A~B and B~A) is exactly
@@ -47,10 +49,10 @@ server_sem <- function(id, rv) {
     if (length(cov_strs) == 0) {
       showNotification("Select at least one variable different from the outcome for covariance.", type = "warning"); return()
     }
-    rv$gui_paths <- c(rv$gui_paths, cov_strs)
     cur   <- trimws(input$sem_paths %||% "")
-    lines <- Filter(nchar, trimws(strsplit(cur, "\n")[[1]]))
-    updateTextAreaInput(session, "sem_paths", value = paste(c(lines, cov_strs), collapse = "\n"))
+    lines <- unique(c(Filter(nchar, trimws(strsplit(cur, "\n")[[1]])), cov_strs))
+    rv$gui_paths <- lines
+    updateTextAreaInput(session, "sem_paths", value = paste(lines, collapse = "\n"))
   })
 
   observeEvent(input$clear_gui_paths_btn, {
@@ -82,12 +84,13 @@ server_sem <- function(id, rv) {
     struct <- trimws(input$sem_paths %||% "")
     if (!nzchar(struct)) { showNotification("Enter structural paths first.", type = "warning"); return() }
     full_model <- paste(c(rv$cfa_model, struct), collapse = "\n")
-    rv$sem_model <- full_model
     result <- fit_sem_model(full_model, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice)
     if (is_lav(result)) {
+      rv$sem_model <- full_model
       rv$sem_fit   <- result
       rv$sem_extra <- character(0)
       showNotification("SEM fitted.", type = "message")
+      warn_if_unusable(result)
     } else showNotification(paste("SEM error:", result$error), type = "error", duration = 20)
   })
 
@@ -222,7 +225,7 @@ server_sem <- function(id, rv) {
     m2 <- rv$model_registry[[m2_nm]]
     if (is.null(m1) || is.null(m2)) return()
     result <- tryCatch({
-      lrt <- lavaan::lavTestLRT(m1$fit, m2$fit)
+      lrt <- lavaan::lavTestLRT(m1$fit, m2$fit, model.names = c(m1_nm, m2_nm))
       list(table = lrt)
     }, error = function(e) list(error = e$message))
     if (!is.null(result$error)) {
@@ -436,6 +439,7 @@ server_sem <- function(id, rv) {
     } else {
       rv$med_result <- result
       showNotification("Mediation fitted.", type = "message")
+      warn_if_unusable(result$fit)
     }
   })
 
@@ -447,7 +451,7 @@ server_sem <- function(id, rv) {
     # Show estimator note if WLS was overridden
     note_ui <- if (!is.null(rv$med_result$estimator_note)) {
       div(class = "alert alert-info",
-          tags$b("Note on estimator: "),
+          tags$b("Note: "),
           rv$med_result$estimator_note)
     } else NULL
 
@@ -598,7 +602,7 @@ server_sem <- function(id, rv) {
   output$sem_inv_diff_ui <- renderUI({
     req(rv$invariance_result, rv$invariance_result$diff_table)
     tagList(
-      h6("Difference tests (primary: ΔCFI > .01; chi-sq is sensitive to N — see Note column):"),
+      h6("Difference tests (primary: CFI drop > .01; chi-sq is sensitive to N — see Note column):"),
       DTOutput(session$ns("sem_inv_diff_table_out")),
       br()
     )

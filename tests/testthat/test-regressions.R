@@ -243,3 +243,18 @@ test_that("mediation chains that share a path can be fitted together", {
   expect_false(anyNA(out$table$Estimate))
   expect_true(all(c("ind1_1", "ind1_2", "ind_serial2", "ind3") %in% out$table$Effect))
 })
+
+test_that("a fit without usable standard errors is flagged, in mediation too", {
+  set.seed(1); n <- 300
+  f <- rnorm(n)
+  d <- as.data.frame(replicate(9, .8 * f + rnorm(n, sd = .6))); names(d) <- paste0("v", 1:9)
+  good <- lavaan::cfa("F =~ v1+v2+v3+v4", d)
+  expect_null(fit_problem(good))
+  bad <- suppressWarnings(lavaan::cfa("F =~ v1+v2", d))       # two indicators: not identified
+  expect_match(fit_problem(bad), "do not interpret")
+  # regressions among all three indicators of a higher-order factor are not identified either
+  model <- "A =~ v1+v2+v3\nB =~ v4+v5+v6\nC =~ v7+v8+v9\nH =~ A+B+C"
+  out <- suppressWarnings(run_mediation_sem(model, d, character(0), "ML", "listwise",
+    list(list(type = "serial", x = "A", m1 = "B", m2 = "C", y = "H")), use_bootstrap = FALSE))
+  expect_match(paste(out$estimator_note, out$error), "do not interpret|not converge|constraint|identif")
+})

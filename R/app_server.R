@@ -28,6 +28,8 @@ app_server <- function(input, output, session) {
     jn_result           = NULL,
     gui_paths           = character(0),
     reverse_flagged     = NULL,
+    # TRUE once 'Confirm Scales' has run, so the reverse-coding boxes keep the user's picks
+    reverse_confirmed   = NULL,
     med_paths           = list(),
     med_result          = NULL,
     totals_added        = character(0),

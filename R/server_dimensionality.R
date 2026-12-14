@@ -83,7 +83,8 @@ server_dimensionality <- function(id, rv) {
     if (!is.null(fits[["Bifactor"]])) {
       ecv_result <- compute_ecv(fits[["Bifactor"]], gen_name, subfactor_items)
       puc        <- compute_puc(subfactor_items)
-      omega_tbl  <- get_model_implied_reliability(fits[["Bifactor"]])
+      omega_tbl  <- if ("Bifactor" %in% stuck) list(error = "the bifactor model did not converge.")
+                    else get_model_implied_reliability(fits[["Bifactor"]])
       if (is.data.frame(omega_tbl) && "ω_h (hierarchical)" %in% names(omega_tbl)) {
         gen_row <- omega_tbl[omega_tbl$Factor == gen_name, ]
         if (nrow(gen_row) == 1) omega_h <- gen_row[["ω_h (hierarchical)"]]

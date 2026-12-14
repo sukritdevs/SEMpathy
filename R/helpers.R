@@ -26,6 +26,7 @@ sanitize_sem_data_names <- function(df) {
     id <- gsub("^_|_$", "", id)
     if (!nzchar(id) || nchar(id) > 56L) id <- sprintf("item_%03d", i)
     if (!grepl("^[A-Za-z_]", id)) id <- paste0("v_", id)
+    if (make.names(id) != id && !startsWith(id, "_")) id <- paste0(id, "_")  # reserved word, e.g. "if"
     id
   }, character(1))
 
@@ -150,6 +151,8 @@ lavaan_safe_name <- function(x) {
   x <- gsub("^_|_$", "", x)
   x[!nzchar(x)] <- "factor"
   x[!grepl("^[A-Za-z_]", x)] <- paste0("factor_", x[!grepl("^[A-Za-z_]", x)])
+  reserved <- make.names(x) != x & !startsWith(x, "_")
+  x[reserved] <- paste0(x[reserved], "_")
   x
 }
 
@@ -286,8 +289,8 @@ run_reliability <- function(df, latent_vars, method = "both") {
 
     if (method %in% c("alpha", "both")) {
       alpha_result <- tryCatch(
-        suppressWarnings(psych::alpha(item_df, check.keys = FALSE, use = "pairwise",
-                                      warnings = FALSE, delete = FALSE)),
+        suppressMessages(suppressWarnings(psych::alpha(item_df, check.keys = FALSE, use = "pairwise",
+                                                       warnings = FALSE, delete = FALSE))),
         error = function(e) e
       )
       if (inherits(alpha_result, "error")) {
@@ -309,9 +312,21 @@ run_reliability <- function(df, latent_vars, method = "both") {
       } else if (complete_n < 5L) {
         row$Note <- paste(c(row$Note, "Omega requires five or more complete rows."), collapse = " ")
       } else {
+        # flip = FALSE: psych::omega otherwise reverses negatively keyed items on its own,
+        # which gives a high omega next to a near-zero alpha for the same un-reversed data.
+        omega_one <- function(data) {
+          out <- NULL
+          utils::capture.output(out <- suppressMessages(suppressWarnings(
+            psych::omega(data, nfactors = 1, flip = FALSE, plot = FALSE))))
+          out
+        }
+        item_cor <- suppressWarnings(stats::cor(item_df, use = "pairwise.complete.obs"))
+        diag(item_cor) <- NA
+        if (any(rowMeans(item_cor, na.rm = TRUE) < 0, na.rm = TRUE))
+          row$Note <- trimws(paste(row$Note,
+            "At least one item correlates negatively with the others: reverse-code it first."))
         omega_result <- tryCatch(
-          suppressWarnings(psych::omega(item_df[stats::complete.cases(item_df), , drop = FALSE],
-                                         nfactors = 1, plot = FALSE)),
+          omega_one(item_df[stats::complete.cases(item_df), , drop = FALSE]),
           error = function(e) e
         )
         if (inherits(omega_result, "error")) {
@@ -327,8 +342,7 @@ run_reliability <- function(df, latent_vars, method = "both") {
               boot_omega <- replicate(80L, {
                 take <- sample.int(nrow(complete_items), nrow(complete_items), replace = TRUE)
                 boot <- tryCatch(
-                  suppressWarnings(psych::omega(complete_items[take, , drop = FALSE],
-                                                 nfactors = 1, plot = FALSE)$omega.tot[1]),
+                  omega_one(complete_items[take, , drop = FALSE])$omega.tot[1],
                   error = function(e) NA_real_
                 )
                 suppressWarnings(as.numeric(boot))
@@ -486,6 +500,107 @@ bifactor_reliability <- function(cfa_fit, bf) {
   rel_df
 }
 
+# Composite reliability from lavaan's standardized solution, for the cases semTools 0.5.8
+# cannot handle: it stops with an error for ordinal or mixed items on the observed scale,
+# and in higher-order models it reports each subscale's share due to the higher-order
+# factor in place of the subscale's own reliability. For all-ordinal first-order models
+# these values match semTools::compRelSEM(..., ord.scale = FALSE).
+# Uses only lavaan and base R, because the replication script embeds this function.
+reliability_from_std <- function(cfa_fit) {
+  std    <- lavaan::lavInspect(cfa_fit, "std")
+  lambda <- unclass(std$lambda)
+  theta  <- unclass(std$theta)
+  # not "cor.lv": with a single factor lavaan returns the covariance there
+  phi    <- stats::cov2cor(unclass(lavaan::lavInspect(cfa_fit, "cov.lv")))
+  sigma  <- lambda %*% phi[colnames(lambda), colnames(lambda)] %*% t(lambda) + theta
+  obs    <- stats::cov2cor(unclass(lavaan::lavInspect(cfa_fit, "sampstat")$cov))
+
+  pt         <- lavaan::parTable(cfa_fit)
+  load_rows  <- pt[pt$op == "=~", ]
+  factors    <- unique(load_rows$lhs)
+  indicators <- split(load_rows$rhs, factor(load_rows$lhs, levels = factors))
+  higher     <- factors[vapply(indicators, function(x) any(x %in% factors), logical(1))]
+
+  # Total effect of every latent variable on every item (higher-order loadings included).
+  beta <- if (is.null(std$beta)) matrix(0, ncol(lambda), ncol(lambda)) else unclass(std$beta)
+  total_effect <- lambda %*% solve(diag(ncol(lambda)) - beta)
+  colnames(total_effect) <- colnames(lambda)
+
+  # A second-order factor with fewer than three indicators is only identified if it is
+  # related to some other latent variable.
+  identified <- function(h) {
+    links <- pt[pt$op %in% c("~~", "~") & pt$lhs != pt$rhs &
+                  ((pt$lhs == h & pt$rhs %in% factors) | (pt$rhs == h & pt$lhs %in% factors)), ]
+    length(indicators[[h]]) >= 3 ||
+      (length(indicators[[h]]) == 2 && any(links$free > 0 | (!is.na(links$est) & links$est != 0)))
+  }
+  alpha_of <- function(items) {
+    k <- length(items)
+    if (k < 2) return(NA_real_)
+    s <- obs[items, items]
+    k / (k - 1) * (1 - sum(diag(s)) / sum(s))
+  }
+
+  rows <- lapply(factors, function(f) {
+    if (f %in% higher) {
+      items <- rownames(total_effect)[abs(total_effect[, f]) > 0]
+      total <- sum(sigma[items, items])
+      share <- if (identified(f)) sum(total_effect[items, f])^2 / total else NA_real_
+      common <- sum(sigma[items, items] - theta[items, items])
+      return(data.frame(factor = f, alpha = alpha_of(items), omega_h = share,
+                        omega_t = common / total, ave = NA_real_, from_higher = NA_real_))
+    }
+    items  <- indicators[[f]]
+    l      <- lambda[items, f]
+    common <- sum(l)^2
+    simple <- all(vapply(items, function(i) sum(load_rows$rhs == i) == 1, logical(1)))
+    above  <- higher[vapply(higher, function(h) f %in% indicators[[h]], logical(1))]
+    data.frame(factor = f, alpha = alpha_of(items),
+               omega_h = common / sum(sigma[items, items]),
+               omega_t = common / sum(obs[items, items]),
+               ave = if (simple) sum(l^2) / (sum(l^2) + sum(diag(theta)[items])) else NA_real_,
+               from_higher = if (length(above) == 1 && identified(above))
+                 sum(total_effect[items, above])^2 / sum(sigma[items, items]) else NA_real_)
+  })
+  values <- do.call(rbind, rows)
+
+  round3 <- function(x) { x[!is.finite(x)] <- NA_real_; round(x, 3) }
+  rel_df <- data.frame(Factor = values$factor, check.names = FALSE, stringsAsFactors = FALSE)
+  rel_df[["α (Cronbach)"]]       <- round3(values$alpha)
+  rel_df[["ω_h (hierarchical)"]] <- round3(values$omega_h)
+  rel_df[["ω_t (total)"]]        <- round3(values$omega_t)
+  rel_df[["AVE"]]                <- round3(values$ave)
+  if (length(higher)) rel_df[["ω from higher-order factor"]] <- round3(values$from_higher)
+
+  used    <- intersect(rownames(lambda), load_rows$rhs)
+  ordered <- intersect(lavaan::lavInspect(cfa_fit, "ordered"), used)
+  rel_df[["Scale"]] <- if (length(ordered) == 0) "Standardized items"
+    else if (length(ordered) == length(used)) "Latent response (ordinal items)"
+    else "Mixed (latent response for ordinal items)"
+
+  note <- c(
+    if (length(ordered) > 0)
+      paste("Ordinal items: α and ω refer to the latent response variables underlying the items,",
+            "not to sum scores of the observed categories."),
+    "ω_h uses the model-implied total variance, ω_t the sample correlation matrix.",
+    if (length(higher))
+      paste0("Higher-order factor (", paste(higher, collapse = ", "), "): its row gives ω_h = the ",
+             "share of total-score variance due to that factor, and ω_t = the share due to all ",
+             "factors. In the other rows, ω_h and ω_t are each subscale's own reliability; the ",
+             "last column is the part of it that comes from the higher-order factor."),
+    if (length(higher) && !all(vapply(higher, identified, logical(1))))
+      "A higher-order factor with too few indicators is not identified; its share is left blank.",
+    if (anyNA(rel_df[["AVE"]][!rel_df$Factor %in% higher]))
+      "AVE is not defined for factors whose items also load on another factor.",
+    if (!isTRUE(lavaan::lavInspect(cfa_fit, "converged")))
+      "WARNING: the model did not converge; do not interpret these values.",
+    if (any(diag(theta) < 0, na.rm = TRUE))
+      "WARNING: negative residual variance (Heywood case); interpret these values with caution."
+  )
+  attr(rel_df, "note") <- paste(note, collapse = " ")
+  rel_df
+}
+
 get_model_implied_reliability <- function(cfa_fit) {
   if (!requireNamespace("semTools", quietly = TRUE))
     return(list(error = "semTools not installed. Run: install.packages('semTools')"))
@@ -496,6 +611,13 @@ get_model_implied_reliability <- function(cfa_fit) {
 
     bf <- bifactor_structure(cfa_fit)
     if (!is.null(bf)) return(bifactor_reliability(cfa_fit, bf))
+
+    if (any(load_rows$rhs %in% load_rows$lhs) ||
+        length(intersect(lavaan::lavInspect(cfa_fit, "ordered"), load_rows$rhs)) > 0) {
+      if (lavaan::lavInspect(cfa_fit, "ngroups") != 1L)
+        return(list(error = "Reliability is not available for multi-group models."))
+      return(reliability_from_std(cfa_fit))
+    }
 
     item_map     <- split(load_rows$rhs, load_rows$lhs)
     all_items    <- unique(unlist(item_map))
@@ -552,9 +674,7 @@ get_model_implied_reliability <- function(cfa_fit) {
         paste0("α and/or ω could not be computed for: ", paste(blank_rel, collapse = ", "), ". ",
                if (length(errs) > 0)
                  paste0("semTools ", utils::packageVersion("semTools"), " stopped with: ",
-                        paste(unique(sub("^Setting ord\\.scale=TRUE.*",
-                                         "alpha is not available on the observed ordinal scale", errs)),
-                              collapse = " | "), ".")
+                        paste(unique(errs), collapse = " | "), ".")
                else "semTools returns no composite reliability for these factors.",
                " Blank cells are not zero."),
       if (length(blank_ave) > 0)
@@ -594,7 +714,9 @@ compute_scale_totals <- function(df, latent_vars, type = "mean") {
       add_score("mean", rowMeans(item_df, na.rm = TRUE))
     }
     if (type %in% c("sum", "both")) {
-      add_score("sum", rowSums(item_df, na.rm = TRUE))
+      # A sum over fewer items is not on the same scale as a full sum (and an all-missing
+      # row would score 0), so any missing item makes the sum missing.
+      add_score("sum", rowSums(item_df))
     }
   }
   list(df = df, added = added, skipped = skipped, labels = labels)
@@ -674,7 +796,9 @@ get_correlations <- function(df, vars, method = "pearson") {
   if (length(vars) < 2) return(list(r = NULL, p = NULL, method = method))
   mat <- as.matrix(df[, vars, drop = FALSE])
   r_mat <- cor(mat, method = method, use = "pairwise.complete.obs")
-  n     <- nrow(mat)
+  # Cases actually available for each pair; using nrow() here overstates significance
+  # whenever there are missing values.
+  n_mat <- crossprod(!is.na(mat))
   # p-values via t-distribution: t = r * sqrt(n-2) / sqrt(1 - r^2), df = n-2
   p_mat <- matrix(NA_real_, nrow = nrow(r_mat), ncol = ncol(r_mat),
                   dimnames = dimnames(r_mat))
@@ -682,7 +806,8 @@ get_correlations <- function(df, vars, method = "pearson") {
     for (j in seq_len(ncol(r_mat))) {
       if (i == j) { p_mat[i, j] <- NA_real_; next }
       r_val <- r_mat[i, j]
-      if (is.na(r_val) || abs(r_val) >= 1) { p_mat[i, j] <- NA_real_; next }
+      n <- n_mat[i, j]
+      if (is.na(r_val) || abs(r_val) >= 1 || n < 3) { p_mat[i, j] <- NA_real_; next }
       t_val <- r_val * sqrt(n - 2) / sqrt(1 - r_val^2)
       p_mat[i, j] <- 2 * pt(-abs(t_val), df = n - 2)
     }
@@ -882,7 +1007,11 @@ build_orthogonal_lines <- function(orth_pair_keys) {
 # ── Fit evaluation ────────────────────────────────────────────────────────────
 
 get_fit_indices <- function(fit_obj) {
-  all_fm <- lavaan::fitMeasures(fit_obj)
+  # lavaan::fitMeasures() stops for a model that did not converge. Uncaught inside a button
+  # handler, that ends the whole Shiny session, so it becomes "no indices" here.
+  converged <- isTRUE(tryCatch(lavaan::lavInspect(fit_obj, "converged"), error = function(e) FALSE))
+  all_fm <- if (converged) tryCatch(lavaan::fitMeasures(fit_obj), error = function(e) numeric(0))
+            else numeric(0)
   pick   <- function(s, b) {
     if (s %in% names(all_fm)) unname(all_fm[s])
     else if (b %in% names(all_fm)) unname(all_fm[b])
@@ -900,7 +1029,8 @@ get_fit_indices <- function(fit_obj) {
     srmr_label  = if ("srmr" %in% names(all_fm)) "SRMR" else "WRMR",
     chisq       = pick("chisq.scaled", "chisq"),
     df          = pick("df.scaled",    "df"),
-    pvalue      = pick("pvalue.scaled","pvalue")
+    pvalue      = pick("pvalue.scaled","pvalue"),
+    converged   = converged
   )
 }
 
@@ -944,8 +1074,29 @@ interpret_fit <- function(fi) {
 
 # ── Factor loadings ───────────────────────────────────────────────────────────
 
+# parameterEstimates() that always has se and pvalue columns (lavaan omits them when the
+# standard errors could not be computed).
+safe_estimates <- function(fit_obj) {
+  p <- tryCatch(lavaan::parameterEstimates(fit_obj, standardized = TRUE),
+                error = function(e) lavaan::parameterEstimates(fit_obj))
+  for (col in c("se", "pvalue", "std.all")) if (is.null(p[[col]])) p[[col]] <- rep(NA_real_, nrow(p))
+  p
+}
+
+# NULL for a usable fit, otherwise why its estimates should not be interpreted. lavaan
+# returns an object either way, so without this the app reports "fitted".
+fit_problem <- function(fit_obj) {
+  if (!isTRUE(tryCatch(lavaan::lavInspect(fit_obj, "converged"), error = function(e) FALSE)))
+    return("The model did not converge: do not interpret its estimates.")
+  p <- lavaan::parameterEstimates(fit_obj, ci = FALSE)   # ci = FALSE: no bootstrap intervals again
+  if (is.null(p$se) || any(is.na(p$se[p$op %in% c("=~", "~")])))
+    return(paste("Standard errors could not be computed, usually because the model is not",
+                 "identified: do not interpret its estimates."))
+  NULL
+}
+
 get_factor_loadings <- function(fit_obj) {
-  p    <- lavaan::parameterEstimates(fit_obj, standardized = TRUE)
+  p    <- safe_estimates(fit_obj)
   ld   <- p[p$op == "=~", ]
   if (nrow(ld) == 0) return(NULL)
   pfmt <- function(pv) if (is.na(pv)) "—" else if (pv < .001) "< .001" else sprintf("%.3f", pv)
@@ -989,8 +1140,10 @@ fit_sem_model <- function(model_string, df, ordinal_cols, estimator,
 # ── SEM path extraction ───────────────────────────────────────────────────────
 
 get_sem_paths <- function(fit_obj, latent_names) {
-  p  <- lavaan::parameterEstimates(fit_obj, standardized = TRUE)
-  st <- p[p$op == "~" & p$lhs %in% latent_names, ]
+  p  <- safe_estimates(fit_obj)
+  # Every regression in the model: filtering to latent_names dropped paths whose outcome
+  # is a higher-order factor or an observed variable.
+  st <- p[p$op == "~", ]
   if (nrow(st) == 0) return(NULL)
   pfmt <- function(pv) if (is.na(pv)) "—" else if (pv < .001) "< .001" else sprintf("%.3f", pv)
   data.frame(
@@ -1032,6 +1185,7 @@ get_structural_mi <- function(fit_obj, latent_names, already_added = character(0
   mi_df <- tryCatch(lavaan::modindices(fit_obj, sort. = TRUE, maximum.number = 50),
                     error = function(e) NULL)
   if (is.null(mi_df) || nrow(mi_df) == 0) return(NULL)
+  latent_names <- union(latent_names, lavaan::lavNames(fit_obj, "lv"))  # includes higher-order factors
   mi_f <- mi_df[!is.na(mi_df$mi) & mi_df$mi > MI_THRESHOLD &
     ((mi_df$op == "~~" & mi_df$lhs %in% latent_names & mi_df$rhs %in% latent_names &
         mi_df$lhs != mi_df$rhs) |
@@ -1049,7 +1203,7 @@ get_structural_mi <- function(fit_obj, latent_names, already_added = character(0
 inject_interaction <- function(model_string, outcome, x_var, z_var) {
   term  <- paste0(x_var, ":", z_var)
   lines <- strsplit(model_string, "\n")[[1]]
-  idx   <- grep(paste0("^\\s*", outcome, "\\s*~"), lines)
+  idx   <- grep(paste0("^\\s*", outcome, "\\s*~(?!~)"), lines, perl = TRUE)  # not a "~~" line
   if (length(idx) > 0) {
     eq <- lines[idx[1]]
     if (!grepl(paste0("\\b", x_var, "\\b"), eq)) eq <- paste0(eq, " + ", x_var)
@@ -1068,7 +1222,8 @@ inject_interaction <- function(model_string, outcome, x_var, z_var) {
 # the user can act on.
 model_has_cycle <- function(model_string) {
   lines <- strsplit(model_string, "\n")[[1]]
-  struct <- lines[grepl("~", lines) & !grepl("=~", lines) & nchar(trimws(lines)) > 0]
+  # "~~" lines are covariances, not directed paths.
+  struct <- lines[grepl("~", lines) & !grepl("=~|~~", lines) & nchar(trimws(lines)) > 0]
   if (length(struct) == 0) return(FALSE)
   lhs_vars <- trimws(sub("~.*", "", struct))
   rhs_raw  <- sub(".*~", "", struct)
@@ -1387,7 +1542,7 @@ plot_johnson_neyman <- function(jn_result, z_var, x_var, y_var, z_obs = NULL) {
                           label = sprintf("+/-%.2f (alpha = %.2f)", z_c, jn_result$alpha),
                           color = "#c62828", size = 3, hjust = 0) +
     ggplot2::labs(
-      x        = sprintf("%s (standardized)", z_var),
+      x        = sprintf("%s (SD units)", z_var),
       y        = sprintf("t-statistic: effect of %s on %s", x_var, y_var),
       title    = "Johnson-Neyman: Region of Significance",
       subtitle = subtitle
@@ -1515,6 +1670,14 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
   b_lines   <- character(0)
   def_lines <- character(0)
   def_counter <- 0L
+  # One label per regression. Chains that share a path must share its label: lavaan keeps
+  # only one label per parameter, and the others became "unknown label(s)" errors.
+  labels <- character(0)
+  regression <- function(y, x, proposed) {
+    key <- paste(y, x, sep = " ~ ")
+    if (is.na(labels[key])) labels[key] <<- proposed
+    unname(labels[key])
+  }
 
   for (i in seq_along(med_paths)) {
     p <- med_paths[[i]]
@@ -1591,6 +1754,9 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
       params <- lavaan::parameterEstimates(fit, level = 0.95)
       estimator_note <- if (!is.null(estimator_note)) estimator_note else NULL
     }
+
+    estimator_note <- paste(c(estimator_note, fit_problem(fit)), collapse = " ")
+    if (!nzchar(estimator_note)) estimator_note <- NULL
 
     ind_rows <- params[grepl("^(ind|tot|total_ind)", params$lhs) & params$op == ":=", ]
     if (nrow(ind_rows) == 0) return(list(error = "No indirect effects found in output."))
@@ -1799,7 +1965,8 @@ generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
   if (!is.null(ld)) write.csv(ld, file.path(tmp, "cfa_loadings.csv"), row.names = FALSE)
 
   writeLines(
-    capture.output(lavaan::summary(cfa_fit, fit.measures = TRUE, standardized = TRUE)),
+    tryCatch(capture.output(lavaan::summary(cfa_fit, fit.measures = TRUE, standardized = TRUE)),
+             error = function(e) paste("lavaan summary unavailable:", conditionMessage(e))),
     file.path(tmp, "cfa_lavaan_summary.txt")
   )
 
@@ -2277,7 +2444,7 @@ interpret_invariance <- function(diff_table) {
   )
 
   criteria_note <- paste0(
-    "\n\nDecision criteria: |ΔCFI| > .01 or ΔRMSEA > .015 indicates the more constrained model ",
+    "\n\nDecision criteria: a CFI drop of more than .01 (ΔCFI < −.01) or ΔRMSEA > .015 indicates the more constrained model ",
     "fits significantly worse (Cheung & Rensvold, 2002; Chen, 2007). ",
     "Δχ² is shown for completeness but is N-sensitive and used only informally.")
   partial_note <- if (supported %in% c("Configural","Metric"))
@@ -2430,6 +2597,9 @@ run_dimensionality_lrt <- function(fits) {
   rows <- lapply(names(label_pairs), function(lbl) {
     pr <- label_pairs[[lbl]]
     if (!all(pr %in% names(fits))) return(NULL)
+    stuck <- pr[!vapply(fits[pr], lavaan::lavInspect, logical(1), "converged")]
+    if (length(stuck))
+      return(lrt_row(lbl, paste("Not testable:", paste(stuck, collapse = " and "), "did not converge")))
     if (so_unidentified && "SecondOrder" %in% pr)
       return(lrt_row(lbl, "Not testable: a second-order factor with only two sub-factors is not identified"))
     f1 <- fits[[pr[1]]]; f2 <- fits[[pr[2]]]
@@ -2446,7 +2616,8 @@ run_dimensionality_lrt <- function(fits) {
     ddf    <- as.integer(lrt[["Df diff"]][2])
     pval   <- lrt[["Pr(>Chisq)"]][2]
     verdict <- if (is.na(pval)) "—"
-               else if (pval < .05) sprintf("More complex model fits significantly better (p = %s)", apa_p(pval))
+               else if (pval < .05) sprintf("More complex model fits significantly better (p %s)",
+                                            if (pval < .001) "< .001" else paste("=", apa_p(pval)))
                else "No significant improvement — simpler model preferred (parsimony)"
     lrt_row(lbl, verdict, dchisq, ddf, apa_p(pval))
   })
@@ -2456,6 +2627,8 @@ run_dimensionality_lrt <- function(fits) {
 # ECV (Explained Common Variance): proportion of common variance attributable to the
 # general factor, overall and per subscale (Rodriguez, Reise, & Haviland, 2016).
 compute_ecv <- function(bifactor_fit, general_name, subfactor_items) {
+  if (inherits(bifactor_fit, "lavaan") && !lavaan::lavInspect(bifactor_fit, "converged"))
+    return(list(error = "The bifactor model did not converge, so ECV is not reported."))
   ld <- get_factor_loadings(bifactor_fit)
   if (is.null(ld)) return(list(error = "No loadings available."))
 
@@ -2700,7 +2873,7 @@ generate_replication_script <- function(rv) {
       "  items <- latent_vars[[nm]]",
       "  cat(\"\\n---\", nm, \"---\\n\")",
       "  print(psych::alpha(df[, items], check.keys = FALSE))",
-      "  if (length(items) >= 3) print(psych::omega(df[, items], nfactors = 1, plot = FALSE))",
+      "  if (length(items) >= 3) print(psych::omega(df[, items], nfactors = 1, flip = FALSE, plot = FALSE))",
       "}", ""
     )
   }
@@ -2727,14 +2900,25 @@ generate_replication_script <- function(rv) {
       sprintf("cfa_model <- %s", r_quote_syntax(rv$cfa_model)),
       sprintf('cfa_fit <- lavaan::cfa(cfa_model, data = df, estimator = "%s",', estimator),
       sprintf('                       ordered = ordinal_cols, missing = "%s")', missing_m),
-      "summary(cfa_fit, fit.measures = TRUE, standardized = TRUE)",
-      "# semTools::reliability() is deprecated (2022); use compRelSEM() + AVE() instead:",
-      'print(semTools::compRelSEM(cfa_fit, tau.eq = TRUE))   # alpha',
-      'print(semTools::compRelSEM(cfa_fit, obs.var = FALSE)) # omega (model-implied denominator)',
-      'print(semTools::compRelSEM(cfa_fit, obs.var = TRUE))  # omega total (observed denominator)',
-      "print(semTools::AVE(cfa_fit))                          # average variance extracted",
-      ""
+      "summary(cfa_fit, fit.measures = TRUE, standardized = TRUE)"
     )
+    pt <- tryCatch(lavaan::parTable(rv$cfa_fit), error = function(e) NULL)
+    load_rows <- if (!is.null(pt)) pt[pt$op == "=~", ]
+    needs_own <- !is.null(pt) && (any(load_rows$rhs %in% load_rows$lhs) ||
+                                    length(intersect(ordinal_cols, load_rows$rhs)) > 0)
+    if (needs_own) {
+      add("# semTools 0.5.8 cannot compute these for ordinal items or higher-order models,",
+          "# so this is the function SEMpathy used:",
+          paste("reliability_from_std <-", paste(deparse(reliability_from_std), collapse = "\n")),
+          "print(reliability_from_std(cfa_fit))", "")
+    } else {
+      add("# semTools::reliability() is deprecated (2022); use compRelSEM() + AVE() instead:",
+          'print(semTools::compRelSEM(cfa_fit, tau.eq = TRUE))   # alpha',
+          'print(semTools::compRelSEM(cfa_fit, obs.var = FALSE)) # omega (model-implied denominator)',
+          'print(semTools::compRelSEM(cfa_fit, obs.var = TRUE))  # omega total (observed denominator)',
+          "print(semTools::AVE(cfa_fit))                          # average variance extracted",
+          "")
+    }
   }
 
   if (!is.null(rv$dim_compare) && !is.null(rv$dim_compare$models)) {
@@ -2791,7 +2975,7 @@ generate_replication_script <- function(rv) {
         sprintf("med_model <- %s", r_quote_syntax(rv$med_result$model_string)))
     if (use_boot) {
       add(
-        sprintf('med_fit <- lavaan::sem(med_model, data = df, estimator = "%s",', med_est),
+        sprintf('med_fit <- lavaan::sem(med_model, data = df, estimator = "%s", missing = "%s",', med_est, missing_m),
         '                       se = "bootstrap", bootstrap = 200, parallel = "no")  # adjust bootstrap N if changed',
         'print(lavaan::parameterEstimates(med_fit, boot.ci.type = "bca.simple", level = 0.95))'
       )
@@ -2839,7 +3023,7 @@ generate_replication_script <- function(rv) {
       sprintf('group_var <- "%s"', inv$group_var)
     )
     if (is_cat) {
-      # Ordinal/categorical indicators: Scalar constrains thresholds (not intercepts),
+      # Ordinal/categorical indicators: Scalar constrains thresholds and intercepts,
       # and Strict needs 'theta' parameterization for residual variances to be
       # meaningfully constrained (Svetina, Rutkowski, & Rutkowski, 2020).
       add(
@@ -2850,10 +3034,10 @@ generate_replication_script <- function(rv) {
         '                        group.equal = "loadings")',
         sprintf('scalar     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
         sprintf('                        ordered = ordinal_cols, missing = "%s", parameterization = "theta",', missing_m),
-        '                        group.equal = c("loadings", "thresholds"))',
+        '                        group.equal = c("loadings", "thresholds", "intercepts"))',
         sprintf('strict     <- lavaan::%s(inv_model, data = df, group = group_var, estimator = "%s",', fitter, estimator),
         sprintf('                        ordered = ordinal_cols, missing = "%s", parameterization = "theta",', missing_m),
-        '                        group.equal = c("loadings", "thresholds", "residuals"))'
+        '                        group.equal = c("loadings", "thresholds", "intercepts", "residuals"))'
       )
     } else {
       add(
@@ -3326,7 +3510,7 @@ generate_apa_report <- function(rv, out_path) {
       names(diff_disp) <- gsub("`", "", names(diff_disp))
       doc <- apa_table(doc, diff_disp, "Invariance Difference Tests (Δχ², ΔCFI, ΔRMSEA)",
                        note = paste(
-                         "Primary criterion: |ΔCFI| > .01 indicates non-invariance (Cheung & Rensvold, 2002).",
+                         "Primary criterion: a CFI drop of more than .01 indicates non-invariance (Cheung & Rensvold, 2002).",
                          "Δχ² shown for completeness only (N-sensitive)."))
     }
     if (!is.null(inv$conclusion)) doc <- body_text(doc, inv$conclusion)
@@ -3338,7 +3522,7 @@ generate_apa_report <- function(rv, out_path) {
     slupphaug2024 = "Slupphaug, K. S., Mehmetoglu, M., & Mittner, M. (2024). modsem: An R package for estimating latent interactions and quadratic effects. Structural Equation Modeling: A Multidisciplinary Journal. https://doi.org/10.1080/10705511.2024.2417409",
     hubentler1999 = "Hu, L., & Bentler, P. M. (1999). Cutoff criteria for fit indexes in covariance structure analysis: Conventional criteria versus new alternatives. Structural Equation Modeling, 6(1), 1–55. https://doi.org/10.1080/10705519909540118",
     floracurran2004 = "Flora, D. B., & Curran, P. J. (2004). An empirical evaluation of alternative methods of estimation for confirmatory factor analysis with ordinal data. Psychological Methods, 9(4), 466–491. https://doi.org/10.1037/1082-989X.9.4.466",
-    satorrabentler1994 = "Satorra, A., & Bentler, P. M. (1994). Corrections to test statistics and standard errors in covariance structure analysis. In A. von Eye & C. C. Clogg (Eds.), Latent variables analysis (pp. 399–419). Sage. https://doi.org/10.1007/978-1-4612-4380-5_15",
+    satorrabentler1994 = "Satorra, A., & Bentler, P. M. (1994). Corrections to test statistics and standard errors in covariance structure analysis. In A. von Eye & C. C. Clogg (Eds.), Latent variables analysis (pp. 399–419). Sage.",
     bollen1989 = "Bollen, K. A. (1989). Structural equations with latent variables. Wiley. https://doi.org/10.1002/9781118619179",
     cheungrensvold2002 = "Cheung, G. W., & Rensvold, R. B. (2002). Evaluating goodness-of-fit indexes for testing measurement invariance. Structural Equation Modeling, 9(2), 233–255. https://doi.org/10.1207/S15328007SEM0902_5",
     rodriguez2016 = "Rodriguez, A., Reise, S. P., & Haviland, M. G. (2016). Evaluating bifactor models: Calculating and interpreting statistical indices. Psychological Methods, 21(2), 137–150. https://doi.org/10.1037/met0000045",
@@ -3347,7 +3531,7 @@ generate_apa_report <- function(rv, out_path) {
     reisebonifay2013 = "Reise, S. P., Bonifay, W. E., & Haviland, M. G. (2013). Scoring and modeling psychological measures in the presence of multidimensionality. Journal of Personality Assessment, 95(2), 129–140. https://doi.org/10.1080/00223891.2012.725437",
     kim2013 = "Kim, H. Y. (2013). Statistical notes for clinical researchers: Assessing normal distribution (2) using skewness and kurtosis. Restorative Dentistry & Endodontics, 38(1), 52–54. https://doi.org/10.5395/rde.2013.38.1.52",
     cronbach1951 = "Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests. Psychometrika, 16(3), 297–334. https://doi.org/10.1007/BF02310555",
-    nunnallybernstein1994 = "Nunnally, J. C., & Bernstein, I. H. (1994). Psychometric theory (3rd ed.). McGraw-Hill. https://doi.org/10.4324/9780203056533"
+    nunnallybernstein1994 = "Nunnally, J. C., & Bernstein, I. H. (1994). Psychometric theory (3rd ed.). McGraw-Hill."
   )
   if (!is.null(rv$normality_result) && is.data.frame(rv$normality_result) &&
       "Z_sig" %in% names(rv$normality_result)) cite("kim2013")

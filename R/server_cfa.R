@@ -82,7 +82,8 @@ server_cfa <- function(id, rv) {
 
   output$per_factor_select_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput(session$ns("per_factor_choice"), NULL, choices = names(rv$latent_vars))
+    selectInput(session$ns("per_factor_choice"), NULL, choices = names(rv$latent_vars),
+                selected = isolate(input$per_factor_choice))
   })
 
   output$per_factor_corr_ui <- renderUI({
@@ -218,6 +219,7 @@ server_cfa <- function(id, rv) {
     result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, est, miss, orth)
     rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
                              else list(error = result$error)
+    if (is_lav(result)) warn_if_unusable(result)
   })
 
   output$per_factor_fit_ui <- renderUI({
@@ -397,6 +399,7 @@ server_cfa <- function(id, rv) {
     if (is_lav(result)) {
       rv$cfa_fit <- result
       showNotification("Joint CFA fitted.", type = "message")
+      warn_if_unusable(result)
     } else showNotification(paste("CFA error:", result$error), type = "error", duration = 20)
   })
 
@@ -528,7 +531,7 @@ server_cfa <- function(id, rv) {
   output$cfa_inv_factor_ui <- renderUI({
     req(rv$latent_vars)
     selectInput(session$ns("cfa_inv_factor_choice"), "Factor to test:",
-                choices = names(rv$latent_vars))
+                choices = names(rv$latent_vars), selected = isolate(input$cfa_inv_factor_choice))
   })
 
   # Helper: build invariance DTs with yellow for failed/problematic rows

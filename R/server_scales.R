@@ -36,7 +36,9 @@ server_scales <- function(id, rv) {
         tags$b(paste("Potential reverse-coded items —", sc, ":")),
         checkboxGroupInput(session$ns(paste0("reverse_", sc)), NULL,
                            choices = variable_choice_map(items, rv$variable_labels),
-                           selected = items, inline = TRUE),
+                           selected = if (isTRUE(isolate(rv$reverse_confirmed)))
+                             intersect(items, isolate(rv$reversed_items)) else items,
+                           inline = TRUE),
         tags$small(class = "hint",
           "Checked items will be reversed (min + max - x) when you click Confirm Scales.")
       )
@@ -211,8 +213,8 @@ server_scales <- function(id, rv) {
         reversed  <- c(reversed, col)
       }
     }
-    rv$df <- df
     rv$reversed_items <- reversed
+    rv$reverse_confirmed <- TRUE
 
     lv_new <- list(); lv_parents <- list()
     for (i in seq_along(sg)) {
@@ -267,6 +269,27 @@ server_scales <- function(id, rv) {
     if (length(lv_new) == 0) {
       showNotification("No valid scales defined.", type = "warning"); return()
     }
+
+    # Factor names go straight into lavaan syntax: make them valid, unique, and different
+    # from every column name.
+    typed <- names(lv_new)
+    safe  <- lavaan_safe_name(typed)
+    safe[safe %in% names(df)] <- paste0(safe[safe %in% names(df)], "_factor")
+    safe  <- make.unique(safe, sep = "_")
+    if (!identical(safe, typed)) {
+      showNotification(paste("Factor names adjusted for lavaan syntax:",
+                             paste(typed[safe != typed], "->", safe[safe != typed], collapse = ", ")),
+                       type = "message", duration = 8)
+      names(lv_new) <- safe
+      if (length(lv_parents)) names(lv_parents) <- safe[match(names(lv_parents), typed)]
+    }
+
+    # Results from other data or other scale definitions must not be carried forward
+    # into tables and exports.
+    changed <- !identical(lv_new, rv$latent_vars) || !all(names(df) %in% names(rv$df)) ||
+      !identical(df, rv$df[names(df)])
+    rv$df <- df
+    if (changed) reset_model_results(rv, lv_new)
     rv$latent_vars   <- lv_new
     rv$lv_parents    <- lv_parents
     rv$factor_fits   <- list()
