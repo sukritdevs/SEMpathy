@@ -30,7 +30,12 @@ workflow_pages_ui <- function() {
   div(class = "sem-page-host",
     tabsetPanel(id = "main_tabs", type = "tabs", selected = "tab_home",
       tabPanel("Overview", value = "tab_home", homeUI()),
-      dataUI(), scalesUI(), cfaUI(), semUI(), moderationUI(), exportUI()
+      tabPanel("1 · Data", value = "tab_data", dataUI("data")),
+      tabPanel("2 · Scales", value = "tab_scales", scalesUI("scales")),
+      tabPanel("3 · CFA", value = "tab_cfa", cfaUI("cfa")),
+      tabPanel("4 · SEM", value = "tab_sem", semUI("sem")),
+      tabPanel("5 · Latent Moderation", value = "tab_moderation", moderationUI("moderation")),
+      tabPanel("6 · Export", value = "tab_export", exportUI("export"))
     )
   )
 }
