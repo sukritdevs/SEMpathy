@@ -2544,7 +2544,7 @@ generate_replication_script <- function(rv) {
   if (!is.null(rv$modsem_result) && is.null(rv$modsem_result$error) && !is.null(rv$modsem_result$model_string)) {
     mr <- rv$modsem_result
     add(
-      "# ── 11. Moderation (single path, modsem) ─────────────────────────────────",
+      "# ── 11. Latent moderation (single path, modsem) ────────────────────────────",
       sprintf("mod_model <- %s", r_quote_syntax(mr$model_string)),
       sprintf('mod_fit <- modsem::modsem(mod_model, data = df, method = "%s")  # add nodes=, robust.se=TRUE etc. if you changed them',
               mr$method %||% "qml"),
@@ -2760,10 +2760,10 @@ generate_apa_report <- function(rv, out_path) {
   doc <- body_text(doc, paste0("Report generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")))
   doc <- body_text(doc, paste(
     "This report is an auto-drafted starting point, not a finished manuscript. Review every number,",
-    "statistical claim, and interpretive sentence against your own results before using this text, and",
-    "adjust formatting (margins, font, line spacing, running head, page numbers) to match your target",
-    "journal's exact style — this document follows APA reporting conventions for numbers and structure",
-    "but does not attempt full APA 7 manuscript page formatting."
+    "statistical claim, and interpretive sentence against your own results before using this text.",
+    "Numbers, headings, tables, spacing, margins, and page numbers follow APA 7 reporting conventions;",
+    "this document does not include a title page, running head, or abstract, which your target journal",
+    "or instructor may still require."
   ))
 
   n_obs <- if (!is.null(rv$df)) nrow(rv$df) else NA_integer_
