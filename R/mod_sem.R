@@ -20,20 +20,18 @@ semUI <- function(id) {
                 tags$span(class = "sem-step-badge", "Builder")
               ),
               fluidRow(
-                column(5, uiOutput("sem_path_pred_ui")),
-                column(2,
-                  br(),
-                  actionButton("add_path_btn", "Add path", class = "btn-info btn-block"),
-                  br(), br(),
-                  actionButton("add_cov_btn", "Add covariance", class = "btn-default btn-block")
-                ),
-                column(5, uiOutput("sem_path_out_ui"))
+                column(6, uiOutput(ns("sem_path_pred_ui"))),
+                column(6, uiOutput(ns("sem_path_out_ui")))
+              ),
+              div(class = "sem-path-actions",
+                actionButton(ns("add_path_btn"), "Add path", class = "btn-info"),
+                actionButton(ns("add_cov_btn"), "Add covariance", class = "btn-default")
               ),
               div(class = "sem-path-list-heading",
                 tags$strong("Current paths"),
-                actionButton("clear_gui_paths_btn", "Clear", class = "btn-link btn-sm")
+                actionButton(ns("clear_gui_paths_btn"), "Clear", class = "btn-link btn-sm")
               ),
-              uiOutput("gui_paths_display")
+              uiOutput(ns("gui_paths_display"))
             )
           ),
           column(7,
@@ -42,10 +40,10 @@ semUI <- function(id) {
                 div(h4("Model syntax"), p(class = "hint", "Review or edit lavaan syntax before fitting.")),
                 tags$span(class = "sem-step-badge", "Editable")
               ),
-              textAreaInput("sem_paths", NULL, value = "", rows = 8, width = "100%"),
+              textAreaInput(ns("sem_paths"), NULL, value = "", rows = 8, width = "100%"),
               div(class = "sem-model-actions",
-                actionButton("fit_sem_btn", "Fit structural model", class = "btn-success"),
-                actionButton("proceed_to_mod_btn", "Continue to moderation", class = "btn-default")
+                actionButton(ns("fit_sem_btn"), "Fit structural model", class = "btn-success"),
+                actionButton(ns("proceed_to_mod_btn"), "Continue to latent moderation", class = "btn-default")
               ),
               tags$small(class = "hint", "Your measurement model is carried forward from CFA.")
             )
@@ -54,32 +52,32 @@ semUI <- function(id) {
         div(class = "sem-card sem-fit-results",
           div(class = "sem-card-heading",
             div(h4("Model fit"), p(class = "hint", "Fit indices are interpreted against common guidelines; review them alongside theory and diagnostics."))),
-          uiOutput("sem_fit_ui"),
+          uiOutput(ns("sem_fit_ui")),
           h4("Structural path estimates"),
           p(class = "hint", "B is unstandardized; Beta is standardized. Stars mark statistical significance."),
-          DTOutput("sem_paths_table")
+          DTOutput(ns("sem_paths_table"))
         ),
         div(class = "sem-card sem-diagram-card",
           div(class = "sem-card-heading",
             div(h4("Path diagram"), p(class = "hint", "Change layout, labels, and node sizes to fit your model.")),
-            checkboxInput("show_sem_diagram", "Show diagram", TRUE)
+            checkboxInput(ns("show_sem_diagram"), "Show diagram", TRUE)
           ),
-          conditionalPanel("input.show_sem_diagram == true",
+          conditionalPanel(sprintf("input['%s'] == true", ns("show_sem_diagram")),
             tags$details(class = "sem-diagram-settings",
               tags$summary("Customize path diagram"),
-              diagram_settings_inputs("sem")),
-            plotOutput("sem_path_diagram", height = "680px", width = "100%")
+              diagram_settings_inputs(ns, "sem")),
+            plotOutput(ns("sem_path_diagram"), height = "680px", width = "100%")
           )
         ),
         tags$details(class = "sem-card sem-advanced-card",
           tags$summary("Advanced refinement · modification indices"),
           p(class = "hint", "Use modification indices only when the change is defensible for your measurement theory."),
           div(class = "sem-model-actions",
-            actionButton("run_sem_mi_btn", "Add top suggestion", class = "btn-warning"),
-            actionButton("undo_sem_mi_btn", "Undo last change", class = "btn-default")
+            actionButton(ns("run_sem_mi_btn"), "Add top suggestion", class = "btn-warning"),
+            actionButton(ns("undo_sem_mi_btn"), "Undo last change", class = "btn-default")
           ),
-          uiOutput("sem_mi_added_ui"),
-          DTOutput("sem_mi_table")
+          uiOutput(ns("sem_mi_added_ui")),
+          DTOutput(ns("sem_mi_table"))
         )
       ),
 
