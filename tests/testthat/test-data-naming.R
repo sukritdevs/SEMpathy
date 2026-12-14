@@ -40,3 +40,12 @@ test_that("sig_stars() maps p-values to the correct star tier", {
   expect_equal(sig_stars(0.5), "✗")
   expect_equal(sig_stars(NA), "—")
 })
+
+test_that("variable_choice_map() shows the label with the raw id in brackets when they differ, and just the id when they match", {
+  vars <- c("x1", "x2")
+  labels <- c(x1 = "How anxious were you?", x2 = "x2")
+  out <- variable_choice_map(vars, labels)
+  expect_equal(unname(out), vars)  # values are always the raw ids
+  expect_match(names(out)[1], "\\[x1\\]$")
+  expect_equal(names(out)[2], "x2")  # label == id, no brackets appended
+})
