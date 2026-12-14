@@ -2649,6 +2649,7 @@ generate_apa_report <- function(rv, out_path) {
   NAVY      <- "1F4E79"
   ZEBRA     <- "F2F2F2"
   BODY_FONT <- "Times New Roman"
+  DOUBLE    <- officer::fp_par(line_spacing = 2)
 
   # APA 7 heading levels: all match body text size/font, distinguished only by
   # weight/alignment/italics — Level 1 centered bold, Level 2 flush-left bold,
@@ -2670,11 +2671,13 @@ generate_apa_report <- function(rv, out_path) {
   }
   body_text <- function(doc, txt)
     officer::body_add_fpar(doc, officer::fpar(
-      officer::ftext(txt, officer::fp_text(font.size = 11, font.family = BODY_FONT))
-    ), style = "Normal")
+      officer::ftext(txt, officer::fp_text(font.size = 12, font.family = BODY_FONT)),
+      fp_p = DOUBLE
+    ))
   bold_par <- function(doc, txt)
     officer::body_add_fpar(doc, officer::fpar(
-      officer::ftext(txt, officer::fp_text(bold = TRUE, font.family = BODY_FONT))
+      officer::ftext(txt, officer::fp_text(bold = TRUE, font.size = 12, font.family = BODY_FONT)),
+      fp_p = DOUBLE
     ))
   italic_par <- function(doc, txt)
     officer::body_add_fpar(doc, officer::fpar(
