@@ -2,9 +2,55 @@
 
 read_data_file <- function(path) {
   ext <- tolower(tools::file_ext(path))
-  df  <- if (ext == "csv") readr::read_csv(path, show_col_types = FALSE, name_repair = "minimal")
-         else if (ext %in% c("xlsx", "xls")) readxl::read_excel(path, .name_repair = "minimal")
+  df  <- if (ext == "csv") read_delimited_file(path)
+         # guess_max: with the default (1000 rows) a column that is blank that far down is
+         # typed as logical, and its later numbers silently become TRUE.
+         else if (ext %in% c("xlsx", "xls")) readxl::read_excel(path, .name_repair = "minimal",
+                                                                guess_max = 1048576)
          else stop("Unsupported file type. Use CSV or Excel.")
+  as.data.frame(df)
+}
+
+# What separator, decimal mark and encoding a .csv file uses. "CSV" from Excel in many
+# locales is semicolon-separated with decimal commas and Windows-1252 text; read as a
+# plain CSV that loads as a single column (or fails on the first accented letter).
+detect_csv_format <- function(path, n = 200L) {
+  lines <- readLines(path, n = n, warn = FALSE, encoding = "bytes")
+  encoding <- if (all(validUTF8(lines))) "UTF-8" else "windows-1252"
+  lines <- lines[nzchar(trimws(lines))]
+  if (!length(lines)) return(list(delim = ",", decimal = ".", encoding = encoding))
+  unquoted <- function(x) gsub('"[^"]*"', "", x, useBytes = TRUE)
+  # A quoted question text can run over several lines: the header ends where quotes pair up.
+  quotes <- cumsum(lengths(regmatches(lines, gregexpr('"', lines, fixed = TRUE, useBytes = TRUE))))
+  end <- which(quotes %% 2 == 0)[1]
+  if (is.na(end)) end <- 1L
+  header <- unquoted(paste(lines[seq_len(end)], collapse = " "))
+  candidates <- c(",", ";", "\t")
+  counts <- vapply(candidates, function(sep)
+    lengths(regmatches(header, gregexpr(sep, header, fixed = TRUE, useBytes = TRUE))), integer(1))
+  delim <- candidates[which.max(counts)]  # a tie, or no separator at all, means comma
+  decimal <- "."
+  if (delim != ",") {
+    fields <- unlist(strsplit(gsub('"', "", lines[-seq_len(end)], useBytes = TRUE), delim,
+                              fixed = TRUE, useBytes = TRUE))
+    n_comma <- sum(grepl("^\\s*-?[0-9]*,[0-9]+\\s*$", fields, useBytes = TRUE))
+    n_point <- sum(grepl("^\\s*-?[0-9]*\\.[0-9]+\\s*$", fields, useBytes = TRUE))
+    if (n_comma > n_point) decimal <- ","
+  }
+  list(delim = delim, decimal = decimal, encoding = encoding)
+}
+
+read_delimited_file <- function(path) {
+  fmt <- detect_csv_format(path)
+  read <- function(encoding) readr::read_delim(path, delim = fmt$delim, trim_ws = TRUE,
+    locale = readr::locale(decimal_mark = fmt$decimal, encoding = encoding,
+                           grouping_mark = if (fmt$decimal == ",") "." else ","),
+    show_col_types = FALSE, name_repair = "minimal")
+  df <- read(fmt$encoding)
+  # The detector only looks at the top of the file: an accented letter further down
+  # still has to be read with the right encoding.
+  text <- c(names(df), unlist(Filter(is.character, as.list(df)), use.names = FALSE))
+  if (fmt$encoding == "UTF-8" && !all(validUTF8(text))) df <- read("windows-1252")
   as.data.frame(df)
 }
 
@@ -3001,6 +3047,8 @@ generate_replication_script <- function(rv) {
   add(
     "# ── 1. Load data ─────────────────────────────────────────────────────────",
     '# df <- read.csv("your_data.csv", check.names = FALSE)             # if CSV',
+    '# df <- read.csv2("your_data.csv", check.names = FALSE)            # if semicolons and decimal commas',
+    '#   "invalid UTF-8" in the next step? Add fileEncoding = "windows-1252" (Excel\'s usual CSV on Windows).',
     '# df <- as.data.frame(readxl::read_excel("your_data.xlsx"))        # if Excel',
     "",
     "# Rename the columns to the short IDs SEMpathy used (its own import function).",
