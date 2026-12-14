@@ -68,21 +68,21 @@ scalesUI <- function(id) {
           column(4,
             div(class = "sem-card totals-control-card",
               h4("Score settings"),
-              uiOutput("totals_lv_list_ui"),
-              radioButtons("totals_type", "Score type",
+              uiOutput(ns("totals_lv_list_ui")),
+              radioButtons(ns("totals_type"), "Score type",
                 choices = c("Mean" = "mean", "Sum" = "sum", "Both" = "both"), selected = "mean"),
-              actionButton("compute_totals_btn", "Compute and add scores", class = "btn-success btn-block"),
+              actionButton(ns("compute_totals_btn"), "Compute and add scores", class = "btn-success btn-block"),
               br(),
-              downloadButton("download_totals_btn", "Download updated data", class = "btn-default btn-block")
+              downloadButton(ns("download_totals_btn"), "Download updated data", class = "btn-default btn-block")
             )
           ),
           column(8,
             div(class = "sem-card totals-preview-card",
               div(class = "sem-card-heading",
                 div(h4("New score columns"), p(class = "hint", "Review the computed columns before continuing.")),
-                actionButton("goto_desc_btn", "Continue to descriptives", class = "btn-primary btn-sm")
+                actionButton(ns("goto_desc_btn"), "Continue to descriptives", class = "btn-primary btn-sm")
               ),
-              DTOutput("totals_preview_table")
+              DTOutput(ns("totals_preview_table"))
             )
           )
         )
