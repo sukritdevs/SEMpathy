@@ -13,13 +13,13 @@ moderationUI <- function(id) {
         sidebarLayout(
           sidebarPanel(width = 4,
             h5("Variables"),
-            uiOutput("mod_var_selects_ui"),
+            uiOutput(ns("mod_var_selects_ui")),
             hr(),
             h5("Estimation method"),
             tags$p(class = "hint",
               "DA methods estimate the interaction via numerical integration (more accurate).",
               " PI methods build product indicators directly in the lavaan model."),
-            selectInput("modsem_method", NULL,
+            selectInput(ns("modsem_method"), NULL,
               choices = list(
                 `Distribution Analytic (DA)` = c(
                   "QML — Quasi-Maximum Likelihood (default)" = "qml",
@@ -35,24 +35,24 @@ moderationUI <- function(id) {
               ),
               selected = DEFAULT_MODSEM_METHOD
             ),
-            uiOutput("modsem_method_desc_ui"),
-            conditionalPanel("input.modsem_method == 'lms'",
-              sliderInput("lms_nodes", "Quadrature nodes:", 12, 64, 24, step = 4),
+            uiOutput(ns("modsem_method_desc_ui")),
+            conditionalPanel(sprintf("input['%s'] == 'lms'", ns("modsem_method")),
+              sliderInput(ns("lms_nodes"), "Quadrature nodes:", 12, 64, 24, step = 4),
               tags$p(class = "hint",
                 "Quadrature nodes control the number of integration points used to approximate",
                 " the interaction distribution. More nodes = higher accuracy but slower.",
                 " 24 is adequate for most models; increase to 48+ if estimates seem unstable."),
-              checkboxInput("lms_adaptive",
+              checkboxInput(ns("lms_adaptive"),
                 tags$span("Adaptive quadrature",
                   tags$small(class="hint", " — concentrates nodes where the integrand is largest; often more efficient than fixed quadrature.")),
                 FALSE),
-              checkboxInput("lms_robust_se", "Robust SE", FALSE)
+              checkboxInput(ns("lms_robust_se"), "Robust SE", FALSE)
             ),
-            conditionalPanel("input.modsem_method == 'qml'",
-              checkboxInput("qml_robust_se", "Robust SE", FALSE)
+            conditionalPanel(sprintf("input['%s'] == 'qml'", ns("modsem_method")),
+              checkboxInput(ns("qml_robust_se"), "Robust SE", FALSE)
             ),
             br(),
-            actionButton("fit_modsem_btn", "Run Moderation",
+            actionButton(ns("fit_modsem_btn"), "Run Latent Moderation",
                          class = "btn-success btn-block"),
             hr(),
             h5("Simple slopes & JN"),
@@ -60,13 +60,13 @@ moderationUI <- function(id) {
               "Simple slopes and Johnson-Neyman require standard errors (SEs).",
               " DA methods (QML/LMS) may not provide vcov access — if SEs are unavailable,",
               " switch to a PI method (e.g., Double Mean-Centering) for these analyses."),
-            checkboxInput("slopes_show_mean", "Show mean level (0 SD) line", FALSE),
-            checkboxInput("slopes_show_ci",   "Show 95% CI ribbons", FALSE),
-            numericInput("jn_alpha", "JN alpha:", 0.05, min = 0.001, max = 0.20, step = 0.01),
-            actionButton("run_simple_slopes_btn", "Run Simple Slopes",
+            checkboxInput(ns("slopes_show_mean"), "Show mean level (0 SD) line", FALSE),
+            checkboxInput(ns("slopes_show_ci"),   "Show 95% CI ribbons", FALSE),
+            numericInput(ns("jn_alpha"), "JN alpha:", 0.05, min = 0.001, max = 0.20, step = 0.01),
+            actionButton(ns("run_simple_slopes_btn"), "Run Simple Slopes",
                          class = "btn-info btn-block"),
             br(), br(),
-            actionButton("run_jn_btn", "Run Johnson-Neyman", class = "btn-info btn-block")
+            actionButton(ns("run_jn_btn"), "Run Johnson-Neyman", class = "btn-info btn-block")
           ),
           mainPanel(width = 8,
             h5("Moderation results:"),
