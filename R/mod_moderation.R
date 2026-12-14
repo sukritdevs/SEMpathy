@@ -104,22 +104,22 @@ moderationUI <- function(id) {
         sidebarLayout(
           sidebarPanel(width = 4,
             h5("Path source"),
-            radioButtons("mp_mode", NULL,
+            radioButtons(ns("mp_mode"), NULL,
               choices = c("From mediation setup (Tab 4)" = "mediation",
                           "Specify paths manually"       = "manual"),
               selected = "mediation"
             ),
-            conditionalPanel("input.mp_mode == 'manual'",
+            conditionalPanel(sprintf("input['%s'] == 'manual'", ns("mp_mode")),
               tags$p(class = "hint",
                 "Choose the outcome (Y) and which predictors whose paths to Y to moderate.",
                 " E.g. TPB: Y = Intention, Xs = Attitude + SN + PBC."),
-              uiOutput("mp_manual_y_ui"),
-              uiOutput("mp_manual_xs_ui")
+              uiOutput(ns("mp_manual_y_ui")),
+              uiOutput(ns("mp_manual_xs_ui"))
             ),
             hr(),
             h5("Moderator & method"),
-            uiOutput("multipath_w_ui"),
-            selectInput("multipath_method", "modsem method:",
+            uiOutput(ns("multipath_w_ui")),
+            selectInput(ns("multipath_method"), "modsem method:",
               choices = list(
                 `Distribution Analytic (DA)` = c(
                   "QML — Quasi-Maximum Likelihood" = "qml",
@@ -136,20 +136,20 @@ moderationUI <- function(id) {
               selected = DEFAULT_MODSEM_METHOD
             ),
             br(),
-            actionButton("run_multipath_btn", "Test All Paths",
+            actionButton(ns("run_multipath_btn"), "Test All Paths",
                          class = "btn-success btn-block")
           ),
           mainPanel(width = 8,
             h5("Paths to be tested:"),
-            uiOutput("multipath_paths_preview_ui"),
+            uiOutput(ns("multipath_paths_preview_ui")),
             hr(),
             h5("Results:"),
             tags$p(class = "hint",
               "Each row tests whether W moderates the effect on that specific path.",
               " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-            DTOutput("multipath_table"),
+            DTOutput(ns("multipath_table")),
             br(),
-            uiOutput("multipath_slopes_panel_ui")
+            uiOutput(ns("multipath_slopes_panel_ui"))
           )
         )
       )
