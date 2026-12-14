@@ -57,3 +57,14 @@ test_that("get_descriptive_stats() returns an empty data frame when none of the 
   out <- get_descriptive_stats(df, "ghost")
   expect_equal(nrow(out), 0)
 })
+
+test_that("get_correlations() p-values match a direct cor.test() computation for the same pair", {
+  set.seed(1)
+  n <- 60
+  x <- rnorm(n); y <- 0.4 * x + rnorm(n, sd = 0.9)
+  df  <- data.frame(x = x, y = y)
+  out <- get_correlations(df, c("x", "y"))
+  ref <- cor.test(x, y)
+  expect_equal(out$r["x", "y"], unname(ref$estimate), tolerance = 1e-8)
+  expect_equal(out$p["x", "y"], ref$p.value, tolerance = 1e-6)
+})
