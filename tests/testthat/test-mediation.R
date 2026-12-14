@@ -35,6 +35,22 @@ test_that("enumerate_moderation_paths() returns an empty list for no mediation p
   expect_length(enumerate_moderation_paths(list()), 0)
 })
 
+make_mediation_df <- function(n = 400, seed = 1) {
+  set.seed(seed)
+  x <- rnorm(n)
+  m <- 0.5 * x + rnorm(n, sd = 0.8)
+  y <- 0.4 * m + 0.2 * x + rnorm(n, sd = 0.8)
+  data.frame(x = x, m = m, y = y)
+}
+
+test_that("run_mediation_sem() returns a list(error=) instead of raising when the model fails to fit", {
+  df  <- make_mediation_df()
+  out <- run_mediation_sem("", df, character(0), "ML", "listwise",
+                            list(list(type = "simple", x = "nonexistent_var", m = "m", y = "y")),
+                            use_bootstrap = FALSE)
+  expect_false(is.null(out$error))
+})
+
 test_that("test_moderated_path() propagates a run_modsem() error without crashing", {
   testthat::local_mocked_bindings(run_modsem = function(...) list(error = "modsem failed to converge"))
   out <- test_moderated_path("F1 =~ x1", data.frame(x1 = 1), character(0), y_var = "y", x_var = "x", w_var = "w",

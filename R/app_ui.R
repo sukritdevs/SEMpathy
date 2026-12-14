@@ -3,28 +3,17 @@ NULL
 
 app_theme <- bslib::bs_theme(
   version = 5,
-  primary = "#2E6272",
-  secondary = "#65758B",
-  success = "#34735F",
-  info = "#2E6272",
-  warning = "#A76B31",
+  primary = "#33526B",
+  secondary = "#5B6472",
+  success = "#3C6E52",
+  info = "#33526B",
+  warning = "#A65A34",
   danger = "#A3443F",
+  base_font = bslib::font_collection(bslib::font_google("Public Sans"), "system-ui", "sans-serif"),
+  heading_font = bslib::font_collection(bslib::font_google("Newsreader"), "Georgia", "serif"),
+  code_font = bslib::font_collection(bslib::font_google("IBM Plex Mono"), "monospace"),
   `enable-rounded` = TRUE
 )
-
-sidebar_nav_button <- function(label, value, icon, state = "ready", active = FALSE, description = NULL) {
-  tags$button(
-    type = "button",
-    class = paste("sem-nav-item", if (active) "active", if (identical(state, "locked")) "is-locked"),
-    `data-value` = value,
-    `data-cl-tip-text` = description %||% label,
-    `aria-current` = if (active) "page" else NULL,
-    onclick = sprintf("SEMpathy.go('%s')", value),
-    tags$span(class = "sem-nav-icon", icon),
-    tags$span(class = "sem-nav-label", label),
-    tags$span(class = paste("sem-status-dot", state), `aria-label` = state)
-  )
-}
 
 workflow_pages_ui <- function() {
   div(class = "sem-page-host",

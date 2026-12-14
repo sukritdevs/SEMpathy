@@ -12,7 +12,21 @@ home_server <- function(server_env) {
       "Start by uploading a CSV or Excel dataset. Your analysis stays in this SEMpathy session."
     div(class = "sem-home",
       div(class = "sem-hero",
-        div(class = "sem-eyebrow", "STRUCTURAL EQUATION MODELLING WORKSPACE"),
+        tags$svg(class = "sem-hero-motif", width = "220", height = "150", viewBox = "0 0 220 150",
+          `aria-hidden` = "true",
+          tags$g(fill = "none", stroke = "#33526B", `stroke-width` = "1.6",
+            tags$rect(x = "8",  y = "18", width = "30", height = "20", rx = "2"),
+            tags$rect(x = "8",  y = "58", width = "30", height = "20", rx = "2"),
+            tags$rect(x = "8",  y = "98", width = "30", height = "20", rx = "2"),
+            tags$line(x1 = "38", y1 = "28", x2 = "66", y2 = "46"),
+            tags$line(x1 = "38", y1 = "68", x2 = "66", y2 = "60"),
+            tags$line(x1 = "38", y1 = "108", x2 = "66", y2 = "74"),
+            tags$ellipse(cx = "92", cy = "58", rx = "26", ry = "34", stroke = "#6F5F9E"),
+            tags$line(x1 = "118", y1 = "58", x2 = "156", y2 = "58"),
+            tags$path(d = "M150,53 L157,58 L150,63", stroke = "#33526B"),
+            tags$ellipse(cx = "182", cy = "58", rx = "26", ry = "34", stroke = "#6F5F9E")
+          )
+        ),
         h1("A clearer path from data to SEM results"),
         p(class = "sem-hero-copy", dataset_line),
         div(class = "sem-hero-actions",

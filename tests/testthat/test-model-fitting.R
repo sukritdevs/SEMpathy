@@ -77,3 +77,51 @@ test_that("inject_interaction() adds missing main-effect predictors (x_var/z_var
   out <- inject_interaction(model, outcome = "Y", x_var = "X", z_var = "W")
   expect_match(out, "Y ~ M \\+ X \\+ W \\+ X:W")
 })
+
+make_1f_fit <- function() {
+  set.seed(1)
+  lavaan::cfa(build_model_string(list(F1 = c("x1", "x2", "x3"))), data = make_1f_df())
+}
+
+make_1f_df <- function() {
+  set.seed(1)
+  n <- 300
+  f1 <- rnorm(n)
+  data.frame(
+    x1 = 0.8 * f1 + rnorm(n, sd = 0.6),
+    x2 = 0.75 * f1 + rnorm(n, sd = 0.66),
+    x3 = 0.7 * f1 + rnorm(n, sd = 0.71)
+  )
+}
+
+test_that("fit_cfa() returns a lavaan object on success and a list(error=) on failure, never raising", {
+  ok <- fit_cfa(build_model_string(list(F1 = c("x1", "x2", "x3"))), make_1f_df(), character(0), "ML")
+  expect_s4_class(ok, "lavaan")
+
+  bad <- fit_cfa("F1 =~ nonexistent_column", make_1f_df(), character(0), "ML")
+  expect_true(is.list(bad) && !is.null(bad$error))
+})
+
+test_that("fit_sem_model() fits a structural model with both a measurement and a regression line", {
+  # get_sem_paths() only reports paths where the OUTCOME (lhs) is itself a
+  # latent variable — SEMpathy's actual use case (structural relationships
+  # between multi-item latent constructs) — so the fixture needs a second
+  # latent DV, not a single plain observed outcome.
+  set.seed(1)
+  n <- 300
+  f1 <- rnorm(n)
+  f2 <- 0.5 * f1 + rnorm(n, sd = 0.85)
+  df <- data.frame(
+    x1 = 0.8 * f1 + rnorm(n, sd = 0.6), x2 = 0.75 * f1 + rnorm(n, sd = 0.66), x3 = 0.7 * f1 + rnorm(n, sd = 0.71),
+    y1 = 0.8 * f2 + rnorm(n, sd = 0.6), y2 = 0.75 * f2 + rnorm(n, sd = 0.66), y3 = 0.7 * f2 + rnorm(n, sd = 0.71)
+  )
+  model <- paste(
+    build_model_string(list(F1 = c("x1", "x2", "x3"), F2 = c("y1", "y2", "y3"))),
+    "F2 ~ F1", sep = "\n"
+  )
+  fit <- fit_sem_model(model, df, character(0), "ML")
+  expect_s4_class(fit, "lavaan")
+
+  paths <- get_sem_paths(fit, latent_names = c("F1", "F2"))
+  expect_equal(paths$Path, "F2 ~ F1")
+})

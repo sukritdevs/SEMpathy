@@ -2790,11 +2790,10 @@ generate_apa_report <- function(rv, out_path) {
     doc <- italic_par(doc, title)
     df[] <- lapply(df, function(col) if (is.numeric(col)) col else as.character(col))
     ft <- flextable::flextable(df)
-    # Navy header (white bold text) + light-gray zebra striping on the body — built on
-    # flextable's documented theme_zebra(), then layered with header text color/weight,
-    # a shared Times New Roman font, centered numeric columns, and a thin outer border.
-    ft <- flextable::theme_zebra(ft, odd_header = NAVY, odd_body = "white", even_body = ZEBRA)
-    ft <- flextable::color(ft, color = "white", part = "header")
+    # APA table style: plain black header (bold, no fill/shading), no vertical
+    # rules, and the standard three-line convention — a rule above the header,
+    # a rule under the header, and a rule under the last body row only.
+    ft <- flextable::border_remove(ft)
     ft <- flextable::bold(ft, bold = TRUE, part = "header")
     ft <- flextable::font(ft, fontname = BODY_FONT, part = "all")
     ft <- flextable::fontsize(ft, size = 10, part = "all")
@@ -2803,8 +2802,10 @@ generate_apa_report <- function(rv, out_path) {
     if (ncol(df) > 0) ft <- flextable::align(ft, j = 1, align = "left", part = "all")
     ft <- flextable::padding(ft, padding.top = 3, padding.bottom = 3,
                              padding.left = 6, padding.right = 6, part = "all")
-    ft <- flextable::border_outer(ft, part = "all",
-                                  border = officer::fp_border(color = "BFBFBF", width = 0.75))
+    rule <- officer::fp_border(color = "#000000", width = 1)
+    ft <- flextable::hline_top(ft, border = rule, part = "header")
+    ft <- flextable::hline_bottom(ft, border = rule, part = "header")
+    ft <- flextable::hline_bottom(ft, border = rule, part = "body")
     ft <- flextable::autofit(ft)
     doc <- flextable::body_add_flextable(doc, ft)
     if (!is.null(note)) {
