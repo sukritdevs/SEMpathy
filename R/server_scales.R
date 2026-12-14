@@ -13,9 +13,11 @@ server_scales <- function(id, rv) {
   # READ below is deliberately left bare: those DO auto-resolve to this
   # module's namespace already.
 
+  # From the imported columns only: computed scores (x_mean, x_mean_1) otherwise appear as a
+  # "scale" and renumber the cards, moving what was typed in one card onto another.
   scale_groups_r <- reactive({
     req(rv$df)
-    get_prefix_groups(rv$df)$scale_groups
+    get_prefix_groups(rv$df_original %||% rv$df)$scale_groups
   })
 
   observe({
@@ -34,7 +36,7 @@ server_scales <- function(id, rv) {
       items <- items_by_scale[[sc]]
       wellPanel(style = "background:#fff8e1; border-left:4px solid #f9a825; margin-bottom:8px;",
         tags$b(paste("Potential reverse-coded items —", sc, ":")),
-        checkboxGroupInput(session$ns(paste0("reverse_", sc)), NULL,
+        checkboxGroupInput(session$ns(card_id("reverse", sc)), NULL,
                            choices = variable_choice_map(items, rv$variable_labels),
                            selected = if (isTRUE(isolate(rv$reverse_confirmed)))
                              intersect(items, isolate(rv$reversed_items)) else items,
@@ -50,6 +52,40 @@ server_scales <- function(id, rv) {
       tagList(boxes), hr()
     )
   })
+
+  # ── Scale card inputs ────────────────────────────────────────────────────────
+  # Shiny keeps an input's value after its card is gone, so a new dataset gets new ids.
+  generation <- reactiveVal(0L)
+  observeEvent(rv$df_original, generation(generation() + 1L), priority = 10)
+  card_id <- function(kind, key) {
+    g <- generation()
+    paste0(kind, "_", key, if (g > 1L) paste0("_d", g) else "")
+  }
+  # What a card shows before it is touched: the last confirmed choices for that scale
+  # (saved with the project), otherwise everything detected.
+  card_defaults <- function(prefix, items) {
+    saved <- isolate(rv$scale_cards)[[prefix]]
+    if (!is.null(saved)) return(saved)
+    half <- ceiling(length(items) / 2)
+    card <- list(name = prefix, items = items, include = TRUE, multi = FALSE,
+                 subfactors = paste0(prefix, "_F1: ", paste(head(items, half), collapse = ", "), "\n",
+                                     prefix, "_F2: ", paste(tail(items, length(items) - half), collapse = ", ")))
+    # Projects saved before the cards were recorded: read the choices back from the factors.
+    confirmed <- isolate(rv$latent_vars)
+    confirmed <- confirmed[!names(confirmed) %in% names(isolate(rv$custom_lvs))]
+    if (!is.null(isolate(rv$scale_cards)) || !length(confirmed)) return(card)
+    mine <- Filter(function(x) any(x %in% items), confirmed)
+    if (!length(mine)) {
+      card$include <- FALSE
+    } else if (length(mine) == 1L) {
+      card$name <- names(mine)
+      card$items <- mine[[1]]
+    } else {
+      card$multi <- TRUE
+      card$subfactors <- paste0(names(mine), ": ", vapply(mine, paste, "", collapse = ", "), collapse = "\n")
+    }
+    card
+  }
 
   # ── Unified LV accordion ─────────────────────────────────────────────────────
   output$lv_accordion_ui <- renderUI({
@@ -90,35 +126,39 @@ server_scales <- function(id, rv) {
       )
 
       body <- if (is_expanded) {
+        # The cards are rebuilt whenever one is opened, so start from what is on screen.
+        defaults <- card_defaults(prefix, items)
+        now <- function(kind, key, default) isolate(input[[card_id(kind, key)]]) %||% default
+        id <- function(kind, key) session$ns(card_id(kind, key))
+        selected <- intersect(now("lv_items", i, defaults$items), names(rv$df))
+        listed <- union(items, selected)  # including columns added from outside the scale
         tagList(
-          textInput(session$ns(paste0("lv_name_", i)), "LV name:", value = prefix),
-          checkboxGroupInput(session$ns(paste0("lv_items_", i)), "Items to include:",
-                             choices = variable_choice_map(items, rv$variable_labels),
-                             selected = items, inline = TRUE),
+          textInput(id("lv_name", i), "LV name:", value = now("lv_name", i, defaults$name)),
+          checkboxGroupInput(id("lv_items", i), "Items to include:",
+                             choices = variable_choice_map(listed, rv$variable_labels),
+                             selected = selected, inline = TRUE),
           if (length(avail_extra) > 0) {
             tagList(
-              checkboxInput(session$ns(paste0("lv_add_items_open_", safe_id)),
-                            "+ Add more items from dataset", FALSE),
+              checkboxInput(id("lv_add_items_open", safe_id), "+ Add more items from dataset",
+                            now("lv_add_items_open", safe_id, FALSE)),
               conditionalPanel(
-                condition = sprintf("input['%s'] == true", session$ns(paste0("lv_add_items_open_", safe_id))),
-                checkboxGroupInput(session$ns(paste0("lv_extra_items_", safe_id)),
+                condition = sprintf("input['%s'] == true", id("lv_add_items_open", safe_id)),
+                checkboxGroupInput(id("lv_extra_items", safe_id),
                                    "Dataset columns not in any scale:",
-                                   choices = variable_choice_map(avail_extra, rv$variable_labels), inline = TRUE)
+                                   choices = variable_choice_map(avail_extra, rv$variable_labels),
+                                   selected = now("lv_extra_items", safe_id, intersect(selected, avail_extra)),
+                                   inline = TRUE)
               )
             )
           } else NULL,
-          checkboxInput(session$ns(paste0("lv_include_", i)), "Include this scale", TRUE),
-          checkboxInput(session$ns(paste0("lv_multi_", i)),
-                        "✓ This scale has multiple sub-factors", FALSE),
+          checkboxInput(id("lv_include", i), "Include this scale", now("lv_include", i, defaults$include)),
+          checkboxInput(id("lv_multi", i), "✓ This scale has multiple sub-factors",
+                        now("lv_multi", i, defaults$multi)),
           conditionalPanel(
-            condition = sprintf("input['%s'] == true", session$ns(paste0("lv_multi_", i))),
+            condition = sprintf("input['%s'] == true", id("lv_multi", i)),
             helpText("One sub-factor per line:  SubfactorName: item1, item2, item3"),
-            textAreaInput(session$ns(paste0("lv_subfactors_", i)), NULL, rows = 3, width = "100%",
-              value = paste0(prefix, "_F1: ",
-                             paste(head(items, ceiling(length(items)/2)), collapse = ", "),
-                             "\n", prefix, "_F2: ",
-                             paste(tail(items, floor(length(items)/2)), collapse = ", "))
-            )
+            textAreaInput(id("lv_subfactors", i), NULL, rows = 3, width = "100%",
+                          value = now("lv_subfactors", i, defaults$subfactors))
           )
         )
       } else NULL
@@ -207,7 +247,7 @@ server_scales <- function(id, rv) {
     df <- rv$df_original %||% rv$df
     reversed <- character(0)
     for (prefix in names(sg)) {
-      to_rev <- input[[paste0("reverse_", prefix)]]
+      to_rev <- input[[card_id("reverse", prefix)]]
       for (col in to_rev) if (col %in% names(df)) {
         df[[col]] <- reverse_item(df[[col]])
         reversed  <- c(reversed, col)
@@ -216,26 +256,23 @@ server_scales <- function(id, rv) {
     rv$reversed_items <- reversed
     rv$reverse_confirmed <- TRUE
 
-    lv_new <- list(); lv_parents <- list()
+    lv_new <- list(); lv_parents <- list(); cards <- isolate(rv$scale_cards) %||% list()
     for (i in seq_along(sg)) {
       prefix   <- names(sg)[i]
-      # A card's Include/Items/etc. controls only exist in the DOM once its
-      # accordion card has been expanded at least once (see make_active_card()
-      # in lv_accordion_ui) — a card a user never opened sends NULL for all of
-      # them, not its widget's own declared default. Confirming scales without
-      # opening every card used to silently exclude every unopened one (and,
-      # once included, could crash on nchar(character(0)) below) instead of
-      # accepting that card's shown defaults, as a user would reasonably expect.
-      # Treat a never-rendered Include as its declared default (TRUE) and a
-      # never-rendered item selection as "all detected items" (its declared
-      # default), matching what the user would see if they opened the card.
-      include_val <- input[[paste0("lv_include_", i)]]
-      included <- (is.null(include_val) || isTRUE(include_val)) && !prefix %in% rv$hidden_vars
-      if (!included) next
-      items_sel <- input[[paste0("lv_items_", i)]] %||% sg[[prefix]]
-      multi     <- isTRUE(input[[paste0("lv_multi_", i)]])
-      if (multi) {
-        raw_text <- input[[paste0("lv_subfactors_", i)]] %||% ""
+      if (prefix %in% rv$hidden_vars) next
+      # A card that was never opened has no inputs yet: take what it would show.
+      defaults <- card_defaults(prefix, sg[[prefix]])
+      now <- function(kind, default) input[[card_id(kind, i)]] %||% default
+      card <- list(name = now("lv_name", defaults$name),
+                   items = intersect(now("lv_items", defaults$items), names(df)),
+                   include = isTRUE(now("lv_include", defaults$include)),
+                   multi = isTRUE(now("lv_multi", defaults$multi)),
+                   subfactors = now("lv_subfactors", defaults$subfactors))
+      cards[[prefix]] <- card
+      if (!card$include) next
+      items_sel <- card$items
+      if (card$multi) {
+        raw_text <- card$subfactors
         for (line in strsplit(raw_text, "\n")[[1]]) {
           parts <- strsplit(trimws(line), "\\s*:\\s*")[[1]]
           if (length(parts) == 2) {
@@ -250,8 +287,7 @@ server_scales <- function(id, rv) {
           }
         }
       } else {
-        lv_name_raw <- input[[paste0("lv_name_", i)]]
-        lv_name <- if (is.null(lv_name_raw)) prefix else trimws(lv_name_raw)
+        lv_name <- trimws(card$name)
         if (nchar(lv_name) == 0) lv_name <- prefix
         if (length(items_sel) >= 2) lv_new[[lv_name]] <- items_sel
       }
@@ -288,8 +324,19 @@ server_scales <- function(id, rv) {
     # into tables and exports.
     changed <- !identical(lv_new, rv$latent_vars) || !all(names(df) %in% names(rv$df)) ||
       !identical(df, rv$df[names(df)])
+    # df was rebuilt from the original data: computed scores stay only while they are
+    # still right (they were dropped from under a fitted model that used them).
+    scores <- setdiff(intersect(rv$totals_added, names(rv$df)), names(df))
+    if (!changed) {
+      df[scores] <- rv$df[scores]
+    } else if (length(scores)) {
+      rv$totals_added <- character(0)
+      showNotification("Scales or data changed, so the computed scale scores were removed. Compute them again.",
+                       type = "warning", duration = 10)
+    }
     rv$df <- df
     if (changed) reset_model_results(rv, lv_new)
+    rv$scale_cards   <- cards
     rv$latent_vars   <- lv_new
     rv$lv_parents    <- lv_parents
     rv$factor_fits   <- list()
@@ -419,10 +466,13 @@ server_scales <- function(id, rv) {
     }
   })
 
-  # Accordion toggle / hide / show observers (driven by scale_groups_r)
+  # Accordion toggle / hide / show observers (driven by scale_groups_r). Once per scale:
+  # a second toggle observer closes the card the first one just opened.
+  observed_cards <- character(0)
   observe({
     sg <- scale_groups_r()
-    for (prefix in names(sg)) {
+    for (prefix in setdiff(names(sg), observed_cards)) {
+      observed_cards <<- c(observed_cards, prefix)
       local({
         pfx     <- prefix
         safe_id <- make.names(pfx)
@@ -446,20 +496,23 @@ server_scales <- function(id, rv) {
   })
 
   # When extra items are selected, append them to the main items checkgroup
+  observed_extras <- character(0)
   observe({
     sg <- scale_groups_r()
     for (prefix in names(sg)) {
+      extra_id <- card_id("lv_extra_items", make.names(prefix))
+      if (extra_id %in% observed_extras) next
+      observed_extras <<- c(observed_extras, extra_id)
       local({
-        pfx      <- prefix
-        i_local  <- which(names(sg) == pfx)
-        safe_id  <- make.names(pfx)
-        extra_id <- paste0("lv_extra_items_", safe_id)
-        items_id <- paste0("lv_items_", i_local)
-        observeEvent(input[[extra_id]], {
-          extra <- input[[extra_id]]
+        pfx <- prefix
+        eid <- extra_id
+        observeEvent(input[[eid]], {
+          extra <- input[[eid]]
           if (length(extra) == 0) return()
+          sg <- scale_groups_r()
+          items_id <- card_id("lv_items", which(names(sg) == pfx))
           current  <- input[[items_id]] %||% sg[[pfx]]
-          all_chk  <- union(sg[[pfx]], extra)
+          all_chk  <- union(sg[[pfx]], c(current, extra))
           selected <- union(current, extra)
           updateCheckboxGroupInput(session, items_id,
             choices  = variable_choice_map(all_chk, rv$variable_labels),

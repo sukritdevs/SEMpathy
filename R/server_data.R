@@ -18,6 +18,7 @@ server_data <- function(id, rv) {
       hof_definitions = list(), factor_corr_settings = list(), cor_hypotheses = list(),
       lv_expanded = character(0), dim_compare = NULL, reversed_items = character(0),
       factor_pair_settings = list(), reverse_flagged = NULL, reverse_confirmed = NULL, lrt_result = NULL,
+      scale_cards = NULL,
       variable_labels = character(0)
     )
     for (name in names(defaults)) rv[[name]] <- defaults[[name]]
@@ -38,6 +39,7 @@ server_data <- function(id, rv) {
     if (is.null(imported)) return()
     df <- imported$df
     reset_analysis_state()
+    rv$df_original <- NULL  # so that re-uploading the same file still counts as new data
     rv$df          <- df
     rv$df_original <- df
     rv$variable_labels <- imported$labels
