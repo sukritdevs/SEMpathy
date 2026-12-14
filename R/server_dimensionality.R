@@ -198,8 +198,9 @@ server_dimensionality <- function(id, rv) {
           "guidance in ", cite("https://doi.org/10.1080/00223891.2012.725437", "Reise, Bonifay, & Haviland (2013)"),
           "."),
         p(tags$b("Caveat: "), "Subscale (group-factor) scores may still carry incremental, reliable information ",
-          "beyond the general factor — check ωHS (hierarchical omega subscale) for each sub-factor in the table ",
-          "above; values noticeably above 0 suggest that subscale is not fully redundant with the total score.")
+          "beyond the general factor — check ωHS (hierarchical omega subscale), shown in the ω_h column of each ",
+          "Subscale row in the reliability table above; values noticeably above 0 suggest that subscale is not ",
+          "fully redundant with the total score. For ordinal items, ω is on the latent-response scale.")
       ),
       multidimensional = tagList(
         p("The multidimensional/bifactor structure fits meaningfully better than a single factor (significant χ² ",

@@ -190,7 +190,8 @@ cfaUI <- function(id) {
               HTML("<b>α (Cronbach):</b> model-implied alpha ≥.70 acceptable, ≥.80 good, ≥.90 excellent.<br>"),
               HTML("<b>ω_h (hierarchical):</b> variance in the composite due to the general factor alone. ≥.50 acceptable; lower values mean subfactor variance dominates.<br>"),
               HTML("<b>ω_t (total):</b> total composite reliability including all common factors — like alpha but respects factor structure. ≥.70 acceptable, ≥.80 good. Should be ≥ ω_h.<br>"),
-              HTML("<b>AVE (Average Variance Extracted):</b> proportion of indicator variance captured by the latent factor vs. measurement error. ≥.50 = convergent validity (Fornell-Larcker, 1981).")
+              HTML("<b>AVE (Average Variance Extracted):</b> proportion of indicator variance captured by the latent factor vs. measurement error. ≥.50 = convergent validity (Fornell-Larcker, 1981).<br>"),
+              HTML("<b>Bifactor models:</b> on a subscale row, ω_h is ω_HS (the specific factor alone, so the thresholds above do not apply) and ω_t is the subscale's total omega; for ordinal items both are on the latent-response scale.")
             ),
             DTOutput(ns("model_implied_rel_table")),
             br(),

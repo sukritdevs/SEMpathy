@@ -72,3 +72,69 @@ test_that("get_model_implied_reliability() handles a multi-factor correlated mod
   expect_equal(nrow(mrel), 2)
   expect_setequal(mrel$Factor, c("F1", "F2"))
 })
+
+# Bifactor omegas recomputed independently of the code under test, from
+# parameterEstimates(), with the textbook formulas (Rodriguez, Reise, & Haviland, 2016):
+# lg = general loading, ls = specific loading, h2 = lg^2 + ls^2.
+expected_bifactor_omegas <- function(fit, items) {
+  p  <- lavaan::parameterEstimates(fit, standardized = TRUE)
+  p  <- p[p$op == "=~", ]
+  lg <- stats::setNames(p$std.all[p$lhs == "General"], p$rhs[p$lhs == "General"])
+  ls <- stats::setNames(p$std.all[p$lhs != "General"], p$rhs[p$lhs != "General"])
+  h2 <- lg^2 + ls[names(lg)]^2
+  spec_sq <- vapply(items, function(i) sum(ls[i])^2, numeric(1))
+  total_den <- sum(lg)^2 + sum(spec_sq) + sum(1 - h2)
+  sub <- lapply(items, function(i) {
+    den <- sum(lg[i])^2 + sum(ls[i])^2 + sum(1 - h2[i])
+    c(h = sum(ls[i])^2 / den, t = (sum(lg[i])^2 + sum(ls[i])^2) / den)
+  })
+  data.frame(
+    Factor = c("General", names(items)),
+    h = c(sum(lg)^2 / total_den, vapply(sub, `[[`, numeric(1), "h")),
+    t = c((sum(lg)^2 + sum(spec_sq)) / total_den, vapply(sub, `[[`, numeric(1), "t")),
+    stringsAsFactors = FALSE
+  )
+}
+
+for (is_ordinal in c(TRUE, FALSE)) {
+  label <- if (is_ordinal) "ordinal (WLSMV)" else "continuous (ML)"
+  test_that(paste("[regression] bifactor reliability has omega_H, total omega, omega_s and omega_HS -", label), {
+    sim  <- simulate_bifactor_data(ordinal = is_ordinal)
+    fit  <- fit_dimensionality_set(sim, ordinal = is_ordinal)$Bifactor
+    mrel <- get_model_implied_reliability(fit)
+    exp  <- expected_bifactor_omegas(fit, sim$items)
+    got  <- mrel[match(exp$Factor, mrel$Factor), ]
+
+    expect_false(anyNA(got[["α (Cronbach)"]]))
+    expect_equal(got[["ω_h (hierarchical)"]], exp$h, tolerance = 0.002)
+    expect_equal(got[["ω_t (total)"]], exp$t, tolerance = 0.002)
+    # omega_HS excludes the general factor, so it is well below the subscale's omega_s
+    expect_true(all(got[["ω_h (hierarchical)"]][-1] < got[["ω_t (total)"]][-1] - 0.2))
+    expect_match(mrel$Level[mrel$Factor == "S1"], "ωHS")
+    expect_equal(grepl("latent response", attr(mrel, "note")), is_ordinal)
+    expect_equal(all(grepl("Latent response", mrel$Scale)), is_ordinal)
+  })
+}
+
+test_that("get_model_implied_reliability() leaves ordinary continuous CFA results unchanged", {
+  sim <- simulate_bifactor_data(ordinal = FALSE)
+  fit <- fit_dimensionality_set(sim, ordinal = FALSE)$Correlated
+  mrel <- get_model_implied_reliability(fit)
+
+  direct <- function(...) round(as.numeric(semTools::compRelSEM(fit, ..., simplify = TRUE)), 3)
+  expect_equal(mrel[["α (Cronbach)"]], direct(tau.eq = TRUE))
+  expect_equal(mrel[["ω_t (total)"]], direct(obs.var = TRUE))
+  expect_equal(mrel[["ω_h (hierarchical)"]], direct(obs.var = FALSE))
+  expect_false("Level" %in% names(mrel))
+  expect_null(attr(mrel, "note"))
+})
+
+test_that("[regression] get_model_implied_reliability() explains blank cells instead of returning them silently", {
+  sim  <- simulate_bifactor_data(ordinal = TRUE)
+  fit  <- fit_dimensionality_set(sim, ordinal = TRUE)$Correlated
+  mrel <- get_model_implied_reliability(fit)
+
+  # Holds whether or not the installed semTools can compute these: a blank needs a reason.
+  if (anyNA(mrel[["ω_t (total)"]])) expect_match(attr(mrel, "note"), "could not be computed")
+  else expect_false(grepl("could not be computed", paste(attr(mrel, "note"), collapse = "")))
+})

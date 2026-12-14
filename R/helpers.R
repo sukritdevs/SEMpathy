@@ -2392,34 +2392,63 @@ get_dimensionality_fit_table <- function(fits) {
 #  - Unidimensional is Bifactor  with all group-factor loadings fixed to 0
 #  - SecondOrder    is Correlated with inter-factor covariances constrained
 #    proportional through a single higher-order factor
-# Bifactor vs Correlated/SecondOrder is NOT nested (orthogonality vs free covariance),
-# so no chi-square difference test is reported for those pairs — compare via
-# AIC/BIC/CFI/RMSEA instead (Chen, West, & Sousa, 2006).
+#  - SecondOrder    is Bifactor with each group factor's general and specific loadings
+#    constrained proportional (Schmid-Leiman; Yung, Thissen, & McLeod, 1999,
+#    doi:10.1007/BF02294531; Chen, West, & Sousa, 2006)
+# Bifactor vs Correlated is NOT nested (orthogonality vs free covariance), so no
+# chi-square difference test is reported for that pair — compare via AIC/BIC/CFI/RMSEA.
+#
+# Two cases produce a row that says "not testable" instead of a statistic:
+#  - With exactly three sub-factors, SecondOrder and Correlated are equivalent models
+#    (0 df difference).
+#  - With only two sub-factors the second-order factor is not identified, so lavaan's df
+#    for that model, and any difference test built on it, cannot be trusted.
+
+# TRUE when a higher-order factor in this fit has fewer than three first-order indicators.
+second_order_unidentified <- function(fit) {
+  pt <- lavaan::parTable(fit)
+  load_rows <- pt[pt$op == "=~", ]
+  by_factor <- split(load_rows$rhs, load_rows$lhs)
+  any(vapply(by_factor, function(rhs) all(rhs %in% names(by_factor)) && length(rhs) < 3, logical(1)))
+}
+
 run_dimensionality_lrt <- function(fits) {
   label_pairs <- list(
     "Unidimensional vs. Correlated (oblique)" = c("Unidimensional", "Correlated"),
     "Unidimensional vs. Second-order"         = c("Unidimensional", "SecondOrder"),
     "Second-order vs. Correlated (oblique)"   = c("SecondOrder",    "Correlated"),
-    "Unidimensional vs. Bifactor"             = c("Unidimensional", "Bifactor")
+    "Unidimensional vs. Bifactor"             = c("Unidimensional", "Bifactor"),
+    "Second-order vs. Bifactor"               = c("SecondOrder",    "Bifactor")
   )
+  lrt_row <- function(lbl, verdict, dchisq = NA_real_, ddf = NA_integer_, p = "—") {
+    data.frame(Comparison = lbl, "Δχ²" = dchisq, "Δdf" = ddf, p = p, Verdict = verdict,
+               check.names = FALSE, stringsAsFactors = FALSE)
+  }
+  so_unidentified <- "SecondOrder" %in% names(fits) && second_order_unidentified(fits[["SecondOrder"]])
+  fm <- function(f, name) tryCatch(unname(lavaan::fitMeasures(f, name)), error = function(e) NA_real_)
+
   rows <- lapply(names(label_pairs), function(lbl) {
     pr <- label_pairs[[lbl]]
     if (!all(pr %in% names(fits))) return(NULL)
+    if (so_unidentified && "SecondOrder" %in% pr)
+      return(lrt_row(lbl, "Not testable: a second-order factor with only two sub-factors is not identified"))
     f1 <- fits[[pr[1]]]; f2 <- fits[[pr[2]]]
-    lrt <- tryCatch(lavaan::lavTestLRT(f1, f2), error = function(e) NULL)
-    if (is.null(lrt) || nrow(lrt) < 2) {
-      return(data.frame(Comparison = lbl, "Δχ²" = NA_real_, "Δdf" = NA_integer_,
-                        p = "—", Verdict = "Could not compute (check model convergence)",
-                        check.names = FALSE, stringsAsFactors = FALSE))
+    if (isTRUE(fm(f1, "df") == fm(f2, "df"))) {
+      same_fit <- isTRUE(abs(fm(f1, "chisq") - fm(f2, "chisq")) < 0.01)
+      return(lrt_row(lbl, ddf = 0L, verdict =
+        if (same_fit) "Equivalent models (0 df difference, identical fit): not testable"
+        else "Same df but different fit: not testable (check convergence and negative variances)"))
     }
+    lrt <- tryCatch(lavaan::lavTestLRT(f1, f2), error = function(e) NULL)
+    if (is.null(lrt) || nrow(lrt) < 2)
+      return(lrt_row(lbl, "Could not compute (check model convergence)"))
     dchisq <- round(lrt[["Chisq diff"]][2], 2)
     ddf    <- as.integer(lrt[["Df diff"]][2])
     pval   <- lrt[["Pr(>Chisq)"]][2]
     verdict <- if (is.na(pval)) "—"
                else if (pval < .05) sprintf("More complex model fits significantly better (p = %s)", apa_p(pval))
                else "No significant improvement — simpler model preferred (parsimony)"
-    data.frame(Comparison = lbl, "Δχ²" = dchisq, "Δdf" = ddf, p = apa_p(pval),
-               Verdict = verdict, check.names = FALSE, stringsAsFactors = FALSE)
+    lrt_row(lbl, verdict, dchisq, ddf, apa_p(pval))
   })
   do.call(rbind, Filter(Negate(is.null), rows))
 }
@@ -2515,6 +2544,13 @@ generate_dimensionality_output_dir <- function(dim_compare, diagram_settings = l
                file.path(tmp, "04_puc.txt"))
   if (!is.null(dim_compare$omega_tbl) && is.data.frame(dim_compare$omega_tbl))
     write.csv(dim_compare$omega_tbl, file.path(tmp, "05_omega_reliability.csv"), row.names = FALSE)
+  # A CSV cannot carry the table's explanatory note (scale of the estimates, what each row
+  # means, why anything is blank), and a failed computation must not just vanish.
+  omega_note <- if (is.data.frame(dim_compare$omega_tbl)) attr(dim_compare$omega_tbl, "note")
+                else if (!is.null(dim_compare$omega_tbl$error))
+                  paste("Reliability could not be computed:", dim_compare$omega_tbl$error)
+  if (!is.null(omega_note))
+    writeLines(omega_note, file.path(tmp, "05_omega_reliability_notes.txt"))
 
   for (nm in names(dim_compare$models))
     writeLines(dim_compare$models[[nm]], file.path(tmp, sprintf("model_syntax_%s.txt", nm)))
@@ -2542,17 +2578,28 @@ generate_dimensionality_output_dir <- function(dim_compare, diagram_settings = l
     "                                AIC/BIC only available for ML/MLR estimation.",
     "02_nested_chisq_tests.csv    — Valid nested chi-square difference tests only:",
     "                                Uni vs Correlated, Uni vs Second-order,",
-    "                                Second-order vs Correlated, Uni vs Bifactor.",
-    "                                Bifactor vs Correlated/Second-order is NOT nested —",
+    "                                Second-order vs Correlated, Uni vs Bifactor,",
+    "                                Second-order vs Bifactor (the second-order model is a",
+    "                                proportionality-constrained bifactor model).",
+    "                                Bifactor vs Correlated is NOT nested —",
     "                                compare via AIC/BIC/fit indices instead.",
+    "                                With 3 sub-factors, Second-order and Correlated are",
+    "                                equivalent (0 df difference) and cannot be tested.",
+    "                                With 2 sub-factors, the second-order factor is not",
+    "                                identified, so no test involving it is reported.",
     "03_ecv_bifactor_indices.csv  — Explained Common Variance, overall and per subscale.",
     "04_puc.txt                   — Percentage of Uncontaminated Correlations.",
-    "05_omega_reliability.csv     — Model-implied alpha/omega (semTools) for the bifactor model.",
+    "05_omega_reliability.csv     — Alpha/omega for the bifactor model. General row: omega_H",
+    "                                (omega_h column) and total omega (omega_t). Subscale rows:",
+    "                                omega_HS (omega_h) and subscale omega_s (omega_t), from",
+    "                                standardized loadings. Ordinal items: latent-response scale.",
+    "05_omega_reliability_notes.txt — Notes on the table above, including why any value is blank.",
     "model_syntax_*.txt           — lavaan syntax for each fitted model.",
     "diagram_*.png / lavaan_summary_*.txt — path diagram and full lavaan output per model.",
     "",
     "Key references: Rodriguez, Reise, & Haviland (2016) doi:10.1037/met0000045;",
     "Chen, West, & Sousa (2006) doi:10.1207/s15327906mbr4102_5;",
+    "Yung, Thissen, & McLeod (1999) doi:10.1007/BF02294531;",
     "Reise, Bonifay, & Haviland (2013) doi:10.1080/00223891.2012.725437;",
     "Bonifay, Lane, & Reise (2017) doi:10.1177/2167702616657069."
   )
@@ -2701,19 +2748,29 @@ generate_replication_script <- function(rv) {
       )
     }
     blank()
+    n_sub <- length(rv$dim_compare$subfactor_items)  # 0 when unknown
+    lrt_lines <- function(a, b) c(
+      sprintf('if (exists("dim_fit_%s") && exists("dim_fit_%s"))', a, b),
+      sprintf("  print(lavaan::lavTestLRT(dim_fit_%s, dim_fit_%s))", a, b))
     add(
       "# Valid nested chi-square difference tests only (see in-app notes for why",
-      "# Bifactor vs Correlated/Second-order is NOT included here):",
-      'if (exists("dim_fit_Unidimensional") && exists("dim_fit_Correlated"))',
-      "  print(lavaan::lavTestLRT(dim_fit_Unidimensional, dim_fit_Correlated))",
-      'if (exists("dim_fit_Unidimensional") && exists("dim_fit_SecondOrder"))',
-      "  print(lavaan::lavTestLRT(dim_fit_Unidimensional, dim_fit_SecondOrder))",
-      'if (exists("dim_fit_SecondOrder") && exists("dim_fit_Correlated"))',
-      "  print(lavaan::lavTestLRT(dim_fit_SecondOrder, dim_fit_Correlated))",
-      'if (exists("dim_fit_Unidimensional") && exists("dim_fit_Bifactor"))',
-      "  print(lavaan::lavTestLRT(dim_fit_Unidimensional, dim_fit_Bifactor))",
-      ""
+      "# Bifactor vs Correlated is NOT included here):",
+      lrt_lines("Unidimensional", "Correlated"),
+      lrt_lines("Unidimensional", "Bifactor")
     )
+    if (n_sub == 2) {
+      add("# With two sub-factors the second-order factor is not identified, so no",
+          "# difference test involving that model is valid.")
+    } else {
+      add(lrt_lines("Unidimensional", "SecondOrder"),
+          lrt_lines("SecondOrder", "Bifactor"))
+      if (n_sub == 3)
+        add("# With three sub-factors, Second-order and Correlated are equivalent models",
+            "# (0 df difference), so there is nothing to test between them.")
+      else
+        add(lrt_lines("SecondOrder", "Correlated"))
+    }
+    blank()
   }
 
   if (!is.null(rv$sem_model) && nzchar(trimws(rv$sem_model)) && !is.null(rv$sem_fit)) {
@@ -3140,7 +3197,8 @@ generate_apa_report <- function(rv, out_path) {
     if (is.data.frame(mrel)) {
       doc <- body_text(doc, paste0(
         "Model-implied reliability and convergent validity indices are presented in Table ", tbl_n + 1, "."))
-      doc <- apa_table(doc, fmt_num_cols(mrel, 3), "Model-Implied Reliability and Convergent Validity (semTools)")
+      doc <- apa_table(doc, fmt_num_cols(mrel, 3), "Model-Implied Reliability and Convergent Validity (semTools)",
+                       note = attr(mrel, "note"))
     }
 
     if (!is.null(rv$dim_compare)) {
@@ -3153,8 +3211,13 @@ generate_apa_report <- function(rv, out_path) {
       doc <- apa_table(doc, fmt_num_cols(rv$dim_compare$fit_table, 3), "Fit Indices for Competing Dimensionality Models",
                        note = "AIC/BIC available only under ML/MLR estimation.")
       if (!is.null(rv$dim_compare$lrt_table) && nrow(rv$dim_compare$lrt_table) > 0) {
+        cite("yung1999")
         doc <- apa_table(doc, rv$dim_compare$lrt_table, "Nested Chi-Square Difference Tests",
-                         note = "Only pairs that are genuinely nested are tested; see report text for rationale.")
+                         note = paste(
+                           "Only nested pairs are tested. The second-order model is a proportionality-constrained",
+                           "bifactor model (Yung, Thissen, & McLeod, 1999; Chen, West, & Sousa, 2006), so the two",
+                           "are compared directly; the bifactor and correlated-factor models are not nested.",
+                           "Rows marked not testable involve equivalent or unidentified models."))
       }
       v <- rv$dim_compare$verdict
       ecv_o <- if (!is.null(rv$dim_compare$ecv_result)) rv$dim_compare$ecv_result$overall else NA_real_
@@ -3279,6 +3342,7 @@ generate_apa_report <- function(rv, out_path) {
     bollen1989 = "Bollen, K. A. (1989). Structural equations with latent variables. Wiley. https://doi.org/10.1002/9781118619179",
     cheungrensvold2002 = "Cheung, G. W., & Rensvold, R. B. (2002). Evaluating goodness-of-fit indexes for testing measurement invariance. Structural Equation Modeling, 9(2), 233–255. https://doi.org/10.1207/S15328007SEM0902_5",
     rodriguez2016 = "Rodriguez, A., Reise, S. P., & Haviland, M. G. (2016). Evaluating bifactor models: Calculating and interpreting statistical indices. Psychological Methods, 21(2), 137–150. https://doi.org/10.1037/met0000045",
+    yung1999 = "Yung, Y.-F., Thissen, D., & McLeod, L. D. (1999). On the relationship between the higher-order factor model and the hierarchical factor model. Psychometrika, 64(2), 113–128. https://doi.org/10.1007/BF02294531",
     chenwestsousa2006 = "Chen, F. F., West, S. G., & Sousa, K. H. (2006). A comparison of bifactor and second-order models of quality of life. Multivariate Behavioral Research, 41(2), 189–225. https://doi.org/10.1207/s15327906mbr4102_5",
     reisebonifay2013 = "Reise, S. P., Bonifay, W. E., & Haviland, M. G. (2013). Scoring and modeling psychological measures in the presence of multidimensionality. Journal of Personality Assessment, 95(2), 129–140. https://doi.org/10.1080/00223891.2012.725437",
     kim2013 = "Kim, H. Y. (2013). Statistical notes for clinical researchers: Assessing normal distribution (2) using skewness and kurtosis. Restorative Dentistry & Endodontics, 38(1), 52–54. https://doi.org/10.5395/rde.2013.38.1.52",

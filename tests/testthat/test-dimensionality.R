@@ -191,3 +191,99 @@ test_that("interpret_dimensionality() returns 'multidimensional' when multi-fact
   expect_true(out$multi_meaningfully_better)
   expect_false(out$essentially_unidim)
 })
+
+test_that("[regression] run_dimensionality_lrt() tests Second-order against Bifactor, which are nested", {
+  for (is_ordinal in c(TRUE, FALSE)) {
+    fits <- fit_dimensionality_set(simulate_bifactor_data(ordinal = is_ordinal), ordinal = is_ordinal)
+    lrt  <- run_dimensionality_lrt(fits)
+    row  <- lrt[lrt$Comparison == "Second-order vs. Bifactor", ]
+    ref  <- if (is_ordinal)
+      lavaan::lavTestLRT(fits$SecondOrder, fits$Bifactor, method = "satorra.2000")
+    else lavaan::lavTestLRT(fits$SecondOrder, fits$Bifactor)
+
+    expect_equal(nrow(row), 1)
+    expect_equal(row[["Δdf"]], 7L)
+    expect_equal(row[["Δχ²"]], round(ref[["Chisq diff"]][2], 2))
+  }
+})
+
+test_that("[regression] with three sub-factors, Second-order vs. Correlated is reported as equivalent, not tested", {
+  fits <- fit_dimensionality_set(simulate_bifactor_data())
+  expect_silent(lrt <- run_dimensionality_lrt(fits))
+  row <- lrt[lrt$Comparison == "Second-order vs. Correlated (oblique)", ]
+
+  expect_equal(row[["Δdf"]], 0L)
+  expect_true(is.na(row[["Δχ²"]]))
+  expect_equal(row$p, "—")
+  expect_match(row$Verdict, "Equivalent models")
+})
+
+test_that("with four sub-factors, Second-order vs. Correlated keeps its difference test", {
+  fits <- fit_dimensionality_set(simulate_bifactor_data(sizes = c(3, 3, 3, 3)))
+  lrt  <- run_dimensionality_lrt(fits)
+  row  <- lrt[lrt$Comparison == "Second-order vs. Correlated (oblique)", ]
+
+  expect_equal(row[["Δdf"]], 2L)
+  expect_false(is.na(row[["Δχ²"]]))
+})
+
+test_that("[regression] with two sub-factors, no difference test uses the unidentified second-order model", {
+  fits <- fit_dimensionality_set(simulate_bifactor_data(sizes = c(4, 4), ordinal = FALSE), ordinal = FALSE)
+  lrt  <- run_dimensionality_lrt(fits)
+  so   <- lrt[grepl("Second-order", lrt$Comparison), ]
+
+  expect_equal(nrow(so), 3)
+  expect_true(all(is.na(so[["Δχ²"]])))
+  expect_true(all(grepl("not identified", so$Verdict)))
+  expect_false(is.na(lrt[["Δχ²"]][lrt$Comparison == "Unidimensional vs. Bifactor"]))
+})
+
+test_that("[regression] the Dimensionality tab shows the omega table and matching narrative", {
+  sim <- simulate_bifactor_data()
+  rv <- shiny::reactiveValues(df = sim$df, latent_vars = sim$items, ordinal_cols = names(sim$df),
+                              estimator = "WLSMV", missing_choice = "pairwise")
+  suppressWarnings(shiny::testServer(server_dimensionality, args = list(rv = rv), {
+    session$setInputs(dim_subfactors = names(sim$items), dim_general_name = "General",
+                      dim_higher_name = "Higher")
+    session$setInputs(run_dim_compare_btn = 1)
+
+    expect_false(is.na(rv$dim_compare$omega_h))
+
+    # The table's output id is created inside the module, so it must be namespaced
+    omega_ui <- output$dim_omega_ui$html
+    expect_match(omega_ui, session$ns("dim_omega_full_table"), fixed = TRUE)
+
+    text <- output$dim_interpretation_ui$html
+    expect_false(grepl("Bifactor-vs-Second-order", text))
+    expect_match(text, "proportionality-constrained bifactor")
+    expect_match(text, "equivalent")
+  }))
+})
+
+test_that("[regression] the dimensionality export keeps the reliability note or failure reason", {
+  tbl <- data.frame(Factor = "General", Omega = 0.85)
+  attr(tbl, "note") <- "Latent response scale."
+  dir <- generate_dimensionality_output_dir(list(fit_table = data.frame(Model = "Bifactor"), omega_tbl = tbl))
+  expect_match(readLines(file.path(dir, "05_omega_reliability_notes.txt")), "Latent response")
+
+  dir <- generate_dimensionality_output_dir(list(fit_table = data.frame(Model = "Bifactor"),
+                                                 omega_tbl = list(error = "boom")))
+  expect_match(readLines(file.path(dir, "05_omega_reliability_notes.txt")), "boom")
+})
+
+test_that("[regression] the replication script runs the same difference tests as the app", {
+  script_for <- function(n_sub) {
+    sim <- simulate_bifactor_data(sizes = rep(3, n_sub), n = 50)
+    generate_replication_script(list(dim_compare = list(
+      models = build_dimensionality_models(sim$items), subfactor_items = sim$items)))
+  }
+  has <- function(script, a, b) any(grepl(sprintf("lavTestLRT(dim_fit_%s, dim_fit_%s)", a, b),
+                                          script, fixed = TRUE))
+  three <- script_for(3)
+  expect_true(has(three, "SecondOrder", "Bifactor"))
+  expect_false(has(three, "SecondOrder", "Correlated"))
+  expect_true(has(script_for(4), "SecondOrder", "Correlated"))
+  two <- script_for(2)
+  expect_false(has(two, "SecondOrder", "Bifactor"))
+  expect_false(has(two, "Unidimensional", "SecondOrder"))
+})
