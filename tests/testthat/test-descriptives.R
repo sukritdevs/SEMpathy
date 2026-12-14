@@ -22,6 +22,13 @@ test_that("compute_scale_totals() adds both '_mean' and '_sum' columns for type=
   expect_equal(out$df[["F1_sum"]], rowSums(df))
 })
 
+test_that("compute_scale_totals() skips a factor with fewer than two available numeric items", {
+  df  <- data.frame(x1 = c(1, 2, 3), label = c("a", "b", "c"), stringsAsFactors = FALSE)
+  out <- compute_scale_totals(df, list(F1 = c("x1", "label", "missing")), type = "mean")
+  expect_equal(out$skipped, "F1")
+  expect_length(out$added, 0)
+})
+
 test_that("compute_scale_totals() avoids colliding with an existing column of the same generated name", {
   df  <- data.frame(x1 = c(1, 2), x2 = c(3, 4), F1_mean = c(99, 99))
   out <- compute_scale_totals(df, list(F1 = c("x1", "x2")), type = "mean")
