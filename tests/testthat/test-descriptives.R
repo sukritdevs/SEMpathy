@@ -45,3 +45,9 @@ test_that("get_descriptive_stats() returns an NA row (not an error) for a variab
   expect_true(is.na(out$Mean))
   expect_equal(out$Skew_flag, "—")
 })
+
+test_that("get_descriptive_stats() silently drops requested variables that don't exist in df", {
+  df  <- data.frame(v = 1:10)
+  out <- get_descriptive_stats(df, c("v", "ghost"))
+  expect_equal(out$Variable, "v")
+})
