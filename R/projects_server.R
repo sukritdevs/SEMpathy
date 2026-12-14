@@ -30,7 +30,7 @@ projects_server <- function(server_env) {
   save_named_project <- function(name) {
     name <- trimws(name %||% "")
     if (!nzchar(name)) return(FALSE)
-    snapshot <- make_session_list(TRUE)
+    snapshot <- make_session_list(rv, TRUE)
     snapshot$project_name <- name
     save_project_snapshot(snapshot, name)
     rv$project_name <- name
@@ -170,7 +170,7 @@ projects_server <- function(server_env) {
   output$download_current_project <- downloadHandler(
     filename = function() paste0(slugify_project_name(rv$project_name %||% "sempathy-project"), ".sempathy"),
     content = function(file) {
-      snapshot <- make_session_list(TRUE)
+      snapshot <- make_session_list(rv, TRUE)
       snapshot$project_name <- rv$project_name
       saveRDS(project_file_wrap(snapshot, rv$project_name), file)
     }
@@ -230,13 +230,13 @@ projects_server <- function(server_env) {
     req(!is.null(rv$df))
     path <- autosave_file(input$client_id)
     req(!is.null(path))
-    tryCatch(saveRDS(isolate(make_session_list(TRUE)), path), error = function(e) NULL)
+    tryCatch(saveRDS(isolate(make_session_list(rv, TRUE)), path), error = function(e) NULL)
     rv$last_autosaved <- Sys.time()
   })
   session$onSessionEnded(function() {
     path <- autosave_file(isolate(input$client_id))
     if (!is.null(path) && !is.null(isolate(rv$df))) {
-      try(saveRDS(isolate(make_session_list(TRUE)), path), silent = TRUE)
+      try(saveRDS(isolate(make_session_list(rv, TRUE)), path), silent = TRUE)
     }
   })
 
