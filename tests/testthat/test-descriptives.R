@@ -37,3 +37,11 @@ test_that("compute_scale_totals() avoids colliding with an existing column of th
   expect_equal(out$df[["F1_mean"]], c(99, 99))  # original column untouched
   expect_equal(out$df[[new_col]], rowMeans(df[c("x1", "x2")]))
 })
+
+test_that("get_descriptive_stats() returns an NA row (not an error) for a variable with fewer than 2 non-missing values", {
+  df  <- data.frame(v = c(NA, NA, 5))
+  out <- get_descriptive_stats(df, "v")
+  expect_equal(out$N, 1)
+  expect_true(is.na(out$Mean))
+  expect_equal(out$Skew_flag, "—")
+})
