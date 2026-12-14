@@ -83,6 +83,7 @@ migrate_sem_project_state <- function(snapshot) {
   }
   snapshot$ordinal_cols <- map_items(snapshot$ordinal_cols)
   snapshot$reversed_items <- map_items(snapshot$reversed_items)
+  if (length(snapshot$reverse_ranges)) names(snapshot$reverse_ranges) <- map_items(names(snapshot$reverse_ranges))
   snapshot$totals_added <- map_items(snapshot$totals_added)
   snapshot$latent_vars <- map_list(snapshot$latent_vars %||% list())
   snapshot$custom_lvs <- map_list(snapshot$custom_lvs %||% list())
@@ -2222,7 +2223,9 @@ generate_output_dir <- function(sem_result, cfa_extra, modsem_result = NULL,
 
   # ── Single-path moderation ───────────────────────────────────────────────────
   if (!is.null(modsem_result) && is.null(modsem_result[["error"]])) {
-    writeLines(summarise_modsem(modsem_result$fit, modsem_result$method),
+    writeLines(c(if (!is.null(modsem_result$n_total))
+                   c(describe_rows_used(modsem_result$n_used, modsem_result$n_total), ""),
+                 summarise_modsem(modsem_result$fit, modsem_result$method)),
                file.path(tmp, "07_moderation_results.txt"))
     writeLines(modsem_result$model_string, file.path(tmp, "08_modsem_syntax.txt"))
   }
@@ -3660,6 +3663,7 @@ generate_apa_report <- function(rv, out_path) {
     doc <- body_text(doc, sprintf(
       "The interaction between %s and %s in predicting %s was tested using the %s estimation method.",
       mr$x %||% "X", mr$z %||% "Z", mr$y %||% "Y", toupper(mr$method %||% "qml")))
+    if (!is.null(mr$n_total)) doc <- body_text(doc, describe_rows_used(mr$n_used, mr$n_total))
 
     if (!is.null(rv$simple_slopes) && is.null(rv$simple_slopes$error)) {
       ss <- rv$simple_slopes
