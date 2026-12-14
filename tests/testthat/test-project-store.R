@@ -15,6 +15,11 @@ test_that("slugify_project_name() lowercases, hyphenates, and trims a human-ente
   expect_equal(slugify_project_name("Café Study"), "caf-study")  # non-ASCII + space collapse to one hyphen
 })
 
+test_that("delete_project() on a slug that was never saved is a safe no-op, not an error", {
+  dir <- local_store_dir()
+  expect_no_error(delete_project("never-existed", dir = dir))
+})
+
 test_that("project_file_wrap() prefers the explicit name argument over snapshot$project_name", {
   out <- project_file_wrap(list(project_name = "From Snapshot", df = 1), name = "Explicit Name")
   expect_equal(out$format, "sempathy-project")
