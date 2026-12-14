@@ -1,9 +1,10 @@
 #' @include app_init.R
 NULL
 
-scalesUI <- function() {
-  tabPanel("2 · Scales", value = "tab_scales",
-    tabsetPanel(id = "scales_tabs", type = "pills",
+scalesUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    tabsetPanel(id = ns("scales_tabs"), type = "pills",
 
       tabPanel("Scales & reliability", value = "tab_scales_main",
         div(class = "sem-step-intro",
