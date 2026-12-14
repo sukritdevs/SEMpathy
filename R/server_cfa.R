@@ -130,7 +130,16 @@ server_cfa <- function(server_env) {
       # Blanket orthogonal already covers every pair for this factor.
       rv$factor_pair_settings[[fac]] <- NULL
     }
-    showNotification(paste(fac, "correlation settings saved."), type = "message")
+    # If the joint CFA syntax has already been built at least once, re-sync it
+    # immediately so this setting takes effect right away instead of silently
+    # going stale until the user separately clicks "Sync from scales" / "Carry
+    # to Joint CFA" (see build_full_cfa_model(), defined below).
+    if (nzchar(rv$cfa_model %||% "")) {
+      rv$cfa_model <- build_full_cfa_model()
+      showNotification(paste(fac, "correlation settings saved — joint CFA syntax updated."), type = "message")
+    } else {
+      showNotification(paste(fac, "correlation settings saved. Click 'Sync from scales' or 'Carry to Joint CFA' to apply it to the model."), type = "message")
+    }
   })
 
   output$remove_item_ui <- renderUI({
@@ -303,6 +312,31 @@ server_cfa <- function(server_env) {
     dt_with_order(do.call(rbind, rows))
   })
 
+  # Shared by carry_to_joint_btn/sync_cfa_syntax_btn/run_mi_joint_btn — previously
+  # each of the three duplicated this exact model-string assembly (measurement
+  # lines + HOF lines + orthogonal constraints), and run_mi_joint_btn compounded
+  # it into a real papercut: it re-appended every HOF line onto rv$cfa_model
+  # (which already had them from a prior carry/sync), so each "Add Top MI
+  # Suggestion" click left one more duplicate "HOF =~ ..." line in the syntax
+  # shown to the user and included in exports. lavaan tolerates an exact
+  # duplicate =~ line without erroring (verified empirically), so this was
+  # never a crash — just visibly cluttered, growing syntax. One rebuild-from-
+  # scratch helper means HOF/orthogonal lines appear exactly once regardless
+  # of how many times any of the three buttons is clicked.
+  build_full_cfa_model <- function() {
+    mdl <- build_model_string(rv$latent_vars, rv$cfa_extra)
+    for (hof_def in rv$hof_definitions) {
+      mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
+                    paste(hof_def$indicators, collapse = " + "))
+    }
+    # Feature 3: blanket + pairwise orthogonal constraints for per-factor settings
+    orth_pairs <- get_orthogonal_pairs(names(rv$latent_vars), rv$factor_corr_settings,
+                                       rv$factor_pair_settings)
+    orth_lines <- build_orthogonal_lines(orth_pairs)
+    if (length(orth_lines) > 0) mdl <- paste(c(mdl, orth_lines), collapse = "\n")
+    mdl
+  }
+
   observeEvent(input$carry_to_joint_btn, {
     req(rv$latent_vars)
     rv$estimator      <- input$estimator_choice %||% "WLSMV"
@@ -310,36 +344,14 @@ server_cfa <- function(server_env) {
     rv$orthogonal     <- isTRUE(input$factor_structure == "orthogonal")
     rv$higher_order   <- isTRUE(input$factor_structure == "higher_order")
     rv$cfa_extra      <- unlist(rv$factor_extras, use.names = FALSE) %||% character(0)
-    mdl <- build_model_string(rv$latent_vars, rv$cfa_extra)
-    for (hof_def in rv$hof_definitions) {
-      mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
-                    paste(hof_def$indicators, collapse = " + "))
-    }
-    # Feature 3: blanket + pairwise orthogonal constraints for per-factor settings
-    orth_pairs <- get_orthogonal_pairs(names(rv$latent_vars), rv$factor_corr_settings,
-                                       rv$factor_pair_settings)
-    orth_lines <- build_orthogonal_lines(orth_pairs)
-    if (length(orth_lines) > 0) mdl <- paste(c(mdl, orth_lines), collapse = "\n")
-    rv$cfa_model <- mdl
-    updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
+    rv$cfa_model      <- build_full_cfa_model()
     updateTabsetPanel(session, "cfa_phase_tabs", selected = "cfa_joint")
     showNotification("Modifications carried to joint model.", type = "message")
   })
 
   observeEvent(input$sync_cfa_syntax_btn, {
     req(rv$latent_vars)
-    mdl <- build_model_string(rv$latent_vars, rv$cfa_extra)
-    for (hof_def in rv$hof_definitions) {
-      mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
-                    paste(hof_def$indicators, collapse = " + "))
-    }
-    # Feature 3: blanket + pairwise orthogonal constraints for per-factor settings
-    orth_pairs <- get_orthogonal_pairs(names(rv$latent_vars), rv$factor_corr_settings,
-                                       rv$factor_pair_settings)
-    orth_lines <- build_orthogonal_lines(orth_pairs)
-    if (length(orth_lines) > 0) mdl <- paste(c(mdl, orth_lines), collapse = "\n")
-    rv$cfa_model <- mdl
-    updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
+    rv$cfa_model <- build_full_cfa_model()
     showNotification("Syntax synced from scale definitions.", type = "message")
   })
 
@@ -404,13 +416,8 @@ server_cfa <- function(server_env) {
     if (is.null(mi)) { showNotification("No MI above threshold.", type = "message"); return() }
     new_p        <- mi$Parameter[1]
     rv$cfa_extra <- c(rv$cfa_extra, new_p)
-    mdl <- paste(c(rv$cfa_model, new_p), collapse = "\n")
-    for (hof_def in rv$hof_definitions) {
-      mdl <- paste0(mdl, "\n", hof_def$name, " =~ ",
-                    paste(hof_def$indicators, collapse = " + "))
-    }
+    mdl <- build_full_cfa_model()
     rv$cfa_model <- mdl
-    updateTextAreaInput(session, "cfa_syntax_edit", value = mdl)
     result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice, rv$orthogonal)
     if (is_lav(result)) {
       rv$cfa_fit <- result
