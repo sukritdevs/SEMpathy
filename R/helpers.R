@@ -3490,55 +3490,57 @@ generate_apa_report <- function(rv, out_path) {
     if (is.data.frame(mrel)) {
       doc <- body_text(doc, paste0(
         "Model-implied reliability and convergent validity indices are presented in Table ", tbl_n + 1, "."))
-      doc <- apa_table(doc, fmt_num_cols(mrel, 3), "Model-Implied Reliability and Convergent Validity (semTools)",
+      doc <- apa_table(doc, fmt_num_cols(mrel, 3), "Model-Implied Reliability and Convergent Validity",
                        note = attr(mrel, "note"))
     }
 
-    if (!is.null(rv$dim_compare)) {
-      doc <- heading(doc, "Dimensionality (Model Comparison)", 3)
-      cite("rodriguez2016"); cite("chenwestsousa2006"); cite("reisebonifay2013")
-      doc <- body_text(doc, paste0(
-        "To evaluate the dimensionality of the scale, four competing measurement structures were ",
-        "compared: unidimensional, correlated (oblique) multidimensional, second-order, and bifactor ",
-        "(Chen, West, & Sousa, 2006; Table ", tbl_n + 1, ")."))
-      doc <- apa_table(doc, fmt_num_cols(rv$dim_compare$fit_table, 3), "Fit Indices for Competing Dimensionality Models",
-                       note = "AIC/BIC available only under ML/MLR estimation.")
-      if (!is.null(rv$dim_compare$lrt_table) && nrow(rv$dim_compare$lrt_table) > 0) {
-        cite("yung1999")
-        doc <- apa_table(doc, rv$dim_compare$lrt_table, "Nested Chi-Square Difference Tests",
-                         note = paste(
-                           "Only nested pairs are tested. The second-order model is a proportionality-constrained",
-                           "bifactor model (Yung, Thissen, & McLeod, 1999; Chen, West, & Sousa, 2006), so the two",
-                           "are compared directly; the bifactor and correlated-factor models are not nested.",
-                           "Rows marked not testable involve equivalent or unidentified models."))
-      }
-      v <- rv$dim_compare$verdict
-      ecv_o <- if (!is.null(rv$dim_compare$ecv_result)) rv$dim_compare$ecv_result$overall else NA_real_
-      puc_o <- rv$dim_compare$puc
-      verdict_txt <- switch(v$verdict,
-        unidimensional = paste(
-          "The more parsimonious unidimensional model was preferred: the more complex structures did",
-          "not fit meaningfully better (non-significant chi-square difference test and/or ΔCFI ≤ .01)."),
-        essentially_unidimensional = sprintf(paste0(
-          "Although a more complex structure fit significantly better statistically, the general factor",
-          " accounted for the majority of common variance (ECV = %s, PUC = %s; ",
-          cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
-          "), consistent with essential unidimensionality; a single total score is likely",
-          " still defensible (Reise, Bonifay, & Haviland, 2013)."),
-          if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
-          if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
-        multidimensional = sprintf(paste0(
-          "The multidimensional/bifactor structure fit meaningfully better than a single-factor model,",
-          " and the general factor explained only a modest share of common variance (ECV = %s, PUC = %s; ",
-          cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
-          "), suggesting subscale scores should be reported and",
-          " interpreted separately rather than a single total score (Reise, Bonifay, & Haviland, 2013)."),
-          if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
-          if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
-        "Results were inconclusive; see the fit table above for details."
-      )
-      doc <- body_text(doc, verdict_txt)
+  }
+
+  # Runs from the scale definitions alone, so it is reported with or without a joint CFA.
+  if (!is.null(rv$dim_compare)) {
+    doc <- heading(doc, "Dimensionality (Model Comparison)", 2)
+    cite("rodriguez2016"); cite("chenwestsousa2006"); cite("reisebonifay2013")
+    doc <- body_text(doc, paste0(
+      "To evaluate the dimensionality of the scale, four competing measurement structures were ",
+      "compared: unidimensional, correlated (oblique) multidimensional, second-order, and bifactor ",
+      "(Chen, West, & Sousa, 2006; Table ", tbl_n + 1, ")."))
+    doc <- apa_table(doc, fmt_num_cols(rv$dim_compare$fit_table, 3), "Fit Indices for Competing Dimensionality Models",
+                     note = "AIC/BIC available only under ML/MLR estimation.")
+    if (!is.null(rv$dim_compare$lrt_table) && nrow(rv$dim_compare$lrt_table) > 0) {
+      cite("yung1999")
+      doc <- apa_table(doc, rv$dim_compare$lrt_table, "Nested Chi-Square Difference Tests",
+                       note = paste(
+                         "Only nested pairs are tested. The second-order model is a proportionality-constrained",
+                         "bifactor model (Yung, Thissen, & McLeod, 1999; Chen, West, & Sousa, 2006), so the two",
+                         "are compared directly; the bifactor and correlated-factor models are not nested.",
+                         "Rows marked not testable involve equivalent or unidentified models."))
     }
+    v <- rv$dim_compare$verdict
+    ecv_o <- rv$dim_compare$ecv_result$overall %||% NA_real_
+    puc_o <- rv$dim_compare$puc %||% NA_real_
+    verdict_txt <- switch(v$verdict,
+      unidimensional = paste(
+        "The more parsimonious unidimensional model was preferred: the more complex structures did",
+        "not fit meaningfully better (non-significant chi-square difference test and/or ΔCFI ≤ .01)."),
+      essentially_unidimensional = sprintf(paste0(
+        "Although a more complex structure fit significantly better statistically, the general factor",
+        " accounted for the majority of common variance (ECV = %s, PUC = %s; ",
+        cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
+        "), consistent with essential unidimensionality; a single total score is likely",
+        " still defensible (Reise, Bonifay, & Haviland, 2013)."),
+        if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
+        if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
+      multidimensional = sprintf(paste0(
+        "The multidimensional/bifactor structure fit meaningfully better than a single-factor model,",
+        " and the general factor explained only a modest share of common variance (ECV = %s, PUC = %s; ",
+        cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
+        "), suggesting subscale scores should be reported and",
+        " interpreted separately rather than a single total score (Reise, Bonifay, & Haviland, 2013)."),
+        if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
+        if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
+      "Results were inconclusive; see the fit table above for details."
+    )
+    doc <- body_text(doc, verdict_txt)
   }
 
   # ── SEM ────────────────────────────────────────────────────────────────────
