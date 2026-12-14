@@ -162,16 +162,14 @@ test_that("interpret_dimensionality() returns 'unidimensional' when the more com
   expect_false(out$multi_meaningfully_better)
 })
 
-test_that("interpret_dimensionality() defaults to 'unidimensional' (not a crash) when the LRT comparison row is missing", {
-  # isTRUE(NA) is FALSE, so a missing/ambiguous LRT row short-circuits
-  # multi_meaningfully_better to FALSE rather than propagating NA — the
-  # function's own "inconclusive" branch is unreachable through this path,
-  # confirmed empirically; this documents the actual (conservative) fallback.
+test_that("interpret_dimensionality() returns 'inconclusive' when CFI improves but no difference test is available", {
+  # Recommending a single factor on the strength of a test that was never computed
+  # would be a claim without evidence.
   fit_table <- data.frame(Model = c("Unidimensional", "Correlated"), CFI = c(0.90, 0.98), stringsAsFactors = FALSE)
   lrt_table <- data.frame(Comparison = "Unidimensional vs. Bifactor", p = "< .001", stringsAsFactors = FALSE)
   out <- interpret_dimensionality(fit_table, lrt_table, ecv_overall = 0.5, puc = 0.5, omega_h = 0.5)
-  expect_equal(out$verdict, "unidimensional")
-  expect_false(out$multi_meaningfully_better)
+  expect_equal(out$verdict, "inconclusive")
+  expect_true(is.na(out$multi_meaningfully_better))
 })
 
 test_that("interpret_dimensionality() returns 'essentially_unidimensional' when multi-factor fits meaningfully better but ECV/PUC both clear .70", {

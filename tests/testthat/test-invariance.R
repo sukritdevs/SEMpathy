@@ -86,7 +86,9 @@ test_that("[regression] ordinal Scalar/Strict fit measures are no longer identic
   expect_gt(fm_strict["df"], fm_scalar["df"])
 })
 
-test_that("[regression] ordinal Scalar step uses group.equal='thresholds', not 'intercepts'", {
+test_that("[regression] ordinal Scalar step constrains thresholds AND intercepts", {
+  # 'intercepts' alone is a no-op for ordinal items; 'thresholds' alone leaves the
+  # intercepts free, so a biased item cannot make the step fail. Both are required.
   df_ord <- simulate_two_group_data(400, ordinal = TRUE)
   inv_ord <- run_invariance_tests(
     model = model_1f, df = df_ord, group_var = "group",
@@ -95,7 +97,7 @@ test_that("[regression] ordinal Scalar step uses group.equal='thresholds', not '
   )
   scalar_geq <- inv_ord$scalar@Options$group.equal
   expect_true("thresholds" %in% scalar_geq)
-  expect_false("intercepts" %in% scalar_geq)
+  expect_true("intercepts" %in% scalar_geq)
 })
 
 test_that("summarise_invariance() + the rv$invariance_result shape matches what app_shell_server.R/server_moderation.R build", {

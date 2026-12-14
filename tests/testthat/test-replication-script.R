@@ -92,8 +92,8 @@ test_that("generate_replication_script() switches between thresholds/intercepts 
   cat_out <- generate_replication_script(list(
     cfa_model = "F1 =~ x1 + x2", invariance_result = list(group_var = "grp", categorical = TRUE)
   ))
-  expect_match(cat_out, '"thresholds"')
-  expect_false(grepl('"intercepts"', cat_out))
+  # ordinal Scalar needs both (see test-invariance.R)
+  expect_match(cat_out, '"thresholds", "intercepts"')
 
   cont_out <- generate_replication_script(list(
     cfa_model = "F1 =~ x1 + x2", invariance_result = list(group_var = "grp", categorical = FALSE)
