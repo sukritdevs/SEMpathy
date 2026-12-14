@@ -17,17 +17,17 @@ scalesUI <- function(id) {
             div(class = "sem-card scale-actions-card",
               h4("Confirm and calculate"),
               p(class = "hint", "Confirm applies your scale choices and reverse coding."),
-              actionButton("confirm_scales_btn", "Confirm scales", class = "btn-primary btn-block"),
+              actionButton(ns("confirm_scales_btn"), "Confirm scales", class = "btn-primary btn-block"),
               hr(),
               h5("Reliability method"),
-              radioButtons("reliability_type", NULL,
+              radioButtons(ns("reliability_type"), NULL,
                 choices = c("Alpha" = "alpha", "Omega" = "omega", "Both" = "both"),
                 selected = "both", inline = TRUE
               ),
-              actionButton("calc_reliability_btn", "Calculate reliability", class = "btn-info btn-block"),
+              actionButton(ns("calc_reliability_btn"), "Calculate reliability", class = "btn-info btn-block"),
               div(class = "scale-next-actions",
-                actionButton("goto_totals_btn", "Compute totals", class = "btn-default btn-sm"),
-                actionButton("goto_cfa_from_scales_btn", "Go to CFA", class = "btn-default btn-sm")
+                actionButton(ns("goto_totals_btn"), "Compute totals", class = "btn-default btn-sm"),
+                actionButton(ns("goto_cfa_from_scales_btn"), "Go to CFA", class = "btn-default btn-sm")
               )
             )
           ),
@@ -38,24 +38,24 @@ scalesUI <- function(id) {
                   p(class = "hint", "Name the measure, then search and select its items. The add button stays with the form.")),
                 tags$span(class = "sem-step-badge", "Custom")
               ),
-              textInput("custom_lv_name", "Latent variable name", placeholder = "e.g. Depression"),
-              uiOutput("custom_lv_items_ui"),
-              actionButton("add_custom_lv_btn", "Add latent variable", class = "btn-primary"),
+              textInput(ns("custom_lv_name"), "Latent variable name", placeholder = "e.g. Depression"),
+              uiOutput(ns("custom_lv_items_ui")),
+              actionButton(ns("add_custom_lv_btn"), "Add latent variable", class = "btn-primary"),
               tags$small(class = "hint custom-lv-name-note",
                 "Names are converted to lavaan-safe IDs when needed; your item labels remain unchanged.")
             )
           )
         ),
-        uiOutput("reverse_coding_ui"),
+        uiOutput(ns("reverse_coding_ui")),
         div(class = "sem-card scale-config-card",
           div(class = "sem-card-heading",
             div(h4("Detected scales"), p(class = "hint", "Review items, rename factors, or exclude groups before confirming.")),
             tags$span(class = "sem-step-badge", "Review")
           ),
-          uiOutput("lv_accordion_ui")
+          uiOutput(ns("lv_accordion_ui"))
         ),
-        uiOutput("custom_lv_list_ui"),
-        uiOutput("reliability_results_ui")
+        uiOutput(ns("custom_lv_list_ui")),
+        uiOutput(ns("reliability_results_ui"))
       ),
 
       tabPanel("Compute totals", value = "tab_scales_totals",
