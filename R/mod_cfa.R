@@ -12,7 +12,7 @@ cfaUI <- function(id) {
         fluidRow(
           column(4,
             h5("Estimator"),
-            radioButtons("estimator_choice", NULL,
+            radioButtons(ns("estimator_choice"), NULL,
               choices  = c("WLSMV" = "WLSMV",
                            "MLR"   = "MLR",
                            "ML"    = "ML",
@@ -36,7 +36,7 @@ cfaUI <- function(id) {
           ),
           column(4,
             h5("Missing data"),
-            radioButtons("missing_choice", NULL,
+            radioButtons(ns("missing_choice"), NULL,
               choices  = c("Pairwise deletion" = "pairwise",
                            "Listwise deletion" = "listwise",
                            "FIML (ML/MLR only)" = "fiml"),
@@ -56,7 +56,7 @@ cfaUI <- function(id) {
           ),
           column(4,
             h5("Factor structure"),
-            radioButtons("factor_structure", NULL,
+            radioButtons(ns("factor_structure"), NULL,
               choices  = c("Correlated factors (default)" = "correlated",
                            "Orthogonal (uncorrelated)"    = "orthogonal",
                            "Higher-order factor"          = "higher_order"),
@@ -73,14 +73,14 @@ cfaUI <- function(id) {
               tags$a(href = "https://doi.org/10.1146/annurev-clinpsy-050718-095453", target = "_blank",
                      style = "color:inherit;", "(Markon, 2019)"), "."
             ),
-            conditionalPanel("input.factor_structure == 'higher_order'",
+            conditionalPanel(sprintf("input['%s'] == 'higher_order'", ns("factor_structure")),
               h6("Add higher-order factor:"),
-              textInput("hof_name_new", "HOF name:", "HOF"),
-              uiOutput("hof_indicators_new_ui"),
-              actionButton("add_hof_btn", "Add HOF", class = "btn-default btn-sm"),
+              textInput(ns("hof_name_new"), "HOF name:", "HOF"),
+              uiOutput(ns("hof_indicators_new_ui")),
+              actionButton(ns("add_hof_btn"), "Add HOF", class = "btn-default btn-sm"),
               br(), br(),
               h6("Defined HOFs:"),
-              uiOutput("hof_list_ui")
+              uiOutput(ns("hof_list_ui"))
             )
           )
         ),
