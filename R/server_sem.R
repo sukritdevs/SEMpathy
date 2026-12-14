@@ -71,6 +71,16 @@ server_sem <- function(id, rv) {
     updateTextAreaInput(session, "sem_paths", value = paste(rv$gui_paths %||% character(0), collapse = "\n"))
   }, ignoreInit = TRUE)
 
+  # Projects saved before typed lines were kept have a fitted model but no gui_paths:
+  # rebuild the box from the model, so that it can be refitted after reopening.
+  observeEvent(rv$sem_fit, {
+    if (length(rv$gui_paths) || nzchar(trimws(input$sem_paths %||% ""))) return()
+    split_lines <- function(x) trimws(unlist(strsplit(x %||% "", "\n")))
+    lines <- setdiff(split_lines(rv$sem_model), split_lines(rv$cfa_model))
+    lines <- lines[grepl("~", lines) & !grepl("=~", lines)]
+    if (length(lines)) rv$gui_paths <- lines
+  })
+
   output$gui_paths_display <- renderUI({
     gp <- rv$gui_paths
     if (length(gp) == 0) return(tags$small(class = "hint", "None yet."))
