@@ -59,8 +59,8 @@ app_ui <- function(request) {
     div(class = "sem-app-shell",
       tags$aside(class = "sem-sidebar", role = "navigation", `aria-label` = "Analysis workflow",
         tags$a(href = "#", class = "sem-brand", onclick = "SEMpathy.go('tab_home'); return false;",
-          tags$span(class = "sem-brand-mark", "S"),
-          tags$span(class = "sem-brand-text", tags$strong("SEMpathy"), tags$small("SEM analysis workspace"))
+          tags$img(src = "www/favicon.svg", class = "sem-brand-mark", alt = "SEMpathy logo"),
+          tags$span(class = "sem-brand-text", tags$strong("SEMpathy"), tags$small("you've got this \\(^o^)/"))
         ),
         div(class = "sem-nav-search-wrap",
           tags$span(class = "sem-search-icon", "⌕"),
