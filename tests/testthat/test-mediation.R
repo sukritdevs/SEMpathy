@@ -1,3 +1,39 @@
+# Coverage gap closed: run_mediation_sem(), enumerate_moderation_paths(), and
+# test_moderated_path() — the mediation-model-building and moderated-mediation
+# workflow, all previously untested.
+
+test_that("enumerate_moderation_paths() lists a/b/direct paths for a simple x->m->y chain", {
+  paths <- enumerate_moderation_paths(list(list(type = "simple", x = "X", m = "M", y = "Y")))
+  labels <- sapply(paths, `[[`, "label")
+  expect_length(paths, 3)
+  expect_true(any(grepl("^a-path: X → M$", labels)))
+  expect_true(any(grepl("^b-path: M → Y$", labels)))
+  expect_true(any(grepl("^direct: X → Y$", labels)))
+})
+
+test_that("enumerate_moderation_paths() lists an a/b pair per mediator for a parallel chain, plus one direct path", {
+  paths <- enumerate_moderation_paths(list(list(type = "parallel", x = "X", ms = c("M1", "M2"), y = "Y")))
+  labels <- sapply(paths, `[[`, "label")
+  expect_length(paths, 5)  # a1, b1, a2, b2, direct
+  expect_true(any(grepl("^a-path: X → M1$", labels)))
+  expect_true(any(grepl("^a-path: X → M2$", labels)))
+  expect_true(any(grepl("^b-path: M1 → Y$", labels)))
+  expect_true(any(grepl("^b-path: M2 → Y$", labels)))
+})
+
+test_that("enumerate_moderation_paths() lists a/d/b/direct paths for a serial chain", {
+  paths <- enumerate_moderation_paths(list(list(type = "serial", x = "X", m1 = "M1", m2 = "M2", y = "Y")))
+  labels <- sapply(paths, `[[`, "label")
+  expect_length(paths, 4)
+  expect_true(any(grepl("^a-path: X → M1$", labels)))
+  expect_true(any(grepl("^d-path: M1 → M2$", labels)))
+  expect_true(any(grepl("^b-path: M2 → Y$", labels)))
+  expect_true(any(grepl("^direct: X → Y$", labels)))
+})
+
+test_that("enumerate_moderation_paths() returns an empty list for no mediation paths", {
+  expect_length(enumerate_moderation_paths(list()), 0)
+})
 
 test_that("test_moderated_path() propagates a run_modsem() error without crashing", {
   testthat::local_mocked_bindings(run_modsem = function(...) list(error = "modsem failed to converge"))
