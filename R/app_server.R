@@ -60,6 +60,8 @@ app_server <- function(input, output, session) {
     cor_hypotheses      = list(),
     # Accordion state: character vector of currently expanded factor names
     lv_expanded         = character(0),
+    # What each scale card held at the last 'Confirm Scales', so a reopened project shows it
+    scale_cards         = NULL,
     # Original unmodified data frame (for idempotent reverse coding)
     df_original         = NULL,
     # Dimensionality / model comparison (unidimensional vs correlated vs
