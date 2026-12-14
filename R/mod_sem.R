@@ -137,15 +137,15 @@ semUI <- function(id) {
           h4("Measurement invariance across groups"),
           p(class = "hint", "Test whether the measurement model or full structural model holds across groups. At least two groups are required."),
           fluidRow(
-            column(5, selectInput("sem_inv_group_var", "Grouping variable", choices = character(0))),
-            column(4, radioButtons("sem_inv_type", "Model tested",
+            column(5, selectInput(ns("sem_inv_group_var"), "Grouping variable", choices = character(0))),
+            column(4, radioButtons(ns("sem_inv_type"), "Model tested",
               choices = c("Measurement model" = "cfa", "Full SEM" = "sem"), selected = "sem", inline = TRUE)),
-            column(3, br(), actionButton("run_sem_inv_btn", "Run invariance", class = "btn-info btn-block"))
+            column(3, br(), actionButton(ns("run_sem_inv_btn"), "Run invariance", class = "btn-info btn-block"))
           ),
-          uiOutput("sem_inv_fit_ui"),
-          uiOutput("sem_inv_diff_ui"),
-          uiOutput("sem_inv_interpret_ui"),
-          uiOutput("sem_struct_compare_ui")
+          uiOutput(ns("sem_inv_fit_ui")),
+          uiOutput(ns("sem_inv_diff_ui")),
+          uiOutput(ns("sem_inv_interpret_ui")),
+          uiOutput(ns("sem_struct_compare_ui"))
         )
       )
     )
