@@ -1,0 +1,17 @@
+
+test_that("detect_ordinal_candidates() flags numeric columns with 2-7 distinct values and excludes constants/continuous columns", {
+  df <- data.frame(
+    binary = c(0, 1, 0, 1, 1, 0, 1, 0),
+    likert = c(1, 2, 3, 4, 5, 1, 2, 3),
+    constant = rep(1, 8),
+    continuous = c(1.1, 2.53, 3.14, 4.99, 5.5, 6.6, 7.7, 8.8),  # 8 distinct values, over the cap
+    character_col = letters[1:8],
+    stringsAsFactors = FALSE
+  )
+  out <- detect_ordinal_candidates(df)
+  expect_true("binary" %in% out)
+  expect_true("likert" %in% out)
+  expect_false("constant" %in% out)       # only 1 distinct value, excluded
+  expect_false("continuous" %in% out)     # 8 distinct values, over ORDINAL_MAX_UNIQUE (7)
+  expect_false("character_col" %in% out)  # not numeric
+})

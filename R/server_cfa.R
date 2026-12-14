@@ -293,7 +293,13 @@ server_cfa <- function(server_env) {
   })
 
   output$factor_overview_table <- renderDT({
-    req(rv$latent_vars)
+    # req(rv$latent_vars) alone does NOT stop here for an empty list — isTruthy()
+    # treats list() as truthy (any non-NULL list passes), so a confirmed-but-empty
+    # latent_vars fell through to do.call(rbind, list()) -> NULL -> nrow(NULL) ->
+    # seq_len(NULL), crashing with "argument must be coercible to non-negative
+    # integer". Real bug, not a Phase C regression (this code was untouched by
+    # the module conversion) — found via an automated end-to-end click-through.
+    req(length(rv$latent_vars) > 0)
     rows <- lapply(names(rv$latent_vars), function(nm) {
       fi_data <- rv$factor_fits[[nm]]
       if (!is.null(fi_data) && is.null(fi_data$error)) {

@@ -1,4 +1,12 @@
 
+test_that("get_orthogonal_pairs() ignores factors not present in factor_names", {
+  pairs <- get_orthogonal_pairs(
+    factor_names = c("F1", "F2"),
+    factor_corr_settings = list(F1 = "orthogonal", Ghost = "orthogonal")
+  )
+  expect_true(all(grepl("^(F1|F2)__(F1|F2)$", pairs)))
+})
+
 test_that("apa_p() formats p-values in APA style (no leading zero, '< .001' floor)", {
   expect_equal(apa_p(0.5), ".500")
   expect_equal(apa_p(0.05), ".050")
@@ -12,6 +20,10 @@ test_that("apa_format_table() rounds numeric columns to 3 decimals and APA-forma
   expect_equal(out$Estimate, 1.235)
   expect_equal(out$p, ".023")
   expect_equal(out$label, "x")  # non-numeric columns untouched
+})
+
+test_that("apa_format_table() passes through non-data-frame input unchanged", {
+  expect_equal(apa_format_table("not a data frame"), "not a data frame")
 })
 
 test_that("evaluate_fit() treats NA fit indices as failing that criterion, not as passing", {

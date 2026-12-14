@@ -1,0 +1,32 @@
+
+test_that("run_reliability() flags a factor with fewer than two numeric items instead of computing anything", {
+  df  <- data.frame(i1 = rnorm(50), label = letters[1:50], stringsAsFactors = FALSE)
+  out <- run_reliability(df, list(F1 = c("i1", "label", "missing_item")), method = "both")
+  expect_equal(out$N_Items, 1)  # 'label' isn't numeric, 'missing_item' isn't in df
+  expect_match(out$Note, "at least two numeric items")
+  expect_true(is.na(out$Alpha))
+})
+
+test_that("compute_scale_totals() adds a rowMeans column named '<factor>_mean' for type='mean'", {
+  df  <- data.frame(x1 = c(1, 2, 3), x2 = c(3, 4, 5))
+  out <- compute_scale_totals(df, list(F1 = c("x1", "x2")), type = "mean")
+  expect_true("F1_mean" %in% out$added)
+  expect_equal(out$df[["F1_mean"]], rowMeans(df))
+  expect_length(out$skipped, 0)
+})
+
+test_that("compute_scale_totals() adds both '_mean' and '_sum' columns for type='both'", {
+  df  <- data.frame(x1 = c(1, 2, 3), x2 = c(3, 4, 5))
+  out <- compute_scale_totals(df, list(F1 = c("x1", "x2")), type = "both")
+  expect_setequal(out$added, c("F1_mean", "F1_sum"))
+  expect_equal(out$df[["F1_sum"]], rowSums(df))
+})
+
+test_that("compute_scale_totals() avoids colliding with an existing column of the same generated name", {
+  df  <- data.frame(x1 = c(1, 2), x2 = c(3, 4), F1_mean = c(99, 99))
+  out <- compute_scale_totals(df, list(F1 = c("x1", "x2")), type = "mean")
+  new_col <- out$added[1]
+  expect_false(identical(new_col, "F1_mean"))  # must not silently overwrite the pre-existing column
+  expect_equal(out$df[["F1_mean"]], c(99, 99))  # original column untouched
+  expect_equal(out$df[[new_col]], rowMeans(df[c("x1", "x2")]))
+})
