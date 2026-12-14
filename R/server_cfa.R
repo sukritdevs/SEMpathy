@@ -1,4 +1,5 @@
 #' @include app_init.R
+#' @include server_dimensionality.R
 NULL
 
 server_cfa <- function(server_env) {
@@ -32,7 +33,7 @@ server_cfa <- function(server_env) {
         fluidRow(
           column(8, tags$b(h$name), ": ",
                  tags$small(paste(display_variable_labels(h$indicators, rv$variable_labels), collapse = " + "))),
-          column(4, actionButton(paste0("remove_hof_", i), "Remove",
+          column(4, actionButton(session$ns(paste0("remove_hof_", i)), "Remove",
                                  class = "btn-xs btn-danger"))
         )
       )
@@ -53,7 +54,7 @@ server_cfa <- function(server_env) {
 
   output$combine_scales_from_ui <- renderUI({
     req(rv$latent_vars)
-    checkboxGroupInput("combine_from", "Scales to merge:", names(rv$latent_vars), inline = TRUE)
+    checkboxGroupInput(session$ns("combine_from"), "Scales to merge:", names(rv$latent_vars), inline = TRUE)
   })
 
   observeEvent(input$combine_scales_btn, {
@@ -77,7 +78,7 @@ server_cfa <- function(server_env) {
 
   output$per_factor_select_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput("per_factor_choice", NULL, choices = names(rv$latent_vars))
+    selectInput(session$ns("per_factor_choice"), NULL, choices = names(rv$latent_vars))
   })
 
   output$per_factor_corr_ui <- renderUI({
@@ -90,22 +91,22 @@ server_cfa <- function(server_env) {
     correlate_with_default <- setdiff(other_factors, dont_correlate)
 
     tagList(
-      radioButtons(paste0("fcorr_", safe_id),
+      radioButtons(session$ns(paste0("fcorr_", safe_id)),
         label = NULL,
         choices = c("Correlated (default)" = "correlated",
                     "Orthogonal to ALL other factors" = "orthogonal"),
         selected = cur, inline = TRUE),
       conditionalPanel(
-        condition = sprintf("input['fcorr_%s'] == 'correlated'", safe_id),
+        condition = sprintf("input['%s'] == 'correlated'", session$ns(paste0("fcorr_", safe_id))),
         if (length(other_factors) > 0) tagList(
           tags$small(class = "hint",
             "Fine-tune: uncheck any factor this one should NOT correlate with — that pair will be",
             " constrained to 0 (unchecking on either factor's panel is enough)."),
-          checkboxGroupInput(paste0("fcorr_pairs_", safe_id), NULL,
+          checkboxGroupInput(session$ns(paste0("fcorr_pairs_", safe_id)), NULL,
                              choices = other_factors, selected = correlate_with_default, inline = TRUE)
         ) else tags$small(class = "hint", "No other factors defined yet.")
       ),
-      actionButton("save_factor_corr_btn", "Save correlation settings", class = "btn-xs btn-default"),
+      actionButton(session$ns("save_factor_corr_btn"), "Save correlation settings", class = "btn-xs btn-default"),
       tags$p(class = "hint", style = "margin-top:4px;",
         "Only applies when the global Factor structure (Configure tab) is not set to 'Orthogonal' —",
         " that setting forces every factor orthogonal regardless of settings here.")
@@ -139,16 +140,16 @@ server_cfa <- function(server_env) {
     tagList(
       if (length(items) > 2) tagList(
         h6("Remove item:"),
-        selectInput("remove_item_choice", NULL,
+        selectInput(session$ns("remove_item_choice"), NULL,
                     choices = variable_choice_map(items, rv$variable_labels)),
-        actionButton("remove_item_btn", "Remove & Refit", class = "btn-danger btn-sm btn-block")
+        actionButton(session$ns("remove_item_btn"), "Remove & Refit", class = "btn-danger btn-sm btn-block")
       ) else tags$small(class = "hint", "Need > 2 items to allow removal."),
       if (length(removed) > 0) tagList(
         br(),
         h6("Re-add removed item:"),
-        selectInput("readd_item_choice", NULL,
+        selectInput(session$ns("readd_item_choice"), NULL,
                     choices = variable_choice_map(removed, rv$variable_labels)),
-        actionButton("readd_item_btn", "Re-add & Refit", class = "btn-warning btn-sm btn-block")
+        actionButton(session$ns("readd_item_btn"), "Re-add & Refit", class = "btn-warning btn-sm btn-block")
       )
     )
   })
@@ -259,7 +260,7 @@ server_cfa <- function(server_env) {
     lv_single <- list(); lv_single[[fac]] <- rv$latent_vars[[fac]]
     mi <- get_within_factor_mi(fi_data$fit, lv_single, rv$factor_extras[[fac]] %||% character(0))
     if (is.null(mi)) return(NULL)
-    actionButton("add_top_per_factor_mi",
+    actionButton(session$ns("add_top_per_factor_mi"),
                  paste("Add top MI:", mi$Parameter[1]),
                  class = "btn-warning btn-sm btn-block")
   })
