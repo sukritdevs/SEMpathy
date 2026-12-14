@@ -86,19 +86,19 @@ semUI <- function(id) {
           h4("Compare saved models"),
           p(class = "hint", "Save fitted alternatives, then compare nested models with a likelihood-ratio test."),
           fluidRow(
-            column(7, textInput("model_name", "Name this model", placeholder = "e.g. Baseline")),
-            column(5, br(), actionButton("save_model_btn", "Save current model", class = "btn-primary btn-block"))
+            column(7, textInput(ns("model_name"), "Name this model", placeholder = "e.g. Baseline")),
+            column(5, br(), actionButton(ns("save_model_btn"), "Save current model", class = "btn-primary btn-block"))
           ),
           h5("Saved models"),
-          DTOutput("model_registry_table"),
+          DTOutput(ns("model_registry_table")),
           h5("Likelihood-ratio test"),
           p(class = "hint", "Only compare models that are genuinely nested and fitted to the same data."),
           fluidRow(
-            column(5, uiOutput("lrt_model1_ui")),
-            column(5, uiOutput("lrt_model2_ui")),
-            column(2, br(), actionButton("lrt_btn", "Run test", class = "btn-info btn-block"))
+            column(5, uiOutput(ns("lrt_model1_ui"))),
+            column(5, uiOutput(ns("lrt_model2_ui"))),
+            column(2, br(), actionButton(ns("lrt_btn"), "Run test", class = "btn-info btn-block"))
           ),
-          uiOutput("lrt_result_ui")
+          uiOutput(ns("lrt_result_ui"))
         )
       ),
 
