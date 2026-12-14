@@ -1300,10 +1300,18 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
     med_estimator  <- "ML"
     estimator_note <- paste0(
       "Bootstrap requires the plain ML estimator. Your main estimator (",
-      estimator, ") was switched to ML for this step. ",
-      "Indicators are treated as continuous — interpret indirect effects accordingly."
+      estimator, ") was switched to ML for this step."
     )
+    if (length(ordinal_cols) > 0) {
+      estimator_note <- paste(estimator_note,
+        "Indicators are treated as continuous — interpret indirect effects accordingly.")
+    }
   }
+  # ML never supports lavaan's ordered= argument, regardless of why ML ended up
+  # being the estimator in use (bootstrap override above, or the user's own
+  # choice) — passing both together is exactly what throws lavaan's
+  # "estimator ML for ordered data is not supported yet" error.
+  med_ordered <- if (length(ordinal_cols) > 0 && !grepl("^ML", toupper(med_estimator))) ordinal_cols else NULL
 
   # Build labeled structural syntax for all path types
   a_lines   <- character(0)
@@ -1373,14 +1381,14 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
   tryCatch({
     if (use_bootstrap) {
       fit <- lavaan::sem(full, data = df, estimator = med_estimator,
-                         ordered  = if (length(ordinal_cols) > 0) ordinal_cols else NULL,
+                         ordered  = med_ordered,
                          missing  = missing_method,
                          se       = "bootstrap", bootstrap = n_bootstrap,
                          parallel = "no")
       params <- lavaan::parameterEstimates(fit, boot.ci.type = "bca.simple", level = 0.95)
     } else {
       fit <- lavaan::sem(full, data = df, estimator = estimator,
-                         ordered  = if (length(ordinal_cols) > 0) ordinal_cols else NULL,
+                         ordered  = med_ordered,
                          missing  = missing_method,
                          se       = "standard")
       params <- lavaan::parameterEstimates(fit, level = 0.95)
@@ -2628,12 +2636,23 @@ generate_apa_report <- function(rv, out_path) {
   ZEBRA     <- "F2F2F2"
   BODY_FONT <- "Times New Roman"
 
+  # APA 7 heading levels: all match body text size/font, distinguished only by
+  # weight/alignment/italics — Level 1 centered bold, Level 2 flush-left bold,
+  # Level 3 flush-left bold italic. No color, no distinct point sizes (the
+  # earlier navy/size-scaled headings were a template-style choice, not APA).
+  # NOTE: passing style=... as a separate argument to body_add_fpar() silently
+  # discards the fp_p formatting on the fpar() itself (verified empirically
+  # against officer 0.7.5 — the paragraph ends up with only <w:pStyle>, no
+  # <w:ind>/<w:spacing> at all). The named Word style has to go inside fp_par's
+  # own word_style= field instead, alongside the rest of the formatting, for
+  # both to actually apply together.
   heading <- function(doc, txt, level = 1) {
-    size <- switch(as.character(level), "1" = 15, "2" = 13, "3" = 11.5, 11)
     officer::body_add_fpar(doc, officer::fpar(
-      officer::ftext(txt, officer::fp_text(bold = TRUE, color = NAVY, font.size = size,
-                                           font.family = BODY_FONT))
-    ), style = paste("heading", level))
+      officer::ftext(txt, officer::fp_text(bold = TRUE, italic = (level >= 3),
+                                           font.size = 12, font.family = BODY_FONT)),
+      fp_p = officer::fp_par(text.align = if (level == 1) "center" else "left", line_spacing = 2,
+                             word_style = paste("heading", level))
+    ))
   }
   body_text <- function(doc, txt)
     officer::body_add_fpar(doc, officer::fpar(
@@ -2645,11 +2664,40 @@ generate_apa_report <- function(rv, out_path) {
     ))
   italic_par <- function(doc, txt)
     officer::body_add_fpar(doc, officer::fpar(
-      officer::ftext(txt, officer::fp_text(italic = TRUE, font.family = BODY_FONT))
+      officer::ftext(txt, officer::fp_text(italic = TRUE, font.size = 12, font.family = BODY_FONT)),
+      fp_p = DOUBLE
+    ))
+  # References use a hanging indent (0.5in) instead of the plain flush-left
+  # double-spaced paragraph body_text() gives everything else.
+  # officer::fp_par()'s hanging/padding.left are in points, not inches (verified
+  # against the installed officer 0.7.5: hanging alone leaves w:ind w:left="0",
+  # which pushes the first line the wrong way — left and hanging both need to be
+  # set to the same value for a real hanging indent). 36pt = 0.5in = 720 twips.
+  ref_par <- function(doc, txt)
+    officer::body_add_fpar(doc, officer::fpar(
+      officer::ftext(txt, officer::fp_text(font.size = 12, font.family = BODY_FONT)),
+      fp_p = officer::fp_par(line_spacing = 2, hanging = 36, padding.left = 36)
     ))
 
   refs_used <- character(0)
   cite <- function(key) refs_used <<- unique(c(refs_used, key))
+  # 3+ author citations spell out every author only on first use; later uses
+  # in the same document switch to "First et al., Year" per APA 7.
+  cited_once <- character(0)
+  cite_text <- function(key, full_text, short_text) {
+    out <- if (key %in% cited_once) short_text else full_text
+    cited_once <<- union(cited_once, key)
+    out
+  }
+  # Bounded (correlations, p-values, proportions — can't exceed 1 in absolute
+  # value): 2 decimals, no leading zero. Unbounded (loadings, B/SE, path
+  # coefficients — can exceed 1): 3 decimals, leading zero kept.
+  apa_num <- function(x, digits = 2, bounded01 = FALSE) {
+    if (is.na(x)) return("—")
+    s <- sprintf(paste0("%.", digits, "f"), x)
+    if (bounded01) sub("^(-?)0\\.", "\\1.", s) else s
+  }
+  apa_p <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else apa_num(p, 3, bounded01 = TRUE)
 
   tbl_n <- 0L
   apa_table <- function(doc, df, title, note = NULL) {
@@ -2691,8 +2739,8 @@ generate_apa_report <- function(rv, out_path) {
 
   doc <- officer::read_docx()
   doc <- officer::body_add_fpar(doc, officer::fpar(
-    officer::ftext("Results", officer::fp_text(bold = TRUE, color = NAVY, font.size = 22,
-                                               font.family = BODY_FONT))
+    officer::ftext("Results", officer::fp_text(bold = TRUE, font.size = 12, font.family = BODY_FONT)),
+    fp_p = officer::fp_par(text.align = "center", line_spacing = 2)
   ))
   doc <- italic_par(doc, "Generated by SEMpathy")
   doc <- body_text(doc, paste0("Report generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")))
@@ -2754,9 +2802,9 @@ generate_apa_report <- function(rv, out_path) {
       rel_disp <- data.frame(
         Factor      = rel$Factor,
         `N items`   = rel$N_Items,
-        `Cronbach's alpha` = ifelse(is.na(rel$Alpha), "—", sprintf("%.2f", rel$Alpha)),
+        `Cronbach's alpha` = vapply(rel$Alpha, apa_num, character(1), digits = 2, bounded01 = TRUE),
         `Alpha 95% CI` = rel$Alpha_95_CI %||% rep("Not available", nrow(rel)),
-        `McDonald's omega` = ifelse(is.na(rel$Omega), "—", sprintf("%.2f", rel$Omega)),
+        `McDonald's omega` = vapply(rel$Omega, apa_num, character(1), digits = 2, bounded01 = TRUE),
         `Omega 95% CI` = rel$Omega_95_CI %||% rep("Not available", nrow(rel)),
         check.names = FALSE, stringsAsFactors = FALSE
       )
@@ -2878,20 +2926,22 @@ generate_apa_report <- function(rv, out_path) {
         unidimensional = paste(
           "The more parsimonious unidimensional model was preferred: the more complex structures did",
           "not fit meaningfully better (non-significant chi-square difference test and/or ΔCFI ≤ .01)."),
-        essentially_unidimensional = sprintf(paste(
+        essentially_unidimensional = sprintf(paste0(
           "Although a more complex structure fit significantly better statistically, the general factor",
-          "accounted for the majority of common variance (ECV = %s, PUC = %s; Rodriguez, Reise, &",
-          "Haviland, 2016), consistent with essential unidimensionality; a single total score is likely",
-          "still defensible (Reise, Bonifay, & Haviland, 2013)."),
-          if (is.na(ecv_o)) "NA" else sprintf("%.2f", ecv_o),
-          if (is.na(puc_o)) "NA" else sprintf("%.2f", puc_o)),
-        multidimensional = sprintf(paste(
+          " accounted for the majority of common variance (ECV = %s, PUC = %s; ",
+          cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
+          "), consistent with essential unidimensionality; a single total score is likely",
+          " still defensible (Reise, Bonifay, & Haviland, 2013)."),
+          if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
+          if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
+        multidimensional = sprintf(paste0(
           "The multidimensional/bifactor structure fit meaningfully better than a single-factor model,",
-          "and the general factor explained only a modest share of common variance (ECV = %s, PUC = %s;",
-          "Rodriguez, Reise, & Haviland, 2016), suggesting subscale scores should be reported and",
-          "interpreted separately rather than a single total score (Reise, Bonifay, & Haviland, 2013)."),
-          if (is.na(ecv_o)) "NA" else sprintf("%.2f", ecv_o),
-          if (is.na(puc_o)) "NA" else sprintf("%.2f", puc_o)),
+          " and the general factor explained only a modest share of common variance (ECV = %s, PUC = %s; ",
+          cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
+          "), suggesting subscale scores should be reported and",
+          " interpreted separately rather than a single total score (Reise, Bonifay, & Haviland, 2013)."),
+          if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
+          if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
         "Results were inconclusive; see the fit table above for details."
       )
       doc <- body_text(doc, verdict_txt)
@@ -2930,7 +2980,7 @@ generate_apa_report <- function(rv, out_path) {
 
   # ── Moderation ─────────────────────────────────────────────────────────────
   if (!is.null(rv$modsem_result) && is.null(rv$modsem_result$error)) {
-    doc <- heading(doc, "Moderation Analysis", 2)
+    doc <- heading(doc, "Latent Moderation Analysis", 2)
     mr <- rv$modsem_result
     if (!is.null(rv$multipath_result) || !is.null(mr)) cite("slupphaug2024")
     doc <- body_text(doc, sprintf(
@@ -2939,8 +2989,8 @@ generate_apa_report <- function(rv, out_path) {
 
     if (!is.null(rv$simple_slopes) && is.null(rv$simple_slopes$error)) {
       ss <- rv$simple_slopes
-      bfmt <- function(v) if (is.na(v)) NA_character_ else sprintf("%.3f", v)
-      pfmt <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else sprintf("%.3f", p)
+      bfmt <- function(v) if (is.na(v)) NA_character_ else apa_num(v, 3)
+      pfmt <- apa_p
       ss_disp <- data.frame(
         Level = c("Low (−1 SD)", "Mean (0 SD)", "High (+1 SD)"),
         Slope = c(bfmt(ss$slope_low), bfmt(ss$slope_mean), bfmt(ss$slope_high)),
@@ -3002,9 +3052,12 @@ generate_apa_report <- function(rv, out_path) {
   if (length(refs_used) > 0) {
     doc <- officer::body_add_break(doc)
     doc <- heading(doc, "References", 1)
-    for (key in sort(refs_used)) {
+    # Sort by first-author surname (text before the first comma), not by the
+    # internal key string — APA reference lists are alphabetical by surname.
+    ordered_keys <- refs_used[order(sub(",.*", "", unlist(ref_pool[refs_used])))]
+    for (key in ordered_keys) {
       txt <- ref_pool[[key]]
-      if (!is.null(txt)) doc <- body_text(doc, txt)
+      if (!is.null(txt)) doc <- ref_par(doc, txt)
     }
   }
 

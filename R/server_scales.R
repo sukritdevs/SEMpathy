@@ -598,7 +598,19 @@ server_scales <- function(server_env) {
     display <- rv$normality_result
     if ("Variable" %in% names(display))
       display$Variable <- display_variable_labels(display$Variable, rv$variable_labels)
-    datatable(display, options = list(scrollX = TRUE, dom = "t", pageLength = 30),
+    # Spelled-out headers so SW/AD/KS aren't opaque abbreviations. DT's colnames=
+    # takes c('New label' = 'old_column_name') and only changes what's displayed,
+    # so formatStyle() below still matches by the real (unrenamed) column name.
+    header_map <- c(
+      "Shapiro-Wilk W" = "SW_W", "Shapiro-Wilk p" = "SW_p", "SW: non-normal?" = "SW_sig",
+      "Anderson-Darling A" = "AD_A", "Anderson-Darling p" = "AD_p", "AD: non-normal?" = "AD_sig",
+      "Kolmogorov-Smirnov D" = "KS_D", "Kolmogorov-Smirnov p" = "KS_p", "KS: non-normal?" = "KS_sig",
+      "SE (skew)" = "SES", "SE (kurtosis)" = "SEK", "Z (skew)" = "Z_skew", "Z (kurtosis)" = "Z_kurt",
+      "Z-test: non-normal?" = "Z_sig", "Skew/kurtosis rule: normal?" = "SK_Normal"
+    )
+    header_map <- header_map[header_map %in% names(display)]
+    datatable(display, colnames = header_map,
+              options = list(scrollX = TRUE, dom = "t", pageLength = 30),
               rownames = FALSE) |>
       formatStyle("SW_sig",
         color = styleEqual(c("Yes", "No", "—"), c("#c62828", "#1b5e20", "#aaaaaa")),

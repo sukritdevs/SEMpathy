@@ -98,36 +98,43 @@ scalesUI <- function() {
             div(class = "sem-card desc-control-card",
               div(class = "desc-runbar",
                 h4("Analysis setup"),
-                actionButton("run_desc_btn", "Run descriptives", class = "btn-info btn-block")
+                actionButton(ns("run_desc_btn"), "Run descriptives", class = "btn-info btn-block")
               ),
               p(class = "hint", "Search for scale scores or individual numeric items."),
-              uiOutput("desc_var_select_ui"),
-              actionButton("desc_sel_all_btn", "Select all numeric", class = "btn-xs btn-default"),
-              actionButton("desc_desel_all_btn", "Clear", class = "btn-xs btn-link")
+              uiOutput(ns("desc_var_select_ui")),
+              actionButton(ns("desc_sel_all_btn"), "Select all numeric", class = "btn-xs btn-default"),
+              actionButton(ns("desc_desel_all_btn"), "Clear", class = "btn-xs btn-link")
             )
           ),
           column(8,
             div(class = "sem-card desc-results-card",
               h4("Descriptive statistics"),
               p(class = "hint", "N, mean, SD, median, range, skewness, and excess kurtosis."),
-              DTOutput("desc_stats_table"),
+              DTOutput(ns("desc_stats_table")),
               h4("Pearson correlations"),
               p(class = "hint", "Zero-order Pearson correlations; the upper triangle shows r and significance."),
-              DTOutput("pearson_cor_table"),
+              DTOutput(ns("pearson_cor_table")),
               h4("Spearman correlations"),
               p(class = "hint", "Rank-based correlations, useful for ordinal or skewed variables."),
-              DTOutput("spearman_cor_table"),
+              DTOutput(ns("spearman_cor_table")),
               h4("Normality checks"),
-              p(class = "hint", "Interpret test p-values together with skewness and kurtosis, especially for large samples."),
-              DTOutput("normality_table"),
+              p(class = "hint",
+                "Three significance tests plus a skew/kurtosis rule of thumb, side by side: ",
+                tags$strong("Shapiro-Wilk (SW)"), " is the standard general-purpose test and is most powerful for small samples; ",
+                tags$strong("Kolmogorov-Smirnov (KS)"), " compares the whole distribution shape but is less sensitive to normality specifically; ",
+                tags$strong("Anderson-Darling (AD)"), " is similar to KS but weights deviations in the tails more heavily, where non-normality tends to matter most for SEM. ",
+                "All three lose power at large n (almost anything is 'significant'), so also check the skew/kurtosis magnitudes and the z-test column ",
+                tags$a(href = "https://doi.org/10.5395/rde.2013.38.1.52", target = "_blank", style = "color:inherit;", "(Kim, 2013)"),
+                ", which is designed to be less sample-size-sensitive."),
+              DTOutput(ns("normality_table")),
               h4("Directional correlation tests"),
-              radioButtons("cor_dir_mode", NULL,
+              radioButtons(ns("cor_dir_mode"), NULL,
                 choices = c("Observed direction" = "auto", "Positive" = "positive", "Negative" = "negative"),
                 selected = "auto", inline = TRUE),
-              h6("Pearson"), DTOutput("pearson_dir_table"),
-              h6("Spearman"), DTOutput("spearman_dir_table"),
+              h6("Pearson"), DTOutput(ns("pearson_dir_table")),
+              h6("Spearman"), DTOutput(ns("spearman_dir_table")),
               div(class = "sem-next-row",
-                actionButton("goto_cfa_from_desc_btn", "Continue to CFA", class = "btn-primary"))
+                actionButton(ns("goto_cfa_from_desc_btn"), "Continue to CFA", class = "btn-primary"))
             )
           )
         )

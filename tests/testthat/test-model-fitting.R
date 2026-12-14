@@ -1,0 +1,19 @@
+
+test_that("apa_p() formats p-values in APA style (no leading zero, '< .001' floor)", {
+  expect_equal(apa_p(0.5), ".500")
+  expect_equal(apa_p(0.05), ".050")
+  expect_equal(apa_p(0.0005), "< .001")
+  expect_equal(apa_p(NA), "\u2014")
+})
+
+test_that("apa_format_table() rounds numeric columns to 3 decimals and APA-formats p-value-named columns", {
+  df <- data.frame(Estimate = 1.23456789, p = 0.0234, label = "x", stringsAsFactors = FALSE)
+  out <- apa_format_table(df)
+  expect_equal(out$Estimate, 1.235)
+  expect_equal(out$p, ".023")
+  expect_equal(out$label, "x")  # non-numeric columns untouched
+})
+
+test_that("evaluate_fit() treats NA fit indices as failing that criterion, not as passing", {
+  expect_equal(evaluate_fit(list(cfi = NA_real_, rmsea = NA_real_, srmr = NA_real_)), "POOR")
+})
