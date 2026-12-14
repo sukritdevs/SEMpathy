@@ -69,30 +69,30 @@ moderationUI <- function(id) {
             actionButton(ns("run_jn_btn"), "Run Johnson-Neyman", class = "btn-info btn-block")
           ),
           mainPanel(width = 8,
-            h5("Moderation results:"),
-            verbatimTextOutput("modsem_summary"),
+            h5("Latent moderation results:"),
+            verbatimTextOutput(ns("modsem_summary")),
             hr(),
             h5("Simple slopes"),
             tags$p(class = "hint",
               "Tests the effect of X on Y at low (-1 SD), mean (0 SD), and high (+1 SD) levels of Z.",
               " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
             h6("Slope difference test (high vs. low):"),
-            uiOutput("slope_diff_test_ui"),
+            uiOutput(ns("slope_diff_test_ui")),
             br(),
             h6("Slopes at each level of Z:"),
-            uiOutput("simple_slopes_ui"),
+            uiOutput(ns("simple_slopes_ui")),
             br(),
-            plotOutput("simple_slopes_plot", height = "420px"),
+            plotOutput(ns("simple_slopes_plot"), height = "420px"),
             hr(),
             h5("Johnson-Neyman: region of significance"),
             tags$p(class = "hint",
               "Identifies the moderator range where the X→Y slope crosses significance.",
               " Requires SEs — works for PI methods; may fail for DA methods."),
-            uiOutput("jn_result_ui"),
-            plotOutput("jn_plot", height = "380px"),
+            uiOutput(ns("jn_result_ui")),
+            plotOutput(ns("jn_plot"), height = "380px"),
             br(),
             div(style = "text-align:right;",
-              actionButton("goto_export_btn", "Next: Export →", class = "btn-primary")
+              actionButton(ns("goto_export_btn"), "Next: Export →", class = "btn-primary")
             )
           )
         )
