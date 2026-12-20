@@ -2,78 +2,107 @@
 #' @include mod_data.R
 NULL
 
+# Home answers one question: what should I do now? Before there is data it offers the two
+# ways in; afterwards it shows the single next step and where things stand.
 home_server <- function(server_env) {
   eval(substitute({
   output$home_page_ui <- renderUI({
-    has_data <- !is.null(rv$df)
-    completed <- c(has_data, length(rv$latent_vars) > 0, !is.null(rv$cfa_fit), !is.null(rv$sem_fit))
-    percent <- round(100 * sum(completed) / length(completed))
-    dataset_line <- if (has_data) sprintf("%s rows and %s columns are ready.",
-      format(nrow(rv$df), big.mark = ","), ncol(rv$df)) else
-      "Start by uploading a CSV or Excel dataset. Your analysis stays in this SEMpathy session."
-    div(class = "sem-home",
-      div(class = "sem-hero",
-        tags$svg(class = "sem-hero-motif", width = "220", height = "150", viewBox = "0 0 220 150",
-          `aria-hidden` = "true",
-          tags$g(fill = "none", stroke = "#33526B", `stroke-width` = "1.6",
-            tags$rect(x = "8",  y = "18", width = "30", height = "20", rx = "2"),
-            tags$rect(x = "8",  y = "58", width = "30", height = "20", rx = "2"),
-            tags$rect(x = "8",  y = "98", width = "30", height = "20", rx = "2"),
-            tags$line(x1 = "38", y1 = "28", x2 = "66", y2 = "46"),
-            tags$line(x1 = "38", y1 = "68", x2 = "66", y2 = "60"),
-            tags$line(x1 = "38", y1 = "108", x2 = "66", y2 = "74"),
-            tags$ellipse(cx = "92", cy = "58", rx = "26", ry = "34", stroke = "#6F5F9E"),
-            tags$line(x1 = "118", y1 = "58", x2 = "156", y2 = "58"),
-            tags$path(d = "M150,53 L157,58 L150,63", stroke = "#33526B"),
-            tags$ellipse(cx = "182", cy = "58", rx = "26", ry = "34", stroke = "#6F5F9E")
-          )
-        ),
-        h1("A clearer path from data to SEM results"),
-        p(class = "sem-hero-copy", dataset_line),
-        div(class = "sem-hero-actions",
-          actionButton("home_start_data", if (has_data) "Review data" else "Upload your data", class = "btn-primary"),
-          actionButton("home_open_projects", "Open a project", class = "btn-outline-secondary"),
-          actionButton("home_go_report", "Reports & write-up", class = "btn-outline-secondary")
-        ),
-        div(class = "sem-progress-wrap",
-          div(class = "sem-progress-label", tags$span("Analysis progress"), tags$strong(paste0(percent, "%"))),
-          div(class = "sem-progress-track", div(class = "sem-progress-fill", style = paste0("width:", percent, "%")))
-        )
-      ),
-      div(class = "sem-section-heading", h2("Your workflow"), p("Move at your own pace. Each step keeps your analysis and results together.")),
-      div(class = "sem-workflow-grid",
-        div(class = "sem-workflow-card", span(class = "sem-step-number", "01"), h3("Prepare data"),
-            p("Import a dataset, review variable types and check the data preview."),
-            actionButton("home_step_data", "Open data", class = "btn-link")),
-        div(class = "sem-workflow-card", span(class = "sem-step-number", "02"), h3("Define measures"),
-            p("Group items into latent variables, check reverse coding and estimate reliability."),
-            actionButton("home_step_scales", "Open scales", class = "btn-link")),
-        div(class = "sem-workflow-card", span(class = "sem-step-number", "03"), h3("Validate the measurement model"),
-            p("Fit per-factor and joint CFA models, inspect fit and refine the specification."),
-            actionButton("home_step_cfa", "Open CFA", class = "btn-link")),
-        div(class = "sem-workflow-card", span(class = "sem-step-number", "04"), h3("Estimate structural paths"),
-            p("Specify direct paths, mediation and moderation, then review model fit."),
-            actionButton("home_step_sem", "Open SEM", class = "btn-link")),
-        div(class = "sem-workflow-card", span(class = "sem-step-number", "05"), h3("Explore and compare"),
-            p("Run follow-up analyses and compare plausible measurement structures."),
-            actionButton("home_step_followup", "Open follow-up analyses", class = "btn-link")),
-        div(class = "sem-workflow-card sem-workflow-card-accent", span(class = "sem-step-number", "06"), h3("Write up and export"),
-            p("Create an APA-style Word report, replication script and complete results bundle."),
-            actionButton("home_step_export", "Open reports", class = "btn-link"))
-      ),
-      div(class = "sem-home-footnote", tags$strong("A note on interpretation"),
-          " SEMpathy supports analysis and reporting. Review model assumptions, estimates and generated wording before sharing or submitting results.")
-    )
+    if (is.null(rv$df) && is.null(rv$cfa_fit)) home_welcome_ui() else home_progress_ui(rv)
   })
 
-  observeEvent(input$home_start_data, updateTabsetPanel(session, "main_tabs", selected = "tab_data"), ignoreInit = TRUE)
-  observeEvent(input$home_step_data, updateTabsetPanel(session, "main_tabs", selected = "tab_data"), ignoreInit = TRUE)
-  observeEvent(input$home_step_scales, updateTabsetPanel(session, "main_tabs", selected = "tab_scales"), ignoreInit = TRUE)
-  observeEvent(input$home_step_cfa, updateTabsetPanel(session, "main_tabs", selected = "tab_cfa"), ignoreInit = TRUE)
-  observeEvent(input$home_step_sem, updateTabsetPanel(session, "main_tabs", selected = "tab_sem"), ignoreInit = TRUE)
-  observeEvent(input$home_step_followup, updateTabsetPanel(session, "main_tabs", selected = "tab_moderation"), ignoreInit = TRUE)
-  observeEvent(input$home_step_export, updateTabsetPanel(session, "main_tabs", selected = "tab_export"), ignoreInit = TRUE)
-  observeEvent(input$home_go_report, updateTabsetPanel(session, "main_tabs", selected = "tab_export"), ignoreInit = TRUE)
+  output$home_recent_ui <- renderUI({
+    projects_version()
+    projects <- tryCatch(list_saved_projects(), error = function(e) NULL)
+    if (is.null(projects) || !nrow(projects)) return(NULL)
+    projects <- utils::head(projects[order(projects$SavedAt, decreasing = TRUE), ], 3)
+    div(class = "sem-card",
+      div(class = "sem-card-heading", h2("Recent projects"),
+        tags$button(type = "button", class = "btn btn-link", onclick = "SEMpathy.openProjects()", "All projects")),
+      div(class = "sem-recent", lapply(seq_len(nrow(projects)), function(i) tags$button(type = "button", class = "sem-recent-item",
+        onclick = sprintf("Shiny.setInputValue('project_action','open:%s',{priority:'event'})", projects$Slug[i]),
+        tags$strong(projects$Name[i]), span(format(projects$SavedAt[i], "%d %b %Y, %H:%M"))))))
+  })
 
+  # Practice data replaces whatever is open, so ask when that is the user's own work.
+  observeEvent(input$load_example, {
+    req(input$load_example %in% names(EXAMPLES))
+    if (is.null(rv$df) || !is.null(rv$example_key)) {
+      rv$load_example <- input$load_example
+      return()
+    }
+    session$userData$pending_example <- input$load_example
+    showModal(modalDialog(
+      title = "Replace your current data?",
+      p("The practice dataset takes the place of the data and results you have open. Save your project first if you want to come back to it."),
+      footer = tagList(modalButton("Keep my data"),
+                       actionButton("confirm_load_example", "Load practice data", class = "btn-outline-danger")),
+      easyClose = TRUE))
+  }, ignoreInit = TRUE)
+  observeEvent(input$confirm_load_example, {
+    removeModal()
+    rv$load_example <- session$userData$pending_example
+  }, ignoreInit = TRUE)
   }), envir = server_env)
+}
+
+home_welcome_ui <- function() {
+  div(class = "sem-home",
+    div(class = "sem-hero",
+      HTML(paste0(
+        '<svg class="sem-hero-motif" viewBox="0 0 260 150" aria-hidden="true"><g fill="none" stroke-width="1.6">',
+        '<rect x="6" y="16" width="32" height="22" rx="2"/><rect x="6" y="62" width="32" height="22" rx="2"/><rect x="6" y="108" width="32" height="22" rx="2"/>',
+        '<path d="M78 60 40 30M74 73H40M78 86 40 117"/><ellipse class="latent" cx="104" cy="73" rx="30" ry="24"/>',
+        '<path d="M134 73h54M181 67l8 6-8 6"/><ellipse class="latent" cx="219" cy="73" rx="30" ry="24"/></g>',
+        '<text x="104" y="78" text-anchor="middle">support</text><text x="219" y="78" text-anchor="middle">wellbeing</text><text x="161" y="64" text-anchor="middle">.50</text></svg>')),
+      h1("Test your theory, and understand the result"),
+      p(class = "sem-hero-copy",
+        "SEMpathy takes you from questionnaire answers to a structural equation model, and explains each step in plain language. No code needed."),
+      div(class = "sem-hero-actions",
+        tags$button(type = "button", class = "btn btn-primary btn-lg", onclick = "SEMpathy.loadExample('campus')", "Learn with practice data"),
+        go_button("tab_data", "Use my own data", "btn-outline-primary btn-lg"),
+        tags$button(type = "button", class = "btn btn-link btn-lg", onclick = "SEMpathy.openProjects()", "Open a project"))),
+    uiOutput("home_recent_ui"),
+    div(class = "sem-card",
+      h2("Practice datasets"),
+      p(class = "hint", "Simulated, so the right answer is known. Work through one, then check yourself against it."),
+      div(class = "sem-example-grid", lapply(names(EXAMPLES), example_button))),
+    div(class = "sem-card",
+      h2("What you will do"),
+      tags$ol(class = "sem-journey", lapply(c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_export"), function(page)
+        tags$li(tags$strong(NAV_PAGES[[page]]$label), span(NAV_PAGES[[page]]$description)))),
+      p(class = "hint", "New to these words? ", go_button("tab_learn", "Start with the glossary", "btn-link btn-sm")))
+  )
+}
+
+home_progress_ui <- function(rv) {
+  nxt <- next_step(rv)
+  words <- c(done = "Done", stale = "Out of date", ready = "Ready", locked = "Needs an earlier step")
+  pages <- c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_export")
+  key <- example_answer_key(rv)
+  div(class = "sem-home",
+    div(class = "sem-next-card",
+      div(span(class = "sem-eyebrow", "NEXT STEP"), h1(nxt$title), p(nxt$why)),
+      go_button(nxt$page, nxt$cta, "btn-primary btn-lg")),
+    div(class = "sem-card",
+      h2("Where things stand"),
+      div(class = "sem-steps", lapply(pages, function(page) {
+        entry <- NAV_PAGES[[page]]
+        state <- nav_state(rv, page)
+        tags$button(type = "button", class = paste0("sem-step-row is-", state), onclick = sprintf("SEMpathy.go('%s')", page),
+          span(class = "sem-step-num", entry$icon),
+          span(class = "sem-step-name", entry$label, if (isTRUE(entry$optional)) tags$small("optional")),
+          span(class = "sem-step-desc", entry$description),
+          span(class = "sem-step-state", span(class = paste("sem-status-dot", state)), words[[state]]))
+      }))),
+    if (!is.null(key)) tags$details(class = "sem-card sem-answer-key",
+      tags$summary("Check yourself: what was planted in this practice data"),
+      p(class = "hint", "Have a go before you look. Your estimates will not match exactly, because a sample never does. Within about .10 is close."),
+      tags$table(class = "table",
+        tags$thead(tags$tr(tags$th("Effect"), tags$th("Planted"), tags$th("Yours"), tags$th("Found on"))),
+        tags$tbody(lapply(seq_len(nrow(key)), function(i) tags$tr(
+          tags$td(key$Effect[i]), tags$td(sprintf("%.2f", key$Planted[i])),
+          tags$td(if (is.na(key$Yours[i])) "Not estimated yet" else sprintf("%.2f", key$Yours[i])),
+          tags$td(key$Where[i])))))),
+    uiOutput("home_recent_ui")
+  )
 }
