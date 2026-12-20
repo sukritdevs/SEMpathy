@@ -1,5 +1,15 @@
-#' @include app_init.R
+#' @include helpers_ui_system.R
 NULL
+
+MODSEM_METHOD_CHOICES <- list(
+  `Estimate the interaction directly` = c(
+    "QML: fast, a good first choice" = "qml",
+    "LMS: more precise, slower" = "lms"),
+  `Build it from products of items` = c(
+    "Double mean-centering: gives standard errors for slopes" = "dblcent",
+    "CA: constrained" = "ca", "UCA: unconstrained" = "uca",
+    "RCA: reliability-corrected" = "rca", "PI: raw products" = "pind")
+)
 
 moderationUI <- function(id) {
   ns <- NS(id)
@@ -68,58 +78,28 @@ moderationUI <- function(id) {
         )
       ),
 
-      # ── Tab B: Multi-Path ──────────────────────────────────────────────────
-      tabPanel("Multi-Path", value = "mod_multi",
-        br(),
-        sidebarLayout(
-          sidebarPanel(width = 4,
-            h5("Path source"),
-            radioButtons(ns("mp_mode"), NULL,
-              choices = c("From mediation setup (Tab 4)" = "mediation",
-                          "Specify paths manually"       = "manual"),
-              selected = "mediation"
-            ),
-            conditionalPanel(sprintf("input['%s'] == 'manual'", ns("mp_mode")),
-              tags$p(class = "hint",
-                "Choose the outcome (Y) and which predictors whose paths to Y to moderate.",
-                " E.g. TPB: Y = Intention, Xs = Attitude + SN + PBC."),
-              uiOutput(ns("mp_manual_y_ui")),
-              uiOutput(ns("mp_manual_xs_ui"))
-            ),
-            hr(),
-            h5("Moderator & method"),
-            uiOutput(ns("multipath_w_ui")),
-            selectInput(ns("multipath_method"), "modsem method:",
-              choices = list(
-                `Distribution Analytic (DA)` = c(
-                  "QML — Quasi-Maximum Likelihood" = "qml",
-                  "LMS — Latent Moderated Structural" = "lms"
-                ),
-                `Product Indicator (PI)` = c(
-                  "CA — Constrained Approach"     = "ca",
-                  "Double Mean-Centering"         = "dblcent",
-                  "UCA — Unconstrained"           = "uca",
-                  "RCA — Reliability-Corrected"   = "rca",
-                  "PI — Product Indicators (raw)" = "pind"
-                )
-              ),
-              selected = DEFAULT_MODSEM_METHOD
-            ),
-            br(),
-            actionButton(ns("run_multipath_btn"), "Test All Paths",
-                         class = "btn-success btn-block")
-          ),
-          mainPanel(width = 8,
-            h5("Paths to be tested:"),
-            uiOutput(ns("multipath_paths_preview_ui")),
-            hr(),
-            h5("Results:"),
-            tags$p(class = "hint",
-              "Each row tests whether W moderates the effect on that specific path.",
-              " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-            DTOutput(ns("multipath_table")),
-            br(),
-            uiOutput(ns("multipath_slopes_panel_ui"))
+      tabPanel("Several paths at once", value = "mod_multi",
+        div(class = "sem-rail-layout is-left",
+          tags$aside(class = "sem-rail",
+            div(class = "sem-card",
+              h2("Choose the paths"),
+              radioButtons(ns("mp_mode"), "Where the paths come from",
+                choices = c("My mediation chains" = "mediation", "Pick them here" = "manual"), selected = "mediation"),
+              conditionalPanel(sprintf("input['%s'] == 'manual'", ns("mp_mode")),
+                uiOutput(ns("mp_manual_y_ui")), uiOutput(ns("mp_manual_xs_ui"))),
+              uiOutput(ns("multipath_w_ui")),
+              selectInput(ns("multipath_method"), "Method", choices = MODSEM_METHOD_CHOICES, selected = DEFAULT_MODSEM_METHOD),
+              actionButton(ns("run_multipath_btn"), "Test all paths", class = "btn-primary btn-block"))),
+          div(class = "sem-rail-main",
+            div(class = "sem-card",
+              h2("Paths to test"),
+              uiOutput(ns("multipath_paths_preview_ui"))),
+            when_flag("has_multipath",
+              div(class = "sem-card",
+                h2("Does W change each effect?"),
+                DTOutput(ns("multipath_table")),
+                p(class = "hint", "The more paths you test, the likelier it is that one is significant by chance. Say how many you tested.")),
+              uiOutput(ns("multipath_slopes_panel_ui")))
           )
         )
       )

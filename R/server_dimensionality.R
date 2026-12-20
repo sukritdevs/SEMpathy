@@ -7,7 +7,7 @@ server_dimensionality <- function(id, rv) {
 
   output$dim_subfactor_select_ui <- renderUI({
     req(rv$latent_vars)
-    checkboxGroupInput(session$ns("dim_subfactors"), "Sub-factors to compare (select ≥ 2):",
+    checkboxGroupInput(session$ns("dim_subfactors"), "Scales to compare (two or more)",
                        choices = names(rv$latent_vars), inline = TRUE)
   })
 
@@ -105,7 +105,7 @@ server_dimensionality <- function(id, rv) {
       subfactor_items = subfactor_items
     )
     updateSelectInput(session, "dim_diagram_choice", choices = names(fits))
-    showNotification("Dimensionality comparison complete.", type = "message")
+    log_decision(rv, "CFA", "Alternative structures compared", sprintf("%s: %s", paste(sel, collapse = ", "), gsub("_", " ", verdict$verdict)))
   })
 
   output$dim_fit_table <- renderDT({
@@ -260,6 +260,16 @@ server_dimensionality <- function(id, rv) {
           tags$b(headline)),
       br(), body, general_caveats
     )
+  })
+
+  observe({
+    settings <- diagram_settings_from_input(input, "dim")
+    isolate(rv$diagram_settings <- utils::modifyList(rv$diagram_settings %||% list(), list(dim = settings)))
+  })
+
+  # The comparison may have been made before this output existed (reopened project).
+  observeEvent(rv$dim_compare, {
+    updateSelectInput(session, "dim_diagram_choice", choices = names(rv$dim_compare$fits))
   })
 
   output$dim_diagram_plot <- renderPlot({

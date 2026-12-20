@@ -124,15 +124,14 @@ server_scales <- function(id, rv) {
       header <- fluidRow(
         column(10,
           actionButton(session$ns(toggle_id),
-            label = paste0(if (is_expanded) "▼ " else "► ", prefix,
-                           " — ", length(items), " items"),
-            class = "btn-link",
-            style = "font-weight:bold; font-size:13px; padding:0; text-align:left; color:#1a237e;"
+            label = paste0(if (is_expanded) "\u25be " else "\u25b8 ", card_defaults(prefix, items)$name,
+                           " (", length(items), " items)"),
+            class = "btn-link sem-scale-toggle", `aria-expanded` = tolower(is_expanded)
           )
         ),
         column(2,
           div(style = "text-align:right;",
-            actionButton(session$ns(hide_id), "Hide", class = "btn-xs btn-default")
+            actionButton(session$ns(hide_id), "Hide", class = "btn-sm btn-outline-secondary")
           )
         )
       )
@@ -145,13 +144,13 @@ server_scales <- function(id, rv) {
         selected <- intersect(now("lv_items", i, defaults$items), names(rv$df))
         listed <- union(items, selected)  # including columns added from outside the scale
         tagList(
-          textInput(id("lv_name", i), "LV name:", value = now("lv_name", i, defaults$name)),
-          checkboxGroupInput(id("lv_items", i), "Items to include:",
+          textInput(id("lv_name", i), "Name of the scale", value = now("lv_name", i, defaults$name)),
+          checkboxGroupInput(id("lv_items", i), "Items",
                              choices = variable_choice_map(listed, rv$variable_labels),
                              selected = selected, inline = TRUE),
           if (length(avail_extra) > 0) {
             tagList(
-              checkboxInput(id("lv_add_items_open", safe_id), "+ Add more items from dataset",
+              checkboxInput(id("lv_add_items_open", safe_id), "Add other columns to this scale",
                             now("lv_add_items_open", safe_id, FALSE)),
               conditionalPanel(
                 condition = sprintf("input['%s'] == true", id("lv_add_items_open", safe_id)),
@@ -164,7 +163,7 @@ server_scales <- function(id, rv) {
             )
           } else NULL,
           checkboxInput(id("lv_include", i), "Include this scale", now("lv_include", i, defaults$include)),
-          checkboxInput(id("lv_multi", i), "✓ This scale has multiple sub-factors",
+          checkboxInput(id("lv_multi", i), "This scale has several sub-scales",
                         now("lv_multi", i, defaults$multi)),
           conditionalPanel(
             condition = sprintf("input['%s'] == true", id("lv_multi", i)),
@@ -191,7 +190,7 @@ server_scales <- function(id, rv) {
           ),
           column(2,
             div(style = "text-align:right;",
-              actionButton(session$ns(show_id), "Show", class = "btn-xs btn-info")
+              actionButton(session$ns(show_id), "Show", class = "btn-sm btn-outline-primary")
             )
           )
         )
@@ -232,7 +231,7 @@ server_scales <- function(id, rv) {
           div(class = "custom-lv-title-wrap",
             tags$strong(title = nm, nm),
             tags$span(class = "sem-step-badge", paste(length(items), "items"))),
-          actionButton(session$ns(paste0("remove_custom_lv_", safe_id)), "Remove", class = "btn-xs btn-outline-danger")
+          actionButton(session$ns(paste0("remove_custom_lv_", safe_id)), "Remove", class = "btn-sm btn-outline-danger")
         ),
         tags$details(class = "custom-lv-items",
           tags$summary("View selected items"),
@@ -452,7 +451,12 @@ server_scales <- function(id, rv) {
     rv$factor_fits   <- list()
     rv$factor_extras <- list()
     rv$cfa_fit       <- NULL
-    showNotification(sprintf("%d latent variable(s) confirmed. Click 'Calculate Reliability' or proceed to next step.", length(lv_new)), type = "message")
+    log_decision(rv, "Scales", "Scales and their items",
+      paste0(names(lv_new), " (", vapply(lv_new, paste, "", collapse = ", "), ")", collapse = "; "))
+    if (length(ranges)) log_decision(rv, "Scales", "Reverse-coded items",
+      paste0(names(ranges), " (", vapply(ranges, function(r) paste(format(r), collapse = " to "), ""), ")", collapse = "; "))
+    else retract_decision(rv, "Scales", "Reverse-coded items")
+    showNotification(sprintf("%d scale%s confirmed. Next, check reliability.", length(lv_new), if (length(lv_new) == 1) "" else "s"), type = "message")
   }
 
   observeEvent(input$calc_reliability_btn, {
@@ -467,15 +471,14 @@ server_scales <- function(id, rv) {
         error = function(e) data.frame(Error = paste("Reliability calculation failed:", conditionMessage(e)))
       )
     })
-    session$sendCustomMessage("scrollTop", list())
-    showNotification("Reliability calculated. Results shown below.", type = "message")
+    log_decision(rv, "Scales", "Reliability coefficient", switch(rel_method, both = "Alpha and omega", tools::toTitleCase(rel_method)))
+    session$sendCustomMessage("scrollTo", session$ns("reliability_results_ui"))
   })
 
   observeEvent(input$goto_totals_btn, {
     updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_totals")
     session$sendCustomMessage("scrollTop", list())
   })
-  observeEvent(input$goto_cfa_from_scales_btn, { goto_page(rv, "tab_cfa") })
 
   # These two buttons live on mod_scales.R's own UI (Totals and Descriptives
   # sub-tabs) — moved here from server_data.R, which had no legitimate reason
@@ -484,12 +487,11 @@ server_scales <- function(id, rv) {
     updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_desc")
     session$sendCustomMessage("scrollTop", list())
   })
-  observeEvent(input$goto_cfa_from_desc_btn, { goto_page(rv, "tab_cfa") })
 
   output$reliability_results_ui <- renderUI({
     req(rv$reliability_results)
     div(class = "sem-card reliability-results-card",
-      h4("Reliability results"),
+      h2("Reliability"),
       p(class = "hint",
         "Alpha uses pairwise available data and its standard-error interval ",
         tags$a(href = "https://doi.org/10.1007/BF02310555", target = "_blank", style = "color:inherit;", "(Cronbach, 1951)"),
@@ -534,6 +536,14 @@ server_scales <- function(id, rv) {
       options = list(plugins = list("remove_button"), placeholder = "Search by label or variable ID..."))
   })
 
+  # The joint model is prefilled from the scales. Once it has been fitted or extended it is
+  # the user's own, so say what to do instead of overwriting it.
+  refresh_joint_model <- function() {
+    if (is.null(rv$cfa_fit) && !length(rv$hof_definitions))
+      rv$cfa_model <- build_model_string(rv$latent_vars, rv$cfa_extra %||% character(0))
+    else showNotification("Press \u201cRebuild from scales\u201d on the joint model to bring in this change.", type = "warning", duration = 10)
+  }
+
   observeEvent(input$add_custom_lv_btn, {
     typed_name <- trimws(input$custom_lv_name %||% "")
     nm    <- lavaan_safe_name(typed_name)
@@ -556,7 +566,9 @@ server_scales <- function(id, rv) {
     rv$reliability_results <- NULL
     updateTextInput(session, "custom_lv_name", value = "")
     updateSelectizeInput(session, "custom_lv_items", selected = character(0))
-    showNotification(paste("Added custom LV:", nm), type = "message")
+    refresh_joint_model()
+    log_decision(rv, "Scales", paste("Added scale", nm), paste(items, collapse = ", "))
+    showNotification(paste("Added", nm), type = "message")
   })
 
   # Remove a custom LV (button rendered inside the accordion, see lv_accordion_ui)
@@ -570,7 +582,9 @@ server_scales <- function(id, rv) {
           rv$custom_lvs[[lv_name]]  <- NULL
           rv$latent_vars[[lv_name]] <- NULL
           rv$reliability_results <- NULL
-          showNotification(paste("Removed custom LV:", lv_name), type = "message")
+          refresh_joint_model()
+          retract_decision(rv, "Scales", paste("Added scale", lv_name))
+          showNotification(paste("Removed", lv_name), type = "message")
         }, ignoreInit = TRUE, ignoreNULL = TRUE)
       })
     }
@@ -760,7 +774,6 @@ server_scales <- function(id, rv) {
       rv$normality_result <- run_normality_tests(rv$df, vars)
       setProgress(1.0)
     })
-    showNotification("Descriptive analyses complete.", type = "message")
   })
 
   output$desc_stats_table <- renderDT({

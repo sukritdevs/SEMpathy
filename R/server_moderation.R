@@ -132,7 +132,6 @@ server_moderation <- function(id, rv) {
       rv$simple_slopes <- NULL
     } else {
       rv$simple_slopes <- slopes
-      showNotification("Simple slopes computed.", type = "message")
     }
   })
 
@@ -316,7 +315,7 @@ server_moderation <- function(id, rv) {
     } else {
       if (is.null(rv$med_paths) || length(rv$med_paths) == 0)
         return(p(class = "hint",
-                 "No mediation chains defined yet. Set up a mediation model in Tab 4 first."))
+                 "No mediation chains defined yet. Add one under SEM > Mediation, or choose \u201cPick them here\u201d."))
       paths  <- enumerate_moderation_paths(rv$med_paths)
       labels <- sapply(paths, `[[`, "label")
       tagList(
@@ -419,7 +418,7 @@ server_moderation <- function(id, rv) {
         column(4, selectInput(session$ns("mp_slope_path"), "Path:", choices = choices)),
         column(3, checkboxInput(session$ns("mp_slopes_show_ci"),   "Show 95% CI ribbons", FALSE)),
         column(3, checkboxInput(session$ns("mp_slopes_show_mean"), "Show mean level (0 SD)", FALSE)),
-        column(2, br(), actionButton(session$ns("mp_run_slopes_btn"), "Generate", class = "btn-info btn-block"))
+        column(2, br(), actionButton(session$ns("mp_run_slopes_btn"), "Generate", class = "btn-outline-primary btn-block"))
       ),
       uiOutput(session$ns("mp_slopes_result_ui"))
     )
@@ -529,7 +528,6 @@ server_moderation <- function(id, rv) {
   # This button lives on mod_moderation.R's own UI and targets the top-level
   # "tab_export" page — moved here from server_data.R, which had no legitimate
   # reason to own it (see the Phase C cross-module reference audit).
-  observeEvent(input$goto_export_btn, { goto_page(rv, "tab_export") })
 
   })
 }

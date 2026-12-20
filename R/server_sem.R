@@ -469,7 +469,8 @@ server_sem <- function(id, rv) {
   })
 
   observeEvent(input$run_mediation_btn, {
-    req(rv$df, rv$cfa_model, length(rv$med_paths) > 0)
+    req(rv$df, rv$cfa_model)
+    if (!length(rv$med_paths)) { showNotification("Add a chain first: choose X, M and Y, then \u201cAdd this chain\u201d.", type = "warning"); return() }
     use_boot <- isTRUE(input$med_use_bootstrap)
     n_boot   <- input$n_bootstrap %||% 200L
     withProgress(
@@ -487,8 +488,11 @@ server_sem <- function(id, rv) {
     if (!is.null(result$error)) {
       showNotification(paste("Mediation error:", result$error), type = "error", duration = 30)
     } else {
+      result$n_bootstrap <- if (use_boot) n_boot else NULL
       rv$med_result <- result
-      showNotification("Mediation fitted.", type = "message")
+      record_spec(rv, "mediation")
+      log_decision(rv, "SEM", "Mediation", sprintf("%d chain%s, %s", length(rv$med_paths), if (length(rv$med_paths) == 1) "" else "s",
+        if (use_boot) sprintf("%d bootstrap samples", as.integer(n_boot)) else "delta-method intervals"))
       warn_if_unusable(result$fit)
     }
   })

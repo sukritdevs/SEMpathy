@@ -7,6 +7,12 @@ sim_items <- function(n = 300, loadings = c(.8, .75, .7, .65), prefix = "a", f =
   colnames(x) <- paste0(prefix, seq_along(loadings))
   as.data.frame(x)
 }
+state <- function(...) {
+  base <- list(df = NULL, latent_vars = list(), cfa_fit = NULL, sem_fit = NULL, reliability_results = NULL,
+               estimator = "WLSMV", missing_choice = "pairwise", ordinal_cols = character(0), cfa_model = "",
+               sem_model = "", specs = list(), decision_log = list())
+  utils::modifyList(base, list(...))
+}
 
 # ── Flags and next step ───────────────────────────────────────────────────────
 
@@ -19,6 +25,98 @@ test_that("pages open in order, and results open their own page even without dat
   expect_false(with_data$open_tab_cfa)
   restored <- app_flags(state(cfa_fit = structure(list(), class = "lavaan")))
   expect_true(restored$open_tab_cfa && restored$open_tab_sem)
+})
+
+test_that("next_step() walks the workflow one step at a time", {
+  expect_equal(next_step(state())$page, "tab_data")
+  d <- sim_items(seed = 1)
+  expect_equal(next_step(state(df = d))$page, "tab_scales")
+  scales <- list(A = names(d))
+  expect_match(next_step(state(df = d, latent_vars = scales))$title, "reliability")
+  expect_equal(next_step(state(df = d, latent_vars = scales, reliability_results = data.frame(x = 1)))$page, "tab_cfa")
+})
+
+test_that("next_step() sends a poorly fitting CFA back for inspection, a good one on to SEM", {
+  set.seed(2)
+  f <- rnorm(400)
+  d <- cbind(sim_items(f = f, prefix = "a"), sim_items(f = .2 * f + rnorm(400), prefix = "b"))
+  scales <- list(A = paste0("a", 1:4), B = paste0("b", 1:4))
+  good <- fit_cfa(build_model_string(scales), d, character(0), "ML", "listwise")
+  rv <- state(df = d, latent_vars = scales, reliability_results = data.frame(x = 1), cfa_fit = good,
+              cfa_model = build_model_string(scales), estimator = "ML", missing_choice = "listwise")
+  expect_equal(next_step(rv)$page, "tab_sem")
+  wrong <- list(A = c("a1", "a2", "b1", "b2"), B = c("a3", "a4", "b3", "b4"))   # items in the wrong scales
+  poor <- suppressWarnings(fit_cfa(build_model_string(wrong), d, character(0), "ML", "listwise"))
+  rv$cfa_fit <- poor
+  expect_match(next_step(rv)$title, "fits poorly")
+})
+
+# ── Stale results ─────────────────────────────────────────────────────────────
+
+test_that("a result becomes stale when the model, estimator or an item's level changes", {
+  rv <- state(df = data.frame(a1 = 1), latent_vars = list(A = c("a1", "a2")), cfa_model = "A =~ a1 + a2",
+              cfa_fit = structure(list(), class = "lavaan"))
+  rv$specs <- list(cfa = current_spec(rv, "cfa"))
+  expect_false(stale_analyses(rv)[["cfa"]])
+  expect_true(stale_analyses(modifyList(rv, list(estimator = "MLR")))[["cfa"]])
+  expect_true(stale_analyses(modifyList(rv, list(cfa_model = "A =~ a1 + a2\na1 ~~ a2")))[["cfa"]])
+  expect_true(stale_analyses(modifyList(rv, list(ordinal_cols = "a1")))[["cfa"]])
+  # Marking a column that is not an item does not matter.
+  expect_false(stale_analyses(modifyList(rv, list(ordinal_cols = "age")))[["cfa"]])
+  # Projects saved before specs existed: unknown, so not called stale.
+  expect_false(stale_analyses(modifyList(rv, list(specs = list())))[["cfa"]])
+})
+
+# ── Data readiness ────────────────────────────────────────────────────────────
+
+test_that("data_readiness() flags small samples, missing answers, constant and duplicated rows", {
+  set.seed(3)
+  d <- data.frame(q1 = sample(1:5, 80, TRUE), q2 = sample(1:5, 80, TRUE), same = 1, group = "a")
+  d$q1[1:30] <- NA
+  d <- rbind(d, d[50, ])
+  out <- data_readiness(d, ordinal_cols = c("q1", "q2"))
+  expect_equal(out$size$status, "attention")
+  expect_equal(out$missing$status, "attention")
+  expect_match(out$missing$detail, "q1")
+  expect_match(out$constant$detail, "same")
+  expect_match(out$text$title, "1 column is not numeric")
+  expect_null(out$duplicates)   # two short items: identical rows are expected by chance
+  wide <- as.data.frame(matrix(sample(1:5, 80 * 10, TRUE), 80))
+  wide <- rbind(wide, wide[7, ])
+  expect_match(data_readiness(wide)$duplicates$title, "1 row is an exact copy")
+})
+
+test_that("data_readiness() is quiet about a clean, large dataset", {
+  set.seed(4)
+  d <- sim_items(n = 500)
+  out <- data_readiness(d)
+  expect_true(all(vapply(out, `[[`, "", "status") == "ok"))
+  expect_named(out, c("size", "missing"))
+})
+
+test_that("data_readiness() names a rarely chosen answer option", {
+  d <- data.frame(q1 = c(rep(1:4, 50), 5, 5), q2 = rep(1:2, 101))
+  out <- data_readiness(d, ordinal_cols = c("q1", "q2"))
+  expect_match(out$sparse$detail, "q1")
+  expect_false(grepl("q2", out$sparse$detail))
+})
+
+# ── Settings ──────────────────────────────────────────────────────────────────
+
+test_that("recommend_settings() picks WLSMV for ordinal items and MLR with FIML for continuous ones", {
+  set.seed(5)
+  ord <- data.frame(a = sample(1:5, 200, TRUE), b = sample(1:5, 200, TRUE))
+  rec <- recommend_settings(ord, c("a", "b"), list(A = c("a", "b")))
+  expect_equal(c(rec$estimator, rec$missing), c("WLSMV", "pairwise"))
+  expect_match(rec$alternative, "five or more")
+  three <- data.frame(a = sample(1:3, 200, TRUE), b = sample(1:3, 200, TRUE))
+  expect_null(recommend_settings(three, c("a", "b"), list(A = c("a", "b")))$alternative)
+  cont <- sim_items()
+  cont$a1[1] <- NA
+  rec <- recommend_settings(cont, character(0), list(A = names(cont)))
+  expect_equal(c(rec$estimator, rec$missing), c("MLR", "fiml"))
+  expect_equal(recommend_settings(sim_items(seed = 1), character(0), list(A = paste0("a", 1:4)))$missing, "listwise")
+  expect_null(recommend_settings(cont, character(0), list()))
 })
 
 test_that("settings_conflict() catches every combination lavaan refuses, before fitting", {
@@ -48,6 +146,40 @@ test_that("a saturated model is called untestable, not good (3 items, 0 df)", {
   expect_equal(evaluate_fit(fi), "SATURATED")
   expect_match(explain_fit(fi)$headline, "cannot be tested")
   expect_match(interpret_fit(fi), "0 degrees of freedom")
+})
+
+test_that("explain_fit() reads each index and says what to do", {
+  good <- list(cfi = .97, tli = .96, rmsea = .04, rmsea_lower = .02, rmsea_upper = .06, srmr = .03,
+               srmr_label = "SRMR", chisq = 80, df = 50, pvalue = .01, converged = TRUE)
+  out <- explain_fit(good, n = 500)
+  expect_equal(out$status, "GOOD")
+  expect_length(out$points, 4)
+  expect_match(out$points[4], "unimportant")
+  poor <- modifyList(good, list(cfi = .85, rmsea = .11))
+  expect_match(explain_fit(poor)$action, "Do not interpret")
+  # Few degrees of freedom: RMSEA is imprecise, and the reader is told so.
+  expect_true(any(grepl("imprecise", explain_fit(modifyList(good, list(df = 2, rmsea = .10)))$points)))
+  expect_match(explain_fit(list(converged = FALSE))$headline, "did not settle")
+})
+
+test_that("explain_measurement() finds a weak item, a reversed item and overlapping factors", {
+  set.seed(8)
+  f <- rnorm(500); g <- .92 * f + sqrt(1 - .92^2) * rnorm(500)
+  d <- cbind(sim_items(f = f, loadings = c(.8, .75, .7, .2), prefix = "a"), sim_items(f = g, prefix = "b"))
+  d$a3 <- -d$a3
+  fit <- fit_cfa("A =~ a1 + a2 + a3 + a4\nB =~ b1 + b2 + b3 + b4", d, character(0), "ML", "listwise")
+  out <- explain_measurement(fit, c(a4 = "The bus is late"))
+  expect_match(out$weak$detail, "The bus is late")
+  expect_match(out$negative$detail, "a3")
+  expect_match(out$overlap$detail, "A and B")
+  expect_null(out$loadings)
+})
+
+test_that("explain_measurement() reports a clean model as clean", {
+  d <- sim_items(seed = 9)
+  out <- explain_measurement(fit_cfa("A =~ a1 + a2 + a3 + a4", d, character(0), "ML", "listwise"))
+  expect_named(out, "loadings")
+  expect_equal(out$loadings$status, "ok")
 })
 
 test_that("explain_paths() puts each path in words and flags a factor with no paths", {
