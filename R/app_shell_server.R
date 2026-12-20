@@ -40,57 +40,56 @@ app_shell_server <- function(server_env) {
     session$sendCustomMessage("scrollTop", list())
   }, ignoreInit = TRUE)
 
+  # Drives every when_flag()/unless_flag() block and page gate (www/js/sempathy.js).
+  observe(session$sendCustomMessage("appFlags", app_flags(rv)))
+
   output$sidebar_nav <- renderUI({
     active <- input$main_tabs %||% "tab_home"
-    state <- function(value) {
-      if (identical(value, "tab_home")) return("ready")
-      if (NAV_PAGES[[value]]$is_done(rv)) "done" else if (is.null(rv$df) && value != "tab_data") "locked" else "ready"
-    }
+    words <- c(done = "done", stale = "out of date", ready = "ready", locked = "needs an earlier step")
     nav_button <- function(value) {
-      page <- NAV_PAGES[[value]]
-      st   <- state(value)
+      page  <- NAV_PAGES[[value]]
+      state <- nav_state(rv, value)
       tags$button(
-        type = "button", class = paste("sem-nav-item", if (identical(active, value)) "active"),
-        `data-value` = value, `data-state` = st,
+        type = "button", class = paste("sem-nav-item", if (identical(active, value)) "active", paste0("is-", state)),
+        `data-value` = value, `data-state` = state,
         `aria-current` = if (identical(active, value)) "page" else NULL,
-        title = page$description,
+        title = if (state == "locked") PAGE_GATES[[value]]$title else page$description,
         onclick = sprintf("SEMpathy.go('%s')", value),
-        tags$span(class = "sem-nav-icon", page$icon),
-        tags$span(class = "sem-nav-label", page$label),
-        tags$span(class = paste("sem-status-dot", st), `aria-label` = st)
+        tags$span(class = "sem-nav-icon", `aria-hidden` = "true", page$icon),
+        tags$span(class = "sem-nav-label", page$label, if (isTRUE(page$optional)) tags$small("optional")),
+        if (state != "none") tagList(
+          tags$span(class = paste("sem-status-dot", state), `aria-hidden` = "true"),
+          tags$span(class = "visually-hidden", words[[state]]))
       )
     }
-    items <- lapply(seq_along(NAV_PAGE_ORDER), function(i) {
-      value <- NAV_PAGE_ORDER[i]
-      page  <- NAV_PAGES[[value]]
-      group_label <- page$group %||% "WORKSPACE"
-      prev_group  <- if (i == 1) NULL else (NAV_PAGES[[NAV_PAGE_ORDER[i - 1]]]$group %||% "WORKSPACE")
-      tagList(
-        if (i == 1 || !identical(group_label, prev_group)) div(class = "sem-nav-group-title", group_label),
-        nav_button(value)
-      )
-    })
-    tagList(items)
+    previous <- ""
+    tagList(lapply(NAV_PAGE_ORDER, function(value) {
+      group <- NAV_PAGES[[value]]$group %||% ""
+      heading <- if (nzchar(group) && !identical(group, previous)) div(class = "sem-nav-group-title", group)
+      previous <<- group
+      tagList(heading, nav_button(value))
+    }))
+  })
+
+  lapply(FLOW_PAGES, function(page) {
+    output[[paste0("footer_", page)]] <- renderUI(step_footer(rv, page))
   })
 
   output$context_bar <- renderUI({
     page <- NAV_PAGES[[input$main_tabs %||% "tab_home"]]$context_title %||% "SEMpathy"
-    dataset <- if (is.null(rv$df)) "No dataset loaded" else
-      sprintf("%s rows · %s variables", format(nrow(rv$df), big.mark = ","), ncol(rv$df))
+    dataset <- if (is.null(rv$df)) "No data yet" else
+      sprintf("%s people, %s columns%s", format(nrow(rv$df), big.mark = ","), ncol(rv$df),
+              if (!is.null(rv$example_key)) " (practice data)" else "")
     div(class = "sem-context-line", tags$span(class = "sem-context-page", page),
-        tags$span(class = "sem-context-sep", "·"), tags$span(class = "sem-context-data", dataset))
+        tags$span(class = "sem-context-data", dataset))
   })
 
   output$project_chip <- renderUI({
-    name <- rv$project_name %||% "Untitled analysis"
-    div(class = "sem-project-chip", tags$span(class = "sem-project-mark"),
-        tags$span(class = "sem-project-name", name))
-  })
-
-  output$autosave_indicator <- renderUI({
+    name <- rv$project_name %||% "Not saved as a project yet"
     when <- rv$last_autosaved
-    if (is.null(when)) return(span(class = "sem-save-status", "Autosave on"))
-    span(class = "sem-save-status", "Autosaved ", format(when, "%H:%M"))
+    div(class = "sem-project-chip",
+        tags$span(class = "sem-project-name", name),
+        tags$span(class = "sem-save-status", if (is.null(when)) "Autosave is on" else paste("Autosaved", format(when, "%H:%M"))))
   })
 
   }), envir = server_env)

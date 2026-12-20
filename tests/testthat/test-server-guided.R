@@ -101,6 +101,17 @@ test_that("practice data loads through the data module with readable scale names
   })
 })
 
+test_that("a reason typed in the method log is saved", {
+  rv <- shiny::reactiveValues(decision_log = list())
+  shiny::isolate(log_decision(rv, "CFA", "Added a ~~ b", "MI", needs_reason = TRUE))
+  shiny::testServer(server_trail, args = list(rv = rv), {
+    session$flushReact()
+    session$setInputs(reason_1 = "Same stem")
+    expect_equal(rv$decision_log[[1]]$reason, "Same stem")
+    expect_match(as.character(output$checklist_ui$html), "Changes made after seeing the data")
+  })
+})
+
 test_that("the page footer says why the next step is not available yet", {
   rv <- list(df = data.frame(a = 1), latent_vars = list(), decision_log = list(), specs = list(), exported = FALSE)
   footer <- as.character(step_footer(rv, "tab_scales"))

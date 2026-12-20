@@ -1,6 +1,6 @@
 # SEMpathy v4
 
-SEMpathy is a local Shiny workspace for the SEM workflow: prepare data and scales, assess measurement models, estimate structural paths, run follow-up analyses, and assemble publication-ready results.
+SEMpathy takes you from questionnaire answers to a structural equation model, and explains each step in plain language. It is built for students and researchers who are learning SEM: every page says what the step is for, recommends settings for your data, and reads your results back to you with what to do next.
 
 ## Start on Windows
 

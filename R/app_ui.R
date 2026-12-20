@@ -10,22 +10,36 @@ app_theme <- bslib::bs_theme(
   info = "#33526B",
   warning = "#A65A34",
   danger = "#A3443F",
-  base_font = bslib::font_collection(bslib::font_google("Public Sans"), "system-ui", "sans-serif"),
-  heading_font = bslib::font_collection(bslib::font_google("Newsreader"), "Georgia", "serif"),
-  code_font = bslib::font_collection(bslib::font_google("IBM Plex Mono"), "monospace"),
+  base_font = bslib::font_collection(bslib::font_google("Public Sans", wght = c(400, 500, 600, 700)), "system-ui", "sans-serif"),
+  heading_font = bslib::font_collection(bslib::font_google("Newsreader", wght = c(400, 500, 600)), "Georgia", "serif"),
+  code_font = bslib::font_collection(bslib::font_google("IBM Plex Mono", wght = c(400, 500)), "monospace"),
   `enable-rounded` = TRUE
 )
+
+# A page is shown once its inputs exist; until then it says what is missing and how to get it.
+page_panel <- function(value, content) {
+  gate <- PAGE_GATES[[value]]
+  flag <- paste0("open_", value)
+  footer <- if (value %in% FLOW_PAGES) uiOutput(paste0("footer_", value))
+  tabPanel(NAV_PAGES[[value]]$label, value = value,
+    if (is.null(gate)) tagList(content, footer)
+    else tagList(
+      unless_flag(flag, empty_state(gate$title, gate$text, go_button(gate$page, gate$cta, "btn-primary"))),
+      when_flag(flag, content, footer)))
+}
 
 workflow_pages_ui <- function() {
   div(class = "sem-page-host",
     tabsetPanel(id = "main_tabs", type = "tabs", selected = "tab_home",
-      tabPanel("Overview", value = "tab_home", homeUI()),
-      tabPanel("1 · Data", value = "tab_data", dataUI("data")),
-      tabPanel("2 · Scales", value = "tab_scales", scalesUI("scales")),
-      tabPanel("3 · CFA", value = "tab_cfa", cfaUI("cfa")),
-      tabPanel("4 · SEM", value = "tab_sem", semUI("sem")),
-      tabPanel("5 · Latent Moderation", value = "tab_moderation", moderationUI("moderation")),
-      tabPanel("6 · Export", value = "tab_export", exportUI("export"))
+      page_panel("tab_home", homeUI()),
+      page_panel("tab_data", dataUI("data")),
+      page_panel("tab_scales", scalesUI("scales")),
+      page_panel("tab_cfa", cfaUI("cfa")),
+      page_panel("tab_sem", semUI("sem")),
+      page_panel("tab_moderation", moderationUI("moderation")),
+      page_panel("tab_export", exportUI("export")),
+      page_panel("tab_trail", trailUI("trail")),
+      page_panel("tab_learn", learnUI("learn"))
     )
   )
 }
