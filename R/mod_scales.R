@@ -6,56 +6,44 @@ scalesUI <- function(id) {
   tagList(
     tabsetPanel(id = ns("scales_tabs"), type = "pills",
 
-      tabPanel("Scales & reliability", value = "tab_scales_main",
-        div(class = "sem-step-intro",
-          span(class = "sem-eyebrow", "STEP 02 · DEFINE MEASURES"),
-          h3("Build and review your measures"),
-          p("Confirm detected groups, add custom latent variables, and inspect reliability before modeling.")
-        ),
-        fluidRow(
-          column(4,
-            div(class = "sem-card scale-actions-card",
-              h4("Confirm and calculate"),
-              p(class = "hint", "Confirm applies your scale choices and reverse coding."),
-              actionButton(ns("confirm_scales_btn"), "Confirm scales", class = "btn-primary btn-block"),
-              hr(),
-              h5("Reliability method"),
-              radioButtons(ns("reliability_type"), NULL,
-                choices = c("Alpha" = "alpha", "Omega" = "omega", "Both" = "both"),
-                selected = "both", inline = TRUE
-              ),
-              actionButton(ns("calc_reliability_btn"), "Calculate reliability", class = "btn-info btn-block"),
-              div(class = "scale-next-actions",
-                actionButton(ns("goto_totals_btn"), "Compute totals", class = "btn-default btn-sm"),
-                actionButton(ns("goto_cfa_from_scales_btn"), "Go to CFA", class = "btn-default btn-sm")
-              )
-            )
+      tabPanel("Scales and reliability", value = "tab_scales_main",
+        div(class = "sem-rail-layout",
+          div(class = "sem-rail-main",
+            uiOutput(ns("reverse_coding_ui")),
+            div(class = "sem-card scale-config-card",
+              h2("Scales found in your data"),
+              p(class = "hint", "Columns that share a name, such as SUP1 to SUP4, are grouped. Open a scale to rename it or remove items."),
+              uiOutput(ns("lv_accordion_ui")),
+              tags$details(class = "sem-inline-details",
+                tags$summary("Add a scale that was not found"),
+                p(class = "hint", "Use this when the questions of a scale do not share a name."),
+                textInput(ns("custom_lv_name"), "Name of the scale", placeholder = "e.g. Depression"),
+                uiOutput(ns("custom_lv_items_ui")),
+                actionButton(ns("add_custom_lv_btn"), "Add this scale", class = "btn-outline-primary"))
+            ),
+            uiOutput(ns("custom_lv_list_ui")),
+            uiOutput(ns("reliability_results_ui"))
           ),
-          column(8,
-            div(class = "sem-card custom-lv-builder",
-              div(class = "sem-card-heading",
-                div(h4("Create a custom latent variable"),
-                  p(class = "hint", "Name the measure, then search and select its items. The add button stays with the form.")),
-                tags$span(class = "sem-step-badge", "Custom")
-              ),
-              textInput(ns("custom_lv_name"), "Latent variable name", placeholder = "e.g. Depression"),
-              uiOutput(ns("custom_lv_items_ui")),
-              actionButton(ns("add_custom_lv_btn"), "Add latent variable", class = "btn-primary"),
-              tags$small(class = "hint custom-lv-name-note",
-                "Names are converted to lavaan-safe IDs when needed; your item labels remain unchanged.")
-            )
+          tags$aside(class = "sem-rail",
+            div(class = "sem-card",
+              h2("Confirm"),
+              p(class = "hint", "Applies your choices and any reverse coding. Your original file is never changed, and you can confirm again at any time."),
+              actionButton(ns("confirm_scales_btn"), "Confirm scales", class = "btn-primary btn-block")),
+            when_flag("has_scales",
+              div(class = "sem-card",
+                h2("Check reliability"),
+                radioButtons(ns("reliability_type"), "Coefficient",
+                  choices = c("Both" = "both", "Omega" = "omega", "Alpha" = "alpha"), selected = "both", inline = TRUE),
+                actionButton(ns("calc_reliability_btn"), "Calculate reliability", class = "btn-outline-primary btn-block"),
+                tags$hr(),
+                p(class = "hint", "Optional, for other software or simple analyses:"),
+                actionButton(ns("goto_totals_btn"), "Compute scale scores", class = "btn-link"))),
+            guide("What makes a good scale?",
+              p("Its questions ask about one thing, in different words. Three is the practical minimum, because with fewer the model cannot be tested on its own."),
+              p("Reliability near .70 is often called acceptable, but a very high value can also mean the questions are near copies of each other."),
+              refs = "mcneish")
           )
-        ),
-        uiOutput(ns("reverse_coding_ui")),
-        div(class = "sem-card scale-config-card",
-          div(class = "sem-card-heading",
-            div(h4("Detected scales"), p(class = "hint", "Review items, rename factors, or exclude groups before confirming.")),
-            tags$span(class = "sem-step-badge", "Review")
-          ),
-          uiOutput(ns("lv_accordion_ui"))
-        ),
-        uiOutput(ns("custom_lv_list_ui")),
-        uiOutput(ns("reliability_results_ui"))
+        )
       ),
 
       tabPanel("Scale scores", value = "tab_scales_totals",

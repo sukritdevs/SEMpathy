@@ -27,6 +27,20 @@ server_export <- function(id, rv) {
     }))
   })
 
+  # Said here, next to the download, because this is the last chance to act on it.
+  output$export_warnings_ui <- renderUI({
+    stale <- names(which(stale_analyses(rv)))
+    open_reasons <- length(unexplained_decisions(rv))
+    names_of <- c(cfa = "the joint CFA", sem = "the structural model", mediation = "mediation", moderation = "moderation")
+    finding_list(list(
+      if (length(stale)) finding("attention", "Some results are out of date",
+        sprintf("The model or settings changed after %s was run. The report would mix old and new.", paste(names_of[stale], collapse = " and ")),
+        "Run it again before you download."),
+      if (open_reasons) finding("attention", sprintf("%d change%s to the model without a reason", open_reasons, if (open_reasons == 1) "" else "s"),
+        "Reviewers will ask why.", "Add your reason in the method log."),
+      if (!is.null(rv$example_key)) finding("info", "This is practice data", "The people in it are simulated, so nothing here is a research finding.")))
+  })
+
   build_export_bundle <- function(snapshot) {
     out_dir <- tempfile("sempathy_results_")
     dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
@@ -101,15 +115,17 @@ server_export <- function(id, rv) {
         modsem_result = snapshot$modsem_result, med_result = snapshot$med_result,
         multipath_result = snapshot$multipath_result, slopes_result = snapshot$simple_slopes,
         jn_result = snapshot$jn_result, invariance_result = snapshot$invariance_result,
-        diagram_settings = diagram_settings_from_input(input, "sem"),
+        diagram_settings = diagram("sem"),
         variable_labels = snapshot$variable_labels
       ))
     }
     if (!is.null(snapshot$dim_compare)) {
       run_component("dimensionality", generate_dimensionality_output_dir(
-        snapshot$dim_compare, diagram_settings_from_input(input, "dim"), snapshot$variable_labels
+        snapshot$dim_compare, diagram("dim"), snapshot$variable_labels
       ))
     }
+    if (length(snapshot$decision_log))
+      utils::write.csv(decision_log_df(snapshot), file.path(out_dir, "method_log.csv"), row.names = FALSE, fileEncoding = "UTF-8")
     tryCatch(writeLines(generate_replication_script(snapshot), file.path(out_dir, "replication_script.R")),
       error = function(e) issues <<- c(issues, paste("Replication script:", conditionMessage(e))))
     if (requireNamespace("officer", quietly = TRUE) && requireNamespace("flextable", quietly = TRUE)) {
@@ -139,6 +155,7 @@ server_export <- function(id, rv) {
   output$download_results <- downloadHandler(
     filename = function() paste0("sempathy_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
     content = function(file) {
+      rv$exported <- TRUE
       req(rv$df)
       out_dir <- NULL
       tryCatch({
@@ -164,6 +181,7 @@ server_export <- function(id, rv) {
   output$download_replication_script <- downloadHandler(
     filename = function() paste0("sempathy_replication_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".R"),
     content = function(file) {
+      rv$exported <- TRUE
       tryCatch(writeLines(generate_replication_script(reactiveValuesToList(rv)), file), error = function(e) {
         showNotification(paste("Replication script export failed:", e$message), type = "error", duration = 30)
         stop(e)
@@ -174,6 +192,7 @@ server_export <- function(id, rv) {
   output$download_apa_report <- downloadHandler(
     filename = function() paste0("sempathy_apa_report_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".docx"),
     content = function(file) {
+      rv$exported <- TRUE
       req(rv$df)
       if (!requireNamespace("officer", quietly = TRUE) || !requireNamespace("flextable", quietly = TRUE))
         stop("The APA report requires the officer and flextable packages.")
