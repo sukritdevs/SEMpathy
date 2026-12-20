@@ -2,7 +2,7 @@
 # planted in data-raw/generate_examples.R come back out of the app's own functions.
 
 test_that("every practice dataset loads with readable labels and detected scales", {
-  for (key in names(EXAMPLES)) {
+  for (key in names(Filter(function(e) is.null(e$track), EXAMPLES))) {
     imported <- load_example(key)
     expect_gt(nrow(imported$df), 300)
     expect_true(all(names(EXAMPLES[[key]]$labels) %in% names(imported$df)), info = key)

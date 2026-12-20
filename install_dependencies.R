@@ -24,3 +24,12 @@ if (length(failed)) {
   stop("These packages are still unavailable: ", paste(failed, collapse = ", "), call. = FALSE)
 }
 message("Dependency setup is complete.")
+
+# Optional: the Change over time page. psychonetrics draws panel networks; mlts runs dynamic
+# SEM with the Stan sampler. SEMpathy works without them and says how to add them.
+optional <- c("psychonetrics", "mlts", "callr")
+missing_optional <- optional[!vapply(optional, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing_optional)) {
+  message("Installing optional packages for Change over time: ", paste(missing_optional, collapse = ", "))
+  tryCatch(install.packages(missing_optional), error = function(e) message("Optional packages could not be installed: ", conditionMessage(e)))
+}

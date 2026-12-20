@@ -5,6 +5,7 @@ server_data <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
   reset_analysis_state <- function() {
     rv$decision_log <- list(); rv$specs <- list(); rv$example_key <- NULL; rv$exported <- FALSE
+    rv$lon <- NULL; rv$panel_result <- NULL; rv$panel_net <- NULL; rv$dsem_result <- NULL
     defaults <- list(
       latent_vars = list(), lv_parents = list(), factor_fits = list(), factor_extras = list(),
       cfa_fit = NULL, cfa_extra = character(0), cfa_model = "",
@@ -70,7 +71,7 @@ server_data <- function(id, rv) {
     imported <- tryCatch(load_example(key), error = function(e) { showNotification(e$message, type = "error"); NULL })
     if (is.null(imported)) return()
     use_dataset(imported, paste("the practice dataset", dQuote(EXAMPLES[[key]]$title, FALSE)), key)
-    goto_page(rv, "tab_data")
+    goto_page(rv, if (identical(EXAMPLES[[key]]$track, "longitudinal")) "tab_longitudinal" else "tab_data")
   })
 
   output$data_readiness_ui <- renderUI({

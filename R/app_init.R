@@ -171,6 +171,7 @@ make_session_list <- function(rv, include_data = TRUE) {
     saved$model_registry <- lapply(saved$model_registry, function(e) { e$fit <- NULL; e })
   }
   if (!is.null(saved$dim_compare)) saved$dim_compare$fits <- NULL
+  saved$dsem_running <- NULL   # a background run does not survive a restart
   saved
 }
 
@@ -179,7 +180,7 @@ make_session_list <- function(rv, include_data = TRUE) {
 # structures inside app_shell_server.R's renderUI blocks (a nav_button() call
 # per page, plus an entirely separate switch() for the context-bar title) that
 # had to be kept in sync by hand whenever a page's identity changed.
-NAV_PAGE_ORDER <- c("tab_home", "tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_export", "tab_trail", "tab_learn")
+NAV_PAGE_ORDER <- c("tab_home", "tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_longitudinal", "tab_export", "tab_trail", "tab_learn")
 NAV_PAGES <- list(
   tab_home = list(
     group = NULL, label = "Overview", icon = "⌂",
@@ -218,6 +219,12 @@ NAV_PAGES <- list(
     optional = TRUE,
     is_done = function(rv) !is.null(rv$modsem_result) || !is.null(rv$multipath_result)
   ),
+  tab_longitudinal = list(
+    group = "OVER TIME", label = "Change over time", icon = "\u21bb",
+    description = "Panel data (RI-CLPM, panel networks) and diary data (DSEM)",
+    context_title = "Change over time", optional = TRUE,
+    is_done = function(rv) !is.null(rv$panel_result) || !is.null(rv$panel_net) || !is.null(rv$dsem_result)
+  ),
   tab_export = list(
     group = "WRITE UP", label = "Report", icon = "6",
     description = "Write up results and save analysis files",
@@ -244,6 +251,7 @@ nav_state <- function(rv, page) {
   if (page == "tab_home" || isTRUE(entry$reference)) return("none")
   if (!isTRUE(app_flags(rv)[[paste0("open_", page)]])) return("locked")
   key <- c(tab_cfa = "cfa", tab_sem = "sem", tab_moderation = "moderation")[page]
+  if (page == "tab_longitudinal" && isTRUE(rv$dsem_running)) return("ready")
   if (!is.na(key) && stale_analyses(rv)[[key]]) return("stale")
   if (isTRUE(entry$is_done(rv))) "done" else "ready"
 }
