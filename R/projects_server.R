@@ -80,7 +80,24 @@ projects_server <- function(server_env) {
     name <- trimws(input$project_name_input %||% "")
     if (!nzchar(name)) {
       showNotification("Enter a project name first.", type = "warning", duration = 4)
+    } else if (project_name_taken(name, rv$project_name)) {
+      session$userData$pending_project_save <- name
+      showModal(modalDialog(
+        title = "Replace the other project?",
+        p("A different project is already called ", tags$strong(name), ". Replacing it cannot be undone."),
+        footer = tagList(actionButton("save_project_rename", "Choose another name", class = "btn-primary"),
+                         actionButton("save_project_replace", "Replace it", class = "btn-outline-danger")),
+        easyClose = TRUE))
     } else if (isTRUE(save_named_project(name))) {
+      removeModal()
+      showNotification(sprintf('Saved "%s".', name), type = "message", duration = 4)
+    }
+  }, ignoreInit = TRUE)
+  observeEvent(input$save_project_rename, show_save_project_modal(), ignoreInit = TRUE)
+  observeEvent(input$save_project_replace, {
+    name <- session$userData$pending_project_save
+    session$userData$pending_project_save <- NULL
+    if (isTRUE(save_named_project(name))) {
       removeModal()
       showNotification(sprintf('Saved "%s".', name), type = "message", duration = 4)
     }

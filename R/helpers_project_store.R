@@ -26,6 +26,11 @@ read_project_manifest <- function(dir = project_store_dir()) {
   }, error = function(e) empty)
 }
 
+# TRUE when saving as `name` would overwrite a project other than the open one.
+project_name_taken <- function(name, current = NULL, dir = project_store_dir()) {
+  name %in% read_project_manifest(dir)$Name && !identical(name, current)
+}
+
 list_saved_projects <- function(dir = project_store_dir()) read_project_manifest(dir)
 
 save_project_snapshot <- function(snapshot, name, dir = project_store_dir()) {

@@ -1,4 +1,5 @@
 #' @include helpers_project_store.R
+#' @include mod_data.R
 NULL
 
 home_server <- function(server_env) {

@@ -4,6 +4,7 @@ NULL
 server_data <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
   reset_analysis_state <- function() {
+    rv$decision_log <- list(); rv$specs <- list(); rv$example_key <- NULL; rv$exported <- FALSE
     defaults <- list(
       latent_vars = list(), lv_parents = list(), factor_fits = list(), factor_extras = list(),
       cfa_fit = NULL, cfa_extra = character(0), cfa_model = "",
@@ -203,11 +204,6 @@ server_data <- function(id, rv) {
   # both the button AND its target tabset (see the Phase C cross-module
   # reference audit). Cross-module top-level page navigation goes through
   # goto_page(rv, "tab_x"), consumed by one observer in app_server().
-
-  observeEvent(input$confirm_data_btn, {
-    req(rv$df)
-    goto_page(rv, "tab_scales")
-  })
 
   })
 }

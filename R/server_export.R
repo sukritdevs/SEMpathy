@@ -84,20 +84,13 @@ server_export <- function(id, rv) {
       if ("Variable" %in% names(norm)) norm$Variable <- display_variable_labels(norm$Variable, snapshot$variable_labels)
       utils::write.csv(norm, file.path(out_dir, "normality_checks.csv"), row.names = FALSE)
     }
-    # diagram_settings_from_input(input, "cfa"/"sem"/"dim") below reads THIS
-    # module's own (export's) input proxy, which cannot see the CFA/SEM/
-    # Dimensionality modules' own namespaced diagram-setting inputs now that
-    # each is a real module — every diagram_settings_from_input() call here
-    # returns its built-in defaults instead of erroring (its own %||% fallback
-    # per field). Net effect: exported diagrams always use default layout/
-    # sizing rather than mirroring whatever a user customized live on those
-    # tabs. Acceptable for now (cosmetic-only); a real fix would have each
-    # module publish its own current diagram settings onto rv.
+    # Published by the CFA, SEM and Dimensionality modules, so files match the screen.
+    diagram <- function(prefix) snapshot$diagram_settings[[prefix]] %||% diagram_settings_from_input(list(), prefix)
     if (!is.null(snapshot$cfa_fit)) {
       run_component("cfa", generate_cfa_output_dir(
         snapshot$cfa_fit, snapshot$latent_vars, snapshot$cfa_extra %||% character(0),
         snapshot$estimator %||% "WLSMV", snapshot$missing_choice %||% "pairwise",
-        diagram_settings_from_input(input, "cfa"), snapshot$variable_labels
+        diagram("cfa"), snapshot$variable_labels
       ))
     }
     if (!is.null(snapshot$sem_fit)) {

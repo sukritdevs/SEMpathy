@@ -1,7 +1,7 @@
 required_packages <- c(
   "golem", "pkgload", "shiny", "bslib", "DT", "lavaan", "semPlot", "modsem",
   "readr", "readxl", "nortest", "psych", "semTools", "ggplot2", "dplyr",
-  "officer", "flextable", "zip"
+  "officer", "flextable", "zip", "jsonlite"
 )
 
 current_cran_repo <- getOption("repos")["CRAN"]
