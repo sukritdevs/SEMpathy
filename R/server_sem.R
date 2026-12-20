@@ -414,18 +414,18 @@ server_sem <- function(id, rv) {
     paths <- rv$med_paths
     if (length(paths) == 0)
       return(tags$small(class = "hint", "No mediation paths defined yet."))
-    tagList(
-      tags$b("Defined chains:"),
+    div(class = "sem-chain-list",
+      tags$b("Your chains"),
       tagList(lapply(paths, function(p) {
         ptype <- if (!is.null(p$type)) p$type else "simple"
         label <- if (ptype == "simple") {
-          sprintf("Simple: %s -> %s -> %s", p$x, p$m, p$y)
+          sprintf("%s \u2192 %s \u2192 %s", p$x, p$m, p$y)
         } else if (ptype == "parallel") {
-          sprintf("Parallel: %s -> {%s} -> %s", p$x, paste(p$ms, collapse=", "), p$y)
+          sprintf("%s \u2192 (%s) \u2192 %s", p$x, paste(p$ms, collapse=", "), p$y)
         } else if (ptype == "serial") {
-          sprintf("Serial: %s -> %s -> %s -> %s", p$x, p$m1, p$m2, p$y)
+          sprintf("%s \u2192 %s \u2192 %s \u2192 %s", p$x, p$m1, p$m2, p$y)
         } else "Unknown"
-        div(style = "font-family:monospace; font-size:12px; padding:2px 0;", label)
+        div(label)
       }))
     )
   })
@@ -488,6 +488,11 @@ server_sem <- function(id, rv) {
       style_sig("Sig")
   })
 
+  observe({
+    settings <- diagram_settings_from_input(input, "sem")
+    isolate(rv$diagram_settings <- utils::modifyList(rv$diagram_settings %||% list(), list(sem = settings)))
+  })
+
   output$sem_path_diagram <- renderPlot({
     req(rv$sem_fit)
     tryCatch(draw_sem_diagram(rv$sem_fit, diagram_settings_from_input(input, "sem"),
@@ -495,8 +500,6 @@ server_sem <- function(id, rv) {
       plot.new(); text(0.5, 0.5, paste("Diagram error:", e$message), cex = 0.9)
     })
   }, height = 680, res = 100)
-
-  observeEvent(input$proceed_to_mod_btn, { goto_page(rv, "tab_moderation") })
 
   # See the identical comment in server_cfa.R: reactively mirrors shared rv
   # state into this module's own UI instead of letting server_data.R's

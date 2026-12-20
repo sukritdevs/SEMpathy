@@ -1840,6 +1840,43 @@ plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
 #   type = "serial": list(type="serial", x, m1, m2, y)
 #
 # For backward compatibility: old-style list(x, m, y) treated as simple.
+# The measurement model of `factors` only. A factor left in the model without any path is an
+# exogenous variable that may relate to the outcome only through the predictors, which
+# distorts the paths being tested (a total effect of .60 came out as .76 in one check).
+# Returns the model unchanged if it cannot be reduced safely.
+keep_factors <- function(cfa_model, factors) {
+  lines <- trimws(unlist(strsplit(gsub("[#!][^\n]*", "", cfa_model), "[\n;]")))
+  lines <- lines[nzchar(lines)]
+  # Join statements that run over several lines ("F =~ a +" / "b").
+  joined <- character(0)
+  for (line in lines) {
+    if (length(joined) && (grepl("[+~*]$", joined[length(joined)]) || grepl("^\\+", line)))
+      joined[length(joined)] <- paste(joined[length(joined)], line)
+    else joined <- c(joined, line)
+  }
+  lhs <- trimws(sub("(=~|~~|~|:=|==|<|>).*", "", joined))
+  measures <- grepl("=~", joined)
+  terms <- function(x) {
+    right <- trimws(unlist(strsplit(sub("^[^~]*~~?", "", x), "+", fixed = TRUE)))
+    trimws(sub(".*\\*", "", right))
+  }
+  # A higher-order factor needs the factors below it.
+  repeat {
+    below <- unlist(lapply(joined[measures & lhs %in% factors], terms))
+    more <- setdiff(intersect(below, lhs[measures]), factors)
+    if (!length(more)) break
+    factors <- c(factors, more)
+  }
+  if (!any(measures) || all(lhs[measures] %in% factors)) return(cfa_model)
+  known <- c(factors, unlist(lapply(joined[measures & lhs %in% factors], terms)))
+  keep <- ifelse(measures, lhs %in% factors,
+    vapply(seq_along(joined), function(i) lhs[i] %in% known && all(terms(joined[i]) %in% known), logical(1)))
+  reduced <- paste(joined[keep], collapse = "\n")
+  valid <- tryCatch(setequal(lavaan::lavNames(lavaan::lavaanify(reduced), "lv"), intersect(factors, lhs[measures])),
+                    error = function(e) FALSE)
+  if (valid) reduced else cfa_model
+}
+
 run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_method,
                                med_paths, n_bootstrap = 200, use_bootstrap = TRUE) {
   if (length(med_paths) == 0) return(list(error = "No mediation paths defined."))
@@ -1941,7 +1978,11 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
   }
 
   struct <- paste(unique(c(a_lines, b_lines, def_lines)), collapse = "\n")
-  full   <- paste(c(cfa_model, struct), collapse = "\n")
+  used    <- unique(unlist(lapply(med_paths, function(p) c(p$x, p$m, p$ms, p$m1, p$m2, p$y))))
+  reduced <- keep_factors(cfa_model, used)
+  latents <- function(model) lavaan::lavNames(lavaan::lavaanify(model), "lv")
+  left_out <- tryCatch(setdiff(latents(cfa_model), latents(reduced)), error = function(e) character(0))
+  full   <- paste(c(reduced, struct), collapse = "\n")
 
   tryCatch({
     if (use_bootstrap) {
@@ -1976,7 +2017,7 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
       Sig      = sapply(ind_rows$pvalue, sig_stars),
       check.names = FALSE, stringsAsFactors = FALSE
     )
-    list(fit = fit, table = tbl, model_string = full,
+    list(fit = fit, table = tbl, model_string = full, left_out = left_out,
          estimator_note = estimator_note, use_bootstrap = use_bootstrap)
   }, error = function(e) list(error = e$message))
 }
@@ -2022,7 +2063,7 @@ test_moderated_path <- function(cfa_model, df, ordinal_cols, y_var, x_var, w_var
   # Build minimal structural model: x -> y with w as moderator
   interaction_term <- paste0(x_var, ":", w_var)
   struct_line <- sprintf("%s ~ %s + %s + %s", y_var, x_var, w_var, interaction_term)
-  model_string <- paste(c(cfa_model, struct_line), collapse = "\n")
+  model_string <- paste(c(keep_factors(cfa_model, c(y_var, x_var, w_var)), struct_line), collapse = "\n")
 
   result <- run_modsem(model_string, df, modsem_method, nodes)
 

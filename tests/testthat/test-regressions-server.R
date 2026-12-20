@@ -1,3 +1,17 @@
+# One test per defect found in the 2026-12-14 testing pass. Each states what used to
+# happen; all use simulated data with a known answer.
+# Split over three files (with helper-regressions.R) only so that they can run side by side.
+
+test_that("the normality table renders (styling used the pre-rename column names)", {
+  set.seed(1)
+  rv <- shiny::reactiveValues(df = data.frame(a = rnorm(100), b = rnorm(100)), variable_labels = character(0),
+                              latent_vars = list(), custom_lvs = list(), hidden_vars = character(0),
+                              lv_expanded = character(0), totals_added = character(0))
+  shiny::testServer(server_scales, args = list(rv = rv), {
+    session$setInputs(desc_vars = c("a", "b"), run_desc_btn = 1)
+    expect_no_error(output$normality_table)
+  })
+})
 
 test_that("a second 'Confirm Scales' keeps reverse-coded items reversed", {
   set.seed(1); f <- rnorm(300)

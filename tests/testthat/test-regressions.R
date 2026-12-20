@@ -1,33 +1,10 @@
 # One test per defect found in the 2026-12-14 testing pass. Each states what used to
 # happen; all use simulated data with a known answer.
-
-# Ordinal items on one factor; `dif` shifts items 1-2 in group b, `mean_diff` shifts the factor.
-sim_dif <- function(dif = 0, mean_diff = 0, n = 800, seed = 5) {
-  set.seed(seed)
-  g <- rep(c("a", "b"), each = n)
-  f <- rnorm(2 * n) + ifelse(g == "b", mean_diff, 0)
-  d <- as.data.frame(sapply(c(.8, .75, .7, .65, .7, .75), function(l) l * f + rnorm(2 * n, sd = sqrt(1 - l^2))))
-  names(d) <- paste0("x", 1:6)
-  d$x1 <- d$x1 + ifelse(g == "b", dif, 0)
-  d$x2 <- d$x2 + ifelse(g == "b", dif, 0)
-  d[] <- lapply(d, function(v) as.integer(cut(v, c(-Inf, -.8, 0, .8, 1.6, Inf))))
-  d$g <- g
-  d
-}
-run_inv <- function(d) suppressWarnings(run_invariance_tests(
-  "F =~ x1+x2+x3+x4+x5+x6", d, "g", paste0("x", 1:6), "WLSMV", "listwise"))
+# Split over three files (with helper-regressions.R) only so that they can run side by side.
 
 test_that("ordinal invariance rejects scalar invariance for biased items (was reported as Strict)", {
   summ <- suppressWarnings(summarise_invariance(run_inv(sim_dif(dif = 1, mean_diff = .3))))
   expect_equal(interpret_invariance(summ$diff_table)$supported, "Metric")
-})
-
-test_that("ordinal invariance still passes when only the latent mean differs", {
-  inv <- run_inv(sim_dif(mean_diff = .8))
-  summ <- suppressWarnings(summarise_invariance(inv))
-  expect_equal(interpret_invariance(summ$diff_table)$supported, "Strict")
-  pt <- lavaan::parTable(inv$scalar)
-  expect_gt(pt$est[pt$op == "~1" & pt$lhs == "F" & pt$group == 2], .5)
 })
 
 test_that("ordinal invariance steps fit for binary and three-category items", {

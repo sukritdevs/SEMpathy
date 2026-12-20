@@ -1,6 +1,15 @@
-#' @include app_init.R
 #' @include mod_dimensionality.R
 NULL
+
+# Radio buttons whose options explain themselves: list(value = c("Label", "when to use it")).
+described_radio <- function(inputId, label, options, selected) {
+  radioButtons(inputId, label, selected = selected, width = "100%",
+    choiceValues = names(options),
+    choiceNames = lapply(unname(options), function(o)
+      span(class = "sem-option", tags$strong(o[[1]]), span(class = "sem-option-text", o[[2]]))))
+}
+
+LOADINGS_HINT <- "Beta is the standardised loading: how strongly the item reflects its factor. .70 or more is strong, .40 to .69 moderate. Stars: *** p < .001, ** p < .01, * p < .05."
 
 cfaUI <- function(id) {
   ns <- NS(id)
@@ -212,60 +221,8 @@ cfaUI <- function(id) {
         )
       ),
 
-      # ── Tab 3④: CFA-level Invariance ──────────────────────────────────────
-      tabPanel("④ Invariance",
-        br(),
-        fluidRow(
-          column(4,
-            wellPanel(
-              h5("Settings"),
-              selectInput(ns("cfa_inv_group_var"), "Grouping variable:",
-                          choices = character(0)),
-              radioButtons(ns("cfa_inv_scope"), "Test model:",
-                           choices = c("Joint CFA"   = "joint",
-                                       "Per-factor"  = "factor"),
-                           selected = "joint"),
-              conditionalPanel(sprintf("input['%s'] == 'factor'", ns("cfa_inv_scope")),
-                uiOutput(ns("cfa_inv_factor_ui"))
-              ),
-              br(),
-              actionButton(ns("run_cfa_inv_btn"), "Run Invariance Tests",
-                           class = "btn-info btn-block"),
-              br(),
-              tags$p(class = "hint",
-                "Tests: Configural → Metric → Scalar → Strict.",
-                " For continuous indicators, each step adds equality constraints (loadings, then",
-                " intercepts, then residuals). For ordinal/categorical indicators, Scalar constrains",
-                " thresholds instead of intercepts, and Strict switches to 'theta' parameterization so",
-                " residual variances are meaningfully constrained ",
-                tags$a(href = "https://doi.org/10.1080/10705511.2019.1602776", target = "_blank",
-                       style = "color:inherit;", "(Svetina, Rutkowski, & Rutkowski, 2020)"),
-                ". Δχ² and ΔCFI determine the highest supportable level.")
-            )
-          ),
-          column(8,
-            h5("Fit indices by model:"),
-            DTOutput(ns("cfa_inv_fit_table")),
-            br(),
-            h5("Difference tests:"),
-            tags$p(class = "hint",
-              "Primary criterion: a CFI drop of more than .01 = non-invariance (chi-sq is sensitive to N and should not be used as the sole criterion).",
-              " Failed steps highlighted in yellow — steps following a failure cannot be interpreted.",
-              "  Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-            DTOutput(ns("cfa_inv_diff_table")),
-            br(),
-            h5("Interpretation:"),
-            uiOutput(ns("cfa_inv_interpret_ui")),
-            br(),
-            uiOutput(ns("cfa_struct_compare_ui"))
-          )
-        )
-      ),
-
-      # ── Tab 3⑤: Dimensionality / model comparison — its own real module ────
-      tabPanel("⑤ Dimensionality", value = "cfa_dimensionality",
-        dimensionalityUI(ns("dim"))
-      )
+      tabPanel("Dimensionality", value = "cfa_dimensionality",
+        dimensionalityUI(ns("dim")))
     )
   )
 }

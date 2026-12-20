@@ -1,9 +1,7 @@
-/* SEMpathy visual system — "instrument panel": the vocabulary of a structural
-   equation model itself (boxes for observed variables, ellipses for latent
-   constructs, arrows for paths) grounds the palette and structure below,
-   rather than a generic SaaS look. Hairline rules replace soft drop-shadow
-   cards; shadow is reserved for genuinely floating elements (modals). */
-@import url('https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap');
+/* SEMpathy visual system. The vocabulary of a structural equation model (boxes for observed
+   variables, ellipses for latent ones, arrows for paths) grounds the palette and shapes.
+   Hairlines instead of shadows; shadow is kept for things that really float (modals).
+   Fonts are supplied by bslib (R/app_ui.R). Nothing a person has to read is under 12px. */
 
 :root {
   --sem-ink: #1a1f2b;

@@ -490,14 +490,6 @@ server_cfa <- function(id, rv) {
     content  = cfa_download_handler
   )
 
-  observeEvent(input$proceed_to_sem_btn, {
-    req(rv$cfa_fit)
-    rv$sem_model <- rv$cfa_model
-    rv$sem_extra <- character(0)
-    rv$gui_paths <- character(0)  # SEM's own module reactively clears its "sem_paths" textarea from this
-    goto_page(rv, "tab_sem")
-  })
-
   # This button lives on mod_cfa.R's "Configure" tab and targets mod_cfa.R's own
   # "cfa_phase_tabs" pill-set — same module both sides, so a direct
   # updateTabsetPanel() is fine (moved here from server_data.R, which had no
