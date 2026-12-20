@@ -142,8 +142,9 @@ details.sem-card > :last-child:not(summary) { margin-bottom: 18px; }
 .form-control:focus, .selectize-input.focus { border-color: var(--sem-brand); box-shadow: 0 0 0 3px rgba(51,82,107,.16); }
 .control-label { font-size: 13.5px; font-weight: 600; margin-bottom: 4px; }
 .form-group { margin-bottom: 14px; }
-.sem-settings-grid .shiny-options-group label { display: flex; gap: 10px; }
-.sem-settings-grid .shiny-options-group input { flex: none; margin: 3px 0 0; }
+.shiny-options-group label:has(.sem-option) { display: flex; gap: 10px; }
+.shiny-options-group label:has(.sem-option) input { flex: none; margin: 3px 0 0; }
+.shiny-options-group .radio:has(.sem-option) { margin-bottom: 8px; }
 .sem-option { display: flex; flex-direction: column; }
 .sem-option strong { font-weight: 600; }
 .sem-option-text { color: var(--sem-muted); font-size: 13px; line-height: 1.45; }

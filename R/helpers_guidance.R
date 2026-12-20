@@ -46,6 +46,9 @@ PAGE_GATES <- list(
   tab_moderation = list(title = "Fit your measurement model first",
     text = "Moderation asks whether one construct changes the effect of another. It builds on your joint CFA.",
     page = "tab_cfa", cta = "Go to CFA"),
+  tab_longitudinal = list(title = "Bring in your data first",
+    text = "Change over time needs repeated measurements: a few waves per person, or many diary entries.",
+    page = "tab_data", cta = "Go to Data"),
   tab_export = list(title = "Nothing to export yet",
     text = "Reports are assembled from the analyses you have run. Load a dataset to begin.",
     page = "tab_data", cta = "Go to Data")
