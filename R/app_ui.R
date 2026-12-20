@@ -1,4 +1,5 @@
 #' @include mod_home.R
+#' @include helpers_tooltips.R
 NULL
 
 app_theme <- bslib::bs_theme(

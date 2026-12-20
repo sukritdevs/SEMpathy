@@ -15,6 +15,7 @@ Imports:
     flextable,
     ggplot2,
     golem,
+    jsonlite,
     lavaan,
     modsem,
     nortest,
@@ -29,8 +30,12 @@ Imports:
     zip
 Suggests:
     testthat (>= 3.0.0),
+    callr,
+    covr,
     devtools,
     roxygen2,
+    shinytest2,
+    xml2,
     usethis
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.0
@@ -40,20 +45,28 @@ Collate:
     'helpers_project_store.R'
     'projects_server.R'
     'app_server.R'
+    'helpers_references.R'
+    'helpers_ui_system.R'
+    'helpers_guidance.R'
     'app_shell_server.R'
     'app_sys.R'
+    'helpers_tooltips.R'
     'mod_home.R'
     'app_ui.R'
     'globals.R'
     'helpers.R'
+    'helpers_decision_log.R'
+    'helpers_examples.R'
+    'mod_data.R'
     'home_server.R'
     'mod_dimensionality.R'
     'mod_cfa.R'
-    'mod_data.R'
     'mod_export.R'
+    'mod_learn.R'
     'mod_moderation.R'
     'mod_scales.R'
     'mod_sem.R'
+    'mod_trail.R'
     'run_app.R'
     'server_dimensionality.R'
     'server_cfa.R'

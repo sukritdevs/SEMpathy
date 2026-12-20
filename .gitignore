@@ -19,3 +19,5 @@ outputs/
 .DS_Store
 Thumbs.db
 
+# Simulated practice datasets ship with the app (the parent .gitignore drops every .csv)
+!inst/extdata/*.csv

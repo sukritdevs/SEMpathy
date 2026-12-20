@@ -98,3 +98,14 @@ test_that("explain_slopes() describes the direction and refuses to compare signi
   expect_match(out[[1]]$title, "changes direction")
   expect_match(out[[2]]$title, "No standard errors")
 })
+
+test_that("explain_interaction() leads with whether there is moderation, on the workload practice data", {
+  d <- load_example("workload")$df
+  model <- paste("Workload =~ LOAD1 + LOAD2 + LOAD3", "Control =~ CTRL1 + CTRL2 + CTRL3",
+                 "Engagement =~ ENG1 + ENG2 + ENG3", "Engagement ~ Workload + Control + Workload:Control", sep = "\n")
+  fit <- run_modsem(model, d, "qml")
+  out <- explain_interaction(list(fit = fit, x = "Workload", z = "Control", y = "Engagement"))
+  expect_equal(out[[1]]$tag, "Clear")
+  expect_match(out[[1]]$title, "Control changes the effect of Workload on Engagement")
+  expect_match(explain_interaction(list(fit = fit, x = "Workload", z = "Nope", y = "Engagement"))[[1]]$title, "could not be found")
+})

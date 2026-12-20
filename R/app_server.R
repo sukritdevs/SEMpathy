@@ -80,7 +80,16 @@ app_server <- function(input, output, session) {
     project_name = NULL,
     last_autosaved = NULL,
     # One-shot cross-module page-navigation signal — see goto_page() in app_init.R.
-    goto_page = NULL
+    goto_page = NULL,
+    # Method log (helpers_decision_log.R) and what each result was computed from
+    # (record_spec() / stale_analyses() in helpers_guidance.R)
+    decision_log = list(),
+    specs = list(),
+    # Key into EXAMPLES while a practice dataset is open; load_example is the one-shot request
+    example_key = NULL,
+    load_example = NULL,
+    exported = FALSE,
+    diagram_settings = list()
   )
 
 

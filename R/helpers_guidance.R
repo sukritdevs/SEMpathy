@@ -1,3 +1,6 @@
+#' @include helpers_ui_system.R
+#' @include app_config.R
+NULL
 
 # The guidance engine: plain functions from the analysis state to advice. No Shiny inputs,
 # no side effects (except record_spec). `rv` may be the app's reactiveValues or a list.

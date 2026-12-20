@@ -1138,6 +1138,8 @@ get_fit_indices <- function(fit_obj) {
 
 evaluate_fit <- function(fi) {
   if (isFALSE(fi$converged)) return("NOT CONVERGED")
+  # No degrees of freedom: perfect fit by construction, so calling it good would mislead.
+  if (isTRUE(fi$df == 0)) return("SATURATED")
   ok_cfi <- !is.na(fi$cfi)   && fi$cfi   >= FIT_THRESHOLDS$cfi_acceptable
   ok_rm  <- !is.na(fi$rmsea) && fi$rmsea <= FIT_THRESHOLDS$rmsea_acceptable
   g_cfi  <- !is.na(fi$cfi)   && fi$cfi   >= FIT_THRESHOLDS$cfi_good

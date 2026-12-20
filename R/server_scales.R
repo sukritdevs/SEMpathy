@@ -441,7 +441,11 @@ server_scales <- function(id, rv) {
                        type = "warning", duration = 10)
     }
     rv$df <- df
-    if (changed) reset_model_results(rv, lv_new)
+    if (changed) {
+      reset_model_results(rv, lv_new)
+      # These describe the old items, so showing them beside the new scales would mislead.
+      for (nm in c("reliability_results", "desc_result", "pearson_result", "spearman_result", "normality_result")) rv[[nm]] <- NULL
+    }
     rv$scale_cards   <- cards
     rv$latent_vars   <- lv_new
     rv$lv_parents    <- lv_parents
