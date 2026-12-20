@@ -1152,6 +1152,8 @@ interpret_fit <- function(fi) {
   if (isFALSE(fi$converged))
     return(paste("The model did not converge, so no fit indices or estimates should be interpreted.",
                  "Check for too few cases, items that barely correlate, or too complex a model."))
+  if (isTRUE(fi$df == 0))
+    return("Fit cannot be tested: the model has 0 degrees of freedom, so it fits perfectly by construction.")
   parts <- character(0)
   q <- function(val, good, acc, dir = "ge") {
     if (dir == "ge") { if (val >= good) "good" else if (val >= acc) "acceptable" else "poor" }
@@ -1174,7 +1176,7 @@ interpret_fit <- function(fi) {
   if (length(parts) == 0) return("Fit indices unavailable.")
   lead <- switch(evaluate_fit(fi),
     GOOD = "Good fit:", ACCEPTABLE = "Acceptable fit:",
-    "Poor fit — consider applying modification indices:")
+    "Poor fit — find the source of the misfit before interpreting the estimates:")
   paste0(lead, " ", paste(parts, collapse = "; "), ".")
 }
 
@@ -2108,24 +2110,21 @@ draw_sem_diagram <- function(fit_obj, settings = list(), variable_labels = NULL)
          cex = 0.9, col = "#555555", adj = 0.5)
     return(invisible(NULL))
   }
-  defaults <- list(layout = "tree2", style = "lisrel", labels = "std", edge_size = 0.72, label_length = 24,
-                   node_size = 5, latent_size = 9, show_residuals = FALSE,
+  defaults <- list(layout = "tree2", style = "lisrel", labels = "std", edge_size = 0.72, label_length = 40,
+                   node_size = 6, item_names = "id", latent_size = 9, show_residuals = FALSE,
                    show_intercepts = FALSE, fade = FALSE, edge_label_position = 0.5,
                    edge_width = 1, arrow_size = 2, curve = 1.5,
                    shape_man = "square", shape_lat = "circle")
   settings <- utils::modifyList(defaults, settings %||% list())
   old_par <- par(mar = c(1, 1, 1, 1))
   on.exit(par(old_par))
-  node_labels <- NULL
-  if (!is.null(variable_labels) && length(variable_labels)) {
-    node_labels <- tryCatch({
-      spm <- semPlot::semPlotModel(fit_obj)
-      node_names <- spm@Vars$name
-      shown <- unname(variable_labels[node_names])
-      shown[is.na(shown) | !nzchar(shown)] <- node_names[is.na(shown) | !nzchar(shown)]
-      shown
-    }, error = function(e) NULL)
-  }
+  # Short names by default: a whole question does not fit in an item's box. With full labels
+  # the boxes become wide rectangles instead. (Without nodeLabels semPlot prints numbers.)
+  full <- identical(settings$item_names, "label") && length(variable_labels) > 0
+  node_labels <- tryCatch({
+    node_names <- semPlot::semPlotModel(fit_obj)@Vars$name
+    if (full) unname(display_variable_labels(node_names, variable_labels)) else node_names
+  }, error = function(e) NULL)
   semPlot::semPaths(
     fit_obj,
     what         = "std",
@@ -2133,8 +2132,9 @@ draw_sem_diagram <- function(fit_obj, settings = list(), variable_labels = NULL)
     layout       = settings$layout,
     style        = settings$style,
     edge.label.cex = settings$edge_size,
-    edge.label.position = settings$edge_label_position,
-    edge.width   = settings$edge_width,
+    # Wide boxes cover the far end of an arrow, so its number moves towards the factor.
+    edge.label.position = if (full) min(settings$edge_label_position, 0.3) else settings$edge_label_position,
+    edge.width   = settings$edge_width * 0.5,
     asize        = settings$arrow_size,
     nCharNodes   = settings$label_length,
     title        = FALSE,
@@ -2142,9 +2142,21 @@ draw_sem_diagram <- function(fit_obj, settings = list(), variable_labels = NULL)
     residuals    = settings$show_residuals,
     intercepts   = settings$show_intercepts,
     nodeLabels   = node_labels,
-    sizeMan      = settings$node_size,
+    # Colour shows the sign only. lavaan fixes one loading per factor; drawing it dashed
+    # (the default) makes a technical detail look like a finding.
+    posCol       = "#33526B",
+    negCol       = "#A65A34",
+    thresholds   = FALSE,
+    fixedStyle   = 1,
+    freeStyle    = 1,
+    cut          = 0,
+    border.color = "#5B6472",
+    color        = list(lat = "#EFECF6", man = "#FFFFFF"),
+    label.scale.equal = !full,
+    sizeMan      = settings$node_size * if (full) 3 else 1.15,
+    sizeMan2     = settings$node_size * if (full) 0.8 else 0.75,
     sizeLat      = settings$latent_size,
-    shapeMan     = settings$shape_man,
+    shapeMan     = if (full || identical(settings$shape_man, "square")) "rectangle" else settings$shape_man,
     shapeLat     = settings$shape_lat,
     curve        = settings$curve,
     rotation     = 2
@@ -2162,11 +2174,12 @@ diagram_settings_from_input <- function(input, prefix) {
     edge_width = as.numeric(read("edge_width", 1)),
     arrow_size = as.numeric(read("arrow_size", 2)),
     curve = as.numeric(read("curve", 1.5)),
-    node_size = as.numeric(read("node_size", 5)),
+    node_size = as.numeric(read("node_size", 6)),
     latent_size = as.numeric(read("latent_size", 9)),
     shape_man = read("shape_man", "square"),
     shape_lat = read("shape_lat", "circle"),
-    label_length = as.numeric(read("label_length", 24)),
+    label_length = as.numeric(read("label_length", 40)),
+    item_names = read("item_names", "id"),
     show_residuals = isTRUE(read("residuals", FALSE)),
     show_intercepts = isTRUE(read("intercepts", FALSE)),
     fade = isTRUE(read("fade", FALSE))

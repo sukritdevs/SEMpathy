@@ -35,6 +35,7 @@ golem_add_external_resources <- function() {
     tags$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
     tags$link(rel = "icon", href = "www/favicon.svg", type = "image/svg+xml"),
     tags$link(rel = "stylesheet", href = "www/custom.css"),
+    tags$script(HTML(paste0("window.SEMPATHY_TIPS = ", gsub("</", "<\\/", tooltip_payload(), fixed = TRUE), ";"))),
     tags$script(src = "www/js/sempathy.js")
   )
 }

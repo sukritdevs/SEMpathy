@@ -45,8 +45,8 @@ server_scales <- function(id, rv) {
           format(assumed$low), format(assumed$high))
         else sprintf("Confirmed answer scale: %s to %s.", format(confirmed[1]), format(confirmed[2]))
       }
-      wellPanel(style = "background:#fff8e1; border-left:4px solid #f9a825; margin-bottom:8px;",
-        tags$b(paste("Potential reverse-coded items —", sc, ":")),
+      div(class = "sem-reverse-scale",
+        tags$b(paste("In", card_defaults(sc, items)$name)),
         if (length(numbers)) checkboxGroupInput(session$ns(card_id("reverse", sc)), NULL,
                            choices = variable_choice_map(numbers, rv$variable_labels),
                            selected = if (isTRUE(isolate(rv$reverse_confirmed)))
@@ -58,11 +58,10 @@ server_scales <- function(id, rv) {
                   paste(display_variable_labels(text, rv$variable_labels), collapse = ", ")))
       )
     })
-    tagList(
-      div(class = "alert alert-warning",
-          tags$b("Reverse coding check:"),
-          " Items flagged by R/r suffix in name or negative mean inter-item correlation."),
-      tagList(boxes), hr()
+    div(class = "sem-card sem-reverse-card",
+      h2("Is any question worded the opposite way?"),
+      p("These were flagged because the column name ends in r, or because people who agree with the other items tend to disagree with these. Ticked items are reversed when you confirm."),
+      tagList(boxes)
     )
   })
 

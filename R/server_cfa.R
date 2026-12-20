@@ -208,19 +208,68 @@ server_cfa <- function(id, rv) {
 
   observeEvent(input$fit_per_factor_btn, {
     req(rv$df, rv$latent_vars, input$per_factor_choice)
-    fac   <- input$per_factor_choice
-    items <- rv$latent_vars[[fac]]
-    extra <- rv$factor_extras[[fac]] %||% character(0)
-    mdl   <- paste(c(paste0(fac, " =~ ", paste(items, collapse = " + ")), extra), collapse = "\n")
-    est   <- input$estimator_choice %||% "WLSMV"
-    miss  <- input$missing_choice   %||% "pairwise"
-    orth  <- isTRUE(input$factor_structure == "orthogonal")
-    rv$estimator <- est; rv$missing_choice <- miss
-    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, est, miss, orth)
-    rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
-                             else list(error = result$error)
+    if (!settings_ok()) return()
+    result <- fit_factor(input$per_factor_choice)
     if (is_lav(result)) warn_if_unusable(result)
   })
+
+  # ── Advice on settings ────────────────────────────────────────────────────
+  output$settings_advice_ui <- renderUI({
+    advice <- recommend_settings(rv$df, rv$ordinal_cols, rv$latent_vars)
+    req(advice)
+    using <- identical(rv$estimator, advice$estimator) && identical(rv$missing_choice, advice$missing)
+    missing_name <- c(pairwise = "pairwise deletion", listwise = "listwise deletion", fiml = "FIML")[[advice$missing]]
+    tagList(
+      div(class = paste("sem-advice", if (using) "is-applied"),
+        div(
+          tags$strong(if (using) sprintf("You are using the recommended settings: %s with %s", advice$estimator, missing_name)
+                      else sprintf("For your data, try %s with %s", advice$estimator, missing_name)),
+          p(advice$reason, " ", cite(advice$refs)),
+          if (!is.null(advice$alternative)) p(class = "hint", advice$alternative)),
+        if (!using) actionButton(session$ns("use_recommended_btn"), "Use these settings", class = "btn-outline-primary")),
+      finding_list(list(settings_conflict(rv$estimator, rv$missing_choice, rv$df, rv$ordinal_cols, rv$latent_vars))))
+  })
+  observeEvent(input$use_recommended_btn, {
+    advice <- recommend_settings(rv$df, rv$ordinal_cols, rv$latent_vars)
+    req(advice)
+    rv$estimator <- advice$estimator
+    rv$missing_choice <- advice$missing
+  })
+
+  # Stops a fit that is bound to fail, and says why. TRUE when it is fine to go on.
+  settings_ok <- function() {
+    conflict <- settings_conflict(rv$estimator, rv$missing_choice, rv$df, rv$ordinal_cols, rv$latent_vars)
+    if (is.null(conflict) || conflict$status != "attention") return(TRUE)
+    showNotification(paste0(conflict$title, ". ", conflict$action), type = "error", duration = 15)
+    updateTabsetPanel(session, "cfa_phase_tabs", selected = "cfa_configure")
+    FALSE
+  }
+
+  # One factor on its own, with the changes made to it so far.
+  fit_factor <- function(fac) {
+    mdl <- paste(c(paste0(fac, " =~ ", paste(rv$latent_vars[[fac]], collapse = " + ")),
+                   rv$factor_extras[[fac]] %||% character(0)), collapse = "\n")
+    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice, isTRUE(rv$orthogonal))
+    rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl) else list(error = result$error)
+    result
+  }
+  observeEvent(input$fit_all_factors_btn, {
+    req(rv$df, length(rv$latent_vars) > 0)
+    if (!settings_ok()) return()
+    withProgress(message = "Fitting each factor", value = 0, for (fac in names(rv$latent_vars)) {
+      incProgress(1 / length(rv$latent_vars), detail = fac)
+      fit_factor(fac)
+    })
+  })
+
+  output$per_factor_findings_ui <- renderUI({
+    fac <- input$per_factor_choice; req(fac)
+    fit <- rv$factor_fits[[fac]]$fit
+    req(fit)
+    finding_list(explain_measurement(fit, rv$variable_labels), "What to look at")
+  })
+
+  output$cfa_stale_ui <- renderUI(if (stale_analyses(rv)[["cfa"]]) stale_banner("the joint CFA"))
 
   output$per_factor_fit_ui <- renderUI({
     fac <- input$per_factor_choice; req(fac)
@@ -282,22 +331,27 @@ server_cfa <- function(id, rv) {
                  class = "btn-warning btn-sm btn-block")
   })
 
+  top_factor_mi <- function(fac) {
+    fit <- rv$factor_fits[[fac]]$fit
+    if (is.null(fit)) return(NULL)
+    get_within_factor_mi(fit, rv$latent_vars[fac], rv$factor_extras[[fac]] %||% character(0))
+  }
   observeEvent(input$add_top_per_factor_mi, {
     fac <- input$per_factor_choice; req(fac)
-    fi_data <- rv$factor_fits[[fac]]
-    if (is.null(fi_data) || !is.null(fi_data$error)) return()
-    lv_single <- list(); lv_single[[fac]] <- rv$latent_vars[[fac]]
-    mi <- get_within_factor_mi(fi_data$fit, lv_single, rv$factor_extras[[fac]] %||% character(0))
-    if (is.null(mi)) return()
+    mi <- top_factor_mi(fac)
+    req(mi)
+    show_mi_modal(session, mi, "confirm_factor_mi_btn", rv$variable_labels)
+  })
+  observeEvent(input$confirm_factor_mi_btn, {
+    fac <- input$per_factor_choice; req(fac)
+    mi <- top_factor_mi(fac)
+    reason <- read_mi_reason(input)
+    req(mi, reason)
+    removeModal()
     new_p <- mi$Parameter[1]
     rv$factor_extras[[fac]] <- c(rv$factor_extras[[fac]] %||% character(0), new_p)
-    items  <- rv$latent_vars[[fac]]
-    mdl    <- paste(c(paste0(fac, " =~ ", paste(items, collapse = " + ")),
-                      rv$factor_extras[[fac]]), collapse = "\n")
-    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice,
-                      isTRUE(input$factor_structure == "orthogonal"))
-    rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
-                             else list(error = result$error)
+    fit_factor(fac)
+    log_decision(rv, "CFA", paste("Added", new_p), "Suggested by a modification index", reason, needs_reason = TRUE)
   })
 
   output$factor_overview_table <- renderDT({
@@ -385,20 +439,24 @@ server_cfa <- function(id, rv) {
     showNotification("Syntax synced from scale definitions.", type = "message")
   })
 
+  record_cfa <- function() {
+    record_spec(rv, "cfa")
+    log_decision(rv, "CFA", "Estimator and missing data", paste(rv$estimator, "with", c(pairwise = "pairwise deletion", listwise = "listwise deletion", fiml = "FIML")[[rv$missing_choice]]))
+    log_decision(rv, "CFA", "Measurement model", gsub("\n+", "; ", rv$cfa_model))
+  }
+
   observeEvent(input$fit_joint_btn, {
     req(rv$df)
+    if (!settings_ok()) return()
     mdl_txt <- trimws(input$cfa_syntax_edit %||% "")
-    if (!nzchar(mdl_txt)) {
-      showNotification("CFA syntax is empty. Carry from Phase 2 or type a model.", type = "warning")
-      return()
-    }
+    if (!nzchar(mdl_txt)) mdl_txt <- build_full_cfa_model()
     rv$cfa_model <- mdl_txt
     result <- fit_cfa(mdl_txt, rv$df, rv$ordinal_cols,
                       rv$estimator %||% "WLSMV", rv$missing_choice %||% "pairwise",
                       rv$orthogonal %||% FALSE)
     if (is_lav(result)) {
       rv$cfa_fit <- result
-      showNotification("Joint CFA fitted.", type = "message")
+      record_cfa()
       warn_if_unusable(result)
     } else showNotification(paste("CFA error:", result$error), type = "error", duration = 20)
   })
@@ -443,19 +501,54 @@ server_cfa <- function(id, rv) {
     dt_with_order(mi)
   })
 
+  # Refit after adding or removing a suggested line. On failure nothing changes.
+  refit_joint <- function(extra) {
+    before <- list(extra = rv$cfa_extra, model = rv$cfa_model)
+    rv$cfa_extra <- extra
+    rv$cfa_model <- build_full_cfa_model()
+    result <- fit_cfa(rv$cfa_model, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice, rv$orthogonal)
+    if (!is_lav(result)) {
+      rv$cfa_extra <- before$extra; rv$cfa_model <- before$model
+      showNotification(paste("The model was left as it was:", result$error), type = "error", duration = 20)
+      return(FALSE)
+    }
+    rv$cfa_fit <- result
+    record_cfa()
+    warn_if_unusable(result)
+    TRUE
+  }
   observeEvent(input$run_mi_joint_btn, {
     req(rv$cfa_fit)
     mi <- get_within_factor_mi(rv$cfa_fit, rv$latent_vars, rv$cfa_extra)
-    if (is.null(mi)) { showNotification("No MI above threshold.", type = "message"); return() }
-    new_p        <- mi$Parameter[1]
-    rv$cfa_extra <- c(rv$cfa_extra, new_p)
-    mdl <- build_full_cfa_model()
-    rv$cfa_model <- mdl
-    result <- fit_cfa(mdl, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice, rv$orthogonal)
-    if (is_lav(result)) {
-      rv$cfa_fit <- result
-      showNotification(paste("Added:", new_p), type = "message")
-    } else showNotification(paste("Error:", result$error), type = "error", duration = 20)
+    if (is.null(mi)) { showNotification("No change would improve the model noticeably.", type = "message"); return() }
+    show_mi_modal(session, mi, "confirm_joint_mi_btn", rv$variable_labels)
+  })
+  observeEvent(input$confirm_joint_mi_btn, {
+    req(rv$cfa_fit, rv$df)
+    mi <- get_within_factor_mi(rv$cfa_fit, rv$latent_vars, rv$cfa_extra)
+    reason <- read_mi_reason(input)
+    req(mi, reason)
+    removeModal()
+    new_p <- mi$Parameter[1]
+    if (refit_joint(c(rv$cfa_extra, new_p)))
+      log_decision(rv, "CFA", paste("Added", new_p), "Suggested by a modification index", reason, needs_reason = TRUE)
+  })
+  observeEvent(input$undo_mi_joint_btn, {
+    req(rv$cfa_fit, rv$df)
+    if (!length(rv$cfa_extra)) { showNotification("No suggested change has been added to this model.", type = "message"); return() }
+    last <- utils::tail(rv$cfa_extra, 1)
+    if (refit_joint(utils::head(rv$cfa_extra, -1))) {
+      # Otherwise "Combine into the joint model" would bring it back.
+      rv$factor_extras <- lapply(rv$factor_extras, setdiff, last)
+      retract_decision(rv, "CFA", paste("Added", last))
+      showNotification(paste("Removed", last), type = "message")
+    }
+  })
+
+  # Exports read these, so a downloaded diagram looks like the one on screen.
+  observe({
+    settings <- diagram_settings_from_input(input, "cfa")
+    isolate(rv$diagram_settings <- utils::modifyList(rv$diagram_settings %||% list(), list(cfa = settings)))
   })
 
   output$cfa_path_diagram <- renderPlot({

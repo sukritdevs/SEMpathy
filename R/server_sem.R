@@ -8,17 +8,27 @@ server_sem <- function(id, rv) {
 
   output$sem_path_pred_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput(session$ns("sem_pred"), "From / Predictor(s):", choices = names(rv$latent_vars), multiple = TRUE)
+    selectInput(session$ns("sem_pred"), "What does the affecting?", choices = names(rv$latent_vars), multiple = TRUE)
   })
 
   output$sem_path_out_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput(session$ns("sem_out"), "To / Outcome:", choices = rev(names(rv$latent_vars)))
+    selectInput(session$ns("sem_out"), "What is affected?", choices = rev(names(rv$latent_vars)))
+  })
+
+  # The path in words, before it becomes syntax.
+  output$sem_path_sentence_ui <- renderUI({
+    pred <- setdiff(input$sem_pred, input$sem_out)
+    if (!length(pred) || is.null(input$sem_out)) return(p(class = "hint", "Pick at least one construct on each side."))
+    p(class = "sem-path-sentence", "Your hypothesis: ", tags$b(paste(pred, collapse = " and ")),
+      if (length(pred) > 1) " affect " else " affects ", tags$b(input$sem_out, .noWS = "after"), ".")
   })
 
   observeEvent(input$add_path_btn, {
-    pred <- input$sem_pred; out <- input$sem_out
-    if (is.null(pred) || length(pred) == 0 || is.null(out)) return()
+    pred <- setdiff(input$sem_pred, input$sem_out); out <- input$sem_out
+    if (!length(pred) || is.null(out)) {
+      showNotification("Pick two different constructs: one that affects and one that is affected.", type = "warning"); return()
+    }
     new_path <- paste0(out, " ~ ", paste(pred, collapse = " + "))
     cur   <- trimws(input$sem_paths %||% "")
     lines <- Filter(nchar, trimws(strsplit(cur, "\n")[[1]]))
@@ -83,16 +93,34 @@ server_sem <- function(id, rv) {
 
   output$gui_paths_display <- renderUI({
     gp <- rv$gui_paths
-    if (length(gp) == 0) return(tags$small(class = "hint", "None yet."))
-    tagList(lapply(gp, function(p)
-      div(style = "font-family:monospace; font-size:12px; padding:1px 0;", p)
-    ))
+    if (length(gp) == 0) return(NULL)
+    read <- function(line) {
+      if (grepl("~~", line)) return(sub("\\s*~~\\s*", " correlates with ", line))
+      if (grepl("=~|:=", line) || !grepl("~", line)) return(line)
+      sides <- trimws(strsplit(line, "~")[[1]])
+      paste(sides[1], "is predicted by", gsub("\\s*\\+\\s*", ", ", sides[2]))
+    }
+    tags$ul(class = "sem-path-readback", lapply(gp, function(x) tags$li(read(x))))
+  })
+
+  record_sem <- function(paths) {
+    record_spec(rv, "sem")
+    log_decision(rv, "SEM", "Structural model", paths)
+  }
+  output$sem_stale_ui <- renderUI({
+    stale <- stale_analyses(rv)
+    tagList(if (stale[["sem"]]) stale_banner("the structural model"),
+            if (stale[["mediation"]]) stale_banner("mediation"))
+  })
+  output$sem_findings_ui <- renderUI({
+    req(rv$sem_fit)
+    finding_list(explain_paths(rv$sem_fit))
   })
 
   observeEvent(input$fit_sem_btn, {
     req(rv$df, rv$latent_vars)
     struct <- trimws(input$sem_paths %||% "")
-    if (!nzchar(struct)) { showNotification("Enter structural paths first.", type = "warning"); return() }
+    if (!nzchar(struct)) { showNotification("Add at least one path first.", type = "warning"); return() }
     # Projects and sessions keep the box through gui_paths, so typed lines go there too.
     rv$gui_paths <- Filter(nchar, trimws(strsplit(struct, "\n")[[1]]))
     full_model <- paste(c(rv$cfa_model, struct), collapse = "\n")
@@ -101,7 +129,7 @@ server_sem <- function(id, rv) {
       rv$sem_model <- full_model
       rv$sem_fit   <- result
       rv$sem_extra <- character(0)
-      showNotification("SEM fitted.", type = "message")
+      record_sem(paste(rv$gui_paths, collapse = "; "))
       warn_if_unusable(result)
     } else showNotification(paste("SEM error:", result$error), type = "error", duration = 20)
   })
@@ -468,14 +496,15 @@ server_sem <- function(id, rv) {
     } else NULL
 
     tagList(
+      h2("Indirect effects"),
+      finding_list(explain_mediation(rv$med_result, rv$med_paths)),
       note_ui,
-      h6(if (isTRUE(rv$med_result$use_bootstrap))
+      h3(if (isTRUE(rv$med_result$use_bootstrap))
            "Indirect and total effects (bootstrapped 95% BCA CI):"
          else
            "Indirect and total effects (delta-method 95% CI):"),
       tags$p(class = "hint",
-        "ind# = indirect; ind#_# = parallel indirect; ind_serial# = serial indirect;",
-        " tot# = total. Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
+        "ind is an indirect effect and tot the total effect, numbered in the order of your chains."),
       DTOutput(session$ns("mediation_table"))
     )
   })

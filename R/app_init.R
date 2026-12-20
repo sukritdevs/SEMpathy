@@ -27,6 +27,7 @@ diagram_settings_inputs <- function(ns, prefix) {
     selectInput(id("layout"), "Layout", choices = c("Tree" = "tree2", "Tree (classic)" = "tree",
       "Circle" = "circle", "Spring" = "spring"), selected = "tree2"),
     selectInput(id("style"), "Diagram style", choices = c("LISREL" = "lisrel", "RAM" = "ram"), selected = "lisrel"),
+    selectInput(id("item_names"), "Item names", choices = c("Short names" = "id", "Full labels" = "label"), selected = "id"),
     selectInput(id("labels"), "Edge labels", choices = c("Standardized" = "std", "Unstandardized" = "est",
       "Parameter names" = "name", "None" = "no"), selected = "std"),
     sliderInput(id("edge_size"), "Edge label size", min = 0.4, max = 1.4, value = 0.72, step = 0.05),
@@ -34,13 +35,13 @@ diagram_settings_inputs <- function(ns, prefix) {
     sliderInput(id("edge_width"), "Edge/arrow thickness", min = 0.5, max = 3, value = 1, step = 0.1),
     sliderInput(id("arrow_size"), "Arrowhead size", min = 1, max = 5, value = 2, step = 0.5),
     sliderInput(id("curve"), "Path curvature", min = 0, max = 3, value = 1.5, step = 0.1),
-    sliderInput(id("node_size"), "Observed node size", min = 2, max = 10, value = 5, step = 0.5),
+    sliderInput(id("node_size"), "Observed node size", min = 2, max = 10, value = 6, step = 0.5),
     sliderInput(id("latent_size"), "Latent node size", min = 4, max = 14, value = 9, step = 0.5),
     selectInput(id("shape_man"), "Observed node shape", choices = c("Square" = "square", "Circle" = "circle",
       "Rectangle" = "rectangle", "Triangle" = "triangle"), selected = "square"),
     selectInput(id("shape_lat"), "Latent node shape", choices = c("Circle" = "circle", "Square" = "square",
       "Rectangle" = "rectangle", "Triangle" = "triangle"), selected = "circle"),
-    sliderInput(id("label_length"), "Node label limit (0 = full)", min = 0, max = 40, value = 24, step = 2),
+    sliderInput(id("label_length"), "Node label limit (0 = full)", min = 0, max = 60, value = 40, step = 2),
     checkboxInput(id("residuals"), "Show residuals", FALSE),
     checkboxInput(id("intercepts"), "Show intercepts", FALSE),
     checkboxInput(id("fade"), "Fade weaker paths", FALSE)
@@ -67,6 +68,47 @@ reset_model_results <- function(rv, latent_vars) {
   rv$gui_paths <- character(0); rv$med_paths <- list(); rv$model_registry <- list()
   rv$multipath_fits <- list(); rv$cfa_extra <- character(0)
   rv$cfa_model <- build_model_string(latent_vars)
+  rv$specs <- list()
+}
+
+# ── Changing a model because of a modification index ──────────────────────────
+# The reason is asked for before anything changes, and goes into the method log.
+
+describe_parameter <- function(parameter, labels = NULL) {
+  parts <- strsplit(trimws(parameter), "\\s+")[[1]]
+  if (length(parts) != 3) return(parameter)
+  name <- function(x) paste0("\u201c", display_variable_labels(x, labels), "\u201d")
+  if (parts[2] == "~~") sprintf("Let %s and %s share something that the model does not explain.", name(parts[1]), name(parts[3]))
+  else sprintf("Let %s be predicted by %s.", name(parts[1]), name(parts[3]))
+}
+
+MI_REASONS <- c(
+  "The wording or topic overlaps"                  = "Overlapping wording or topic",
+  "Theory or earlier research predicts it"         = "Predicted by theory or earlier research",
+  "Same method, format or position in the survey"  = "Shared method",
+  "I have no reason, and will report it as exploratory" = "No prior reason; exploratory")
+
+show_mi_modal <- function(session, mi, confirm_id, labels = NULL) {
+  top <- mi[1, ]
+  showModal(modalDialog(
+    title = "Can you defend this change?",
+    p(tags$strong(describe_parameter(top$Parameter, labels))),
+    p(class = "hint", sprintf("In the model: %s. Expected improvement in chi-square: about %.1f.", top$Parameter, top$MI)),
+    radioButtons(session$ns("mi_reason"), "What is your reason?", choices = MI_REASONS, selected = character(0), width = "100%"),
+    textInput(session$ns("mi_note"), "Details for your write-up (optional)", width = "100%",
+              placeholder = "e.g. Both items ask about employers"),
+    footer = tagList(modalButton("Leave the model as it is"),
+                     actionButton(session$ns(confirm_id), "Add it and refit", class = "btn-primary")),
+    easyClose = TRUE))
+}
+
+# NULL (and a message) until a reason has been picked.
+read_mi_reason <- function(input) {
+  if (!length(input$mi_reason) || !nzchar(input$mi_reason)) {
+    showNotification("Pick a reason first. \u201cI have no reason\u201d is an honest answer too.", type = "warning")
+    return(NULL)
+  }
+  paste(c(input$mi_reason, if (nzchar(trimws(input$mi_note %||% ""))) trimws(input$mi_note)), collapse = ": ")
 }
 
 robust_zip <- function(file, out_dir) {
@@ -80,42 +122,39 @@ robust_zip <- function(file, out_dir) {
   }
 }
 
-fit_row_ui <- function(fi, label = "") {
-  status <- evaluate_fit(fi)
-  badge_col <- switch(status, GOOD = "#2e7d32", ACCEPTABLE = "#e65100", "#c62828")
-  s <- function(v, f = "%.3f") if (is.na(v)) "—" else sprintf(f, v)
-  rmsea_str <- if (!is.na(fi$rmsea_lower))
-    sprintf("%.3f [%.3f-%.3f]", fi$rmsea, fi$rmsea_lower, fi$rmsea_upper) else s(fi$rmsea)
-  chi_str <- if (!is.na(fi$chisq))
-    sprintf("chi2(%.0f) = %.2f, p = %s", fi$df, fi$chisq,
-            if (!is.na(fi$pvalue) && fi$pvalue < .001) "< .001" else s(fi$pvalue)) else "—"
-  metric_col <- function(val, good_thresh, acc_thresh, higher_is_better = TRUE) {
-    if (is.na(val)) return("#888888")
-    if (higher_is_better) {
-      if (val >= good_thresh) "#2e7d32" else if (val >= acc_thresh) "#e65100" else "#c62828"
-    } else {
-      if (val <= good_thresh) "#2e7d32" else if (val <= acc_thresh) "#e65100" else "#c62828"
-    }
+fit_row_ui <- function(fi, label = "", n = NA) {
+  reading <- explain_fit(fi, n)
+  num <- function(v) if (is.null(v) || is.na(v)) "\u2014" else sprintf("%.3f", v)
+  level <- function(val, good, acceptable, higher = TRUE) {
+    if (is.null(val) || is.na(val) || reading$status %in% c("SATURATED", "NOT CONVERGED")) return("none")
+    if (!higher) { val <- -val; good <- -good; acceptable <- -acceptable }
+    if (val >= good) "good" else if (val >= acceptable) "acceptable" else "poor"
   }
-  metric_span <- function(label, val_str, col) div(class = "fit-metric",
-    style = sprintf("border-left:4px solid %s; padding:6px 10px; margin:2px 0;", col),
-    tags$b(label), br(), span(style = sprintf("color:%s; font-weight:bold;", col), val_str))
-  cfi_col <- metric_col(fi$cfi, .95, .90, TRUE)
-  tli_col <- metric_col(fi$tli, .95, .90, TRUE)
-  rmsea_col <- metric_col(fi$rmsea, .06, .08, FALSE)
-  srmr_col <- metric_col(fi$srmr, .08, .10, FALSE)
+  metric <- function(name, value, target, lvl) div(class = paste0("fit-metric is-", lvl),
+    span(class = "fit-metric-name", name), tags$strong(value), span(class = "fit-metric-target", target))
+  th <- FIT_THRESHOLDS
+  interval <- if (!is.null(fi$rmsea_lower) && !is.na(fi$rmsea_lower))
+    sprintf("90%% CI %.3f to %.3f; ", fi$rmsea_lower, fi$rmsea_upper) else ""
+  badge <- c(GOOD = "Good fit", ACCEPTABLE = "Acceptable fit", POOR = "Poor fit",
+             SATURATED = "Cannot be tested", `NOT CONVERGED` = "No solution")[[reading$status]]
   div(class = "sem-fit-summary",
     div(class = "sem-fit-summary-head",
-      span(class = paste("sem-fit-badge", tolower(status)), status),
-      if (nzchar(label)) tags$strong(label) else NULL,
-      tags$small("Green = good · amber = acceptable · red = poor")),
+      span(class = paste("sem-fit-badge", gsub(" ", "-", tolower(reading$status))), badge),
+      tags$strong(class = "sem-fit-headline", reading$headline),
+      if (nzchar(label)) span(class = "sem-fit-label", label)),
     div(class = "sem-fit-metrics",
-      metric_span("CFI", s(fi$cfi), cfi_col),
-      metric_span("TLI", s(fi$tli), tli_col),
-      metric_span("RMSEA · 90% CI", rmsea_str, rmsea_col),
-      metric_span(fi$srmr_label, s(fi$srmr), srmr_col)),
-    div(class = "sem-fit-detail", tags$b("Chi-square: "), chi_str),
-    em(class = "hint", interpret_fit(fi))
+      metric("CFI", num(fi$cfi), "aim for .95 or more", level(fi$cfi, th$cfi_good, th$cfi_acceptable)),
+      metric("TLI", num(fi$tli), "aim for .95 or more", level(fi$tli, th$cfi_good, th$cfi_acceptable)),
+      metric("RMSEA", num(fi$rmsea), paste0(interval, "aim for .06 or less"), level(fi$rmsea, th$rmsea_good, th$rmsea_acceptable, FALSE)),
+      metric(fi$srmr_label %||% "SRMR", num(fi$srmr), "aim for .08 or less", level(fi$srmr, th$srmr_good, th$srmr_acceptable, FALSE))),
+    if (!is.null(fi$chisq) && !is.na(fi$chisq)) p(class = "sem-fit-detail",
+      sprintf("\u03c7\u00b2(%.0f) = %.2f, p %s", fi$df, fi$chisq,
+              if (is.null(fi$pvalue) || is.na(fi$pvalue)) "not available" else if (fi$pvalue < .001) "< .001" else sprintf("= %.3f", fi$pvalue))),
+    p(class = "sem-fit-action", tags$b("What to do: "), reading$action),
+    guide("What these numbers mean",
+      tags$ul(lapply(reading$points, tags$li)),
+      p("The targets are rules of thumb, not pass marks."),
+      refs = c("hu_bentler", "marsh"))
   )
 }
 

@@ -91,9 +91,23 @@ server_moderation <- function(id, rv) {
                                x = input$mod_x, z = input$mod_z, y = input$mod_y,
                                n_used = n_used, n_total = nrow(rv$df))
       rv$simple_slopes <- NULL; rv$jn_result <- NULL
-      showNotification(paste("Latent moderation model fitted.", describe_rows_used(n_used, nrow(rv$df))),
-                       type = if (isTRUE(n_used < nrow(rv$df))) "warning" else "message", duration = 10)
+      record_spec(rv, "moderation")
+      log_decision(rv, "Moderation", sprintf("%s \u00d7 %s \u2192 %s", input$mod_x, input$mod_z, input$mod_y), toupper(method))
+      # The rows used are on screen; only a loss of people needs a word straight away.
+      if (isTRUE(n_used < nrow(rv$df)))
+        showNotification(describe_rows_used(n_used, nrow(rv$df)), type = "warning", duration = 10)
     }
+  })
+
+  output$mod_stale_ui <- renderUI(if (stale_analyses(rv)[["moderation"]]) stale_banner("moderation"))
+  output$slopes_findings_ui <- renderUI({
+    req(rv$simple_slopes)
+    finding_list(explain_slopes(rv$simple_slopes))
+  })
+
+  output$modsem_findings_ui <- renderUI({
+    req(rv$modsem_result)
+    finding_list(explain_interaction(rv$modsem_result))
   })
 
   output$modsem_rows_ui <- renderUI({

@@ -14,6 +14,9 @@ LOADINGS_HINT <- "Beta is the standardised loading: how strongly the item reflec
 cfaUI <- function(id) {
   ns <- NS(id)
   tagList(
+    step_intro("STEP 3 · MEASUREMENT MODEL", "Do your questions measure what you think?",
+      "Confirmatory factor analysis (CFA) compares the groups you confirmed with the pattern in the answers. Settle this before testing any hypothesis."),
+    uiOutput(ns("cfa_stale_ui")),
     tabsetPanel(id = ns("cfa_phase_tabs"), type = "pills",
 
       tabPanel("① Configure", value = "cfa_configure",
@@ -155,69 +158,34 @@ cfaUI <- function(id) {
         )
       ),
 
-      tabPanel("③ Joint CFA", value = "cfa_joint",
-        br(),
-        fluidRow(
-          column(4,
-            wellPanel(
-              h5("Model syntax (editable):"),
-              tags$small(class = "hint",
-                "Edit directly or use 'Sync from scales' to regenerate."),
-              br(), br(),
-              textAreaInput(ns("cfa_syntax_edit"), NULL, value = "", rows = 12, width = "100%"),
-              # Stacked full-width, not a 6/6 fluidRow: this panel's own column
-              # (column(4) of the page) only leaves ~75px per half — enough for
-              # neither label without wrapping onto one word per line.
-              actionButton(ns("sync_cfa_syntax_btn"), "Sync from scales",
-                           class = "btn-default btn-sm btn-block"),
-              br(),
-              actionButton(ns("fit_joint_btn"), "Fit Joint CFA",
-                           class = "btn-success btn-block"),
-              br(),
-              actionButton(ns("run_mi_joint_btn"), "Add Top MI Suggestion",
-                           class = "btn-warning btn-block"),
-              hr(),
-              h6("Joint modification indices:"),
-              DTOutput(ns("joint_mi_table"))
-            )
-          ),
-          column(8,
-            h5("Fit:"),
-            uiOutput(ns("joint_fit_ui")),
-            br(),
-            h5("Factor loadings (all factors):"),
-            tags$p(class = "hint",
-              "Beta* = standardized loading. >= .70 Strong | .40-.69 Moderate | < .40 Weak.",
-              " Sig: *** p<.001  ** p<.01  * p<.05  X ns"),
-            DTOutput(ns("joint_loadings_table")),
-            br(),
-            h5("Model-implied reliability (semTools):"),
-            tags$p(class = "hint",
-              HTML("<b>α (Cronbach):</b> model-implied alpha ≥.70 acceptable, ≥.80 good, ≥.90 excellent.<br>"),
-              HTML("<b>ω_h (hierarchical):</b> variance in the composite due to the general factor alone. ≥.50 acceptable; lower values mean subfactor variance dominates.<br>"),
-              HTML("<b>ω_t (total):</b> total composite reliability including all common factors — like alpha but respects factor structure. ≥.70 acceptable, ≥.80 good. Should be ≥ ω_h.<br>"),
-              HTML("<b>AVE (Average Variance Extracted):</b> proportion of indicator variance captured by the latent factor vs. measurement error. ≥.50 = convergent validity (Fornell-Larcker, 1981).<br>"),
-              HTML("<b>Bifactor models:</b> on a subscale row, ω_h is ω_HS (the specific factor alone, so the thresholds above do not apply) and ω_t is the subscale's total omega; for ordinal items both are on the latent-response scale.")
-            ),
-            DTOutput(ns("model_implied_rel_table")),
-            br(),
-            fluidRow(
-              column(6, checkboxInput(ns("show_cfa_diagram"),
-                                      "Show path diagram (uncheck for complex models)", TRUE)),
-              column(3, div(style = "text-align:right; margin-top:4px;",
-                downloadButton(ns("download_cfa_results"), "Export CFA", class = "btn-default btn-sm")
-              )),
-              column(3, div(style = "text-align:right; margin-top:4px;",
-                actionButton(ns("proceed_to_sem_btn"), "Proceed to SEM", class = "btn-primary")
-              ))
-            ),
-            conditionalPanel(sprintf("input['%s'] == true", ns("show_cfa_diagram")),
-              tags$details(class = "sem-diagram-settings",
-                tags$summary("Customize path diagram"),
-                diagram_settings_inputs(ns, "cfa")),
-              plotOutput(ns("cfa_path_diagram"), height = "680px", width = "100%")
-            )
-          )
+      tabPanel("Compare groups", value = "cfa_invariance",
+        div(class = "sem-rail-layout is-left",
+          tags$aside(class = "sem-rail",
+            div(class = "sem-card",
+              h2("Does it work the same for everyone?"),
+              p(class = "hint", "Optional, but needed before you compare averages between groups."),
+              selectInput(ns("cfa_inv_group_var"), "Column with the groups", choices = character(0)),
+              radioButtons(ns("cfa_inv_scope"), "Model to test",
+                           choices = c("Joint CFA" = "joint", "One factor" = "factor"), selected = "joint"),
+              conditionalPanel(sprintf("input['%s'] == 'factor'", ns("cfa_inv_scope")), uiOutput(ns("cfa_inv_factor_ui"))),
+              actionButton(ns("run_cfa_inv_btn"), "Test invariance", class = "btn-primary btn-block")),
+            guide("What are the four steps?",
+              p(tags$b("Configural:"), " the same questions form the same factors. ", tags$b("Metric:"), " and they count equally. ",
+                tags$b("Scalar:"), " and people with the same standing give the same answers. ", tags$b("Strict:"), " and with the same precision."),
+              p("Comparing averages needs scalar invariance. For ordinal items, scalar constrains thresholds, and strict uses the 'theta' parameterisation."),
+              refs = c("cheung", "chen", "svetina"))),
+          div(class = "sem-rail-main",
+            unless_flag("has_invariance", empty_state("Check before you compare",
+              "Pick the column that holds the groups. The test goes from loose to strict and tells you where it stops holding.")),
+            when_flag("has_invariance",
+              div(class = "sem-card", h2("How far does it hold?"), uiOutput(ns("cfa_inv_interpret_ui"))),
+              tags$details(class = "sem-card",
+                tags$summary("See the numbers"),
+                h3("Fit of each step"), DTOutput(ns("cfa_inv_fit_table")),
+                h3("Change between steps"),
+                p(class = "hint", "A drop in CFI of more than .01 means the step does not hold. The chi-square test is shown but not used, because it depends on sample size."),
+                DTOutput(ns("cfa_inv_diff_table"))),
+              uiOutput(ns("cfa_struct_compare_ui"))))
         )
       ),
 
