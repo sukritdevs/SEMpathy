@@ -3364,6 +3364,8 @@ generate_replication_script <- function(rv) {
     blank()
   }
 
+  add(longitudinal_script(rv))
+
   add(
     "# ══════════════════════════════════════════════════════════════════════",
     "# End of replication script.",

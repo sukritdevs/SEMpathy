@@ -1,6 +1,146 @@
 #' @include helpers_guidance.R
 NULL
 
+# Change over time: plain functions for the two shapes of longitudinal data.
+#
+#   Panel data      few waves (3 to about 10), many people, one row per person.
+#                   Random-intercept cross-lagged panel model (RI-CLPM) in lavaan, next to the
+#                   classic CLPM it corrects; optionally the panel network model (psychonetrics).
+#   Diary data      many measurements per person (experience sampling, daily diaries),
+#                   one row per measurement. Dynamic SEM (DSEM): a multilevel VAR(1) with
+#                   latent person-mean centring, estimated with Stan through the mlts package.
+#
+# DSEM is meant for long series (Mplus guidance: T of 20 or more); with a few waves its
+# time-series part is poorly identified, which is why panel data goes to the RI-CLPM, the
+# random-intercept counterpart for short series.
+
+# ── What shape is the data? ───────────────────────────────────────────────────
+
+# Columns that are the same measure at several waves: "stress_t1", "Stress.W2", "sleep3".
+# `explicit` is TRUE when the suffix names a wave (t, w, wave, time), because plain digits
+# are also how questionnaire items are numbered (SUP1 ... SUP4).
+wave_series <- function(df) {
+  cols <- names(df)[vapply(df, is.numeric, logical(1))]
+  # A wave marker needs a separator before it, or "INT1" would read as stem "IN", wave T1.
+  pattern <- "^(.*?)(?:[_.\\s-](t|w|wave|time|tp)[_.]?|[_.\\s-]?)([0-9]{1,2})$"
+  parts <- regmatches(cols, regexec(pattern, cols, ignore.case = TRUE, perl = TRUE))
+  ok <- lengths(parts) == 4
+  if (!any(ok)) return(list())
+  info <- data.frame(col = cols[ok], stem = vapply(parts[ok], `[`, "", 2),
+                     marker = tolower(vapply(parts[ok], `[`, "", 3)), wave = as.integer(vapply(parts[ok], `[`, "", 4)),
+                     stringsAsFactors = FALSE)
+  info <- info[nzchar(info$stem), ]
+  out <- lapply(split(info, info$stem), function(x) {
+    x <- x[order(x$wave), ]
+    if (nrow(x) < 2 || anyDuplicated(x$wave)) return(NULL)
+    list(columns = x$col, waves = x$wave, explicit = all(nzchar(x$marker)))
+  })
+  Filter(Negate(is.null), out)
+}
+
+# Columns whose values repeat across rows the way a person id does.
+id_candidates <- function(df) {
+  n <- nrow(df)
+  keep <- vapply(df, function(x) {
+    k <- length(unique(x[!is.na(x)]))
+    !anyNA(x) && k >= 5 && k <= n / 2 && (is.character(x) || is.factor(x) || all(x == round(x)))
+  }, logical(1))
+  names(df)[keep]
+}
+
+# Within each person, a column that only goes up (beep number, day, timestamp).
+time_candidates <- function(df, id) {
+  if (is.null(id) || !id %in% names(df)) return(character(0))
+  setdiff(names(df)[vapply(names(df), function(col) {
+    x <- df[[col]]
+    if (!(is.numeric(x) || inherits(x, c("Date", "POSIXt"))) || anyNA(x)) return(FALSE)
+    increasing <- tapply(as.numeric(x), df[[id]], function(v) length(v) < 2 || all(diff(v) > 0))
+    all(increasing) && length(unique(x)) > 2
+  }, logical(1))], id)
+}
+
+# Best guess, with the reason, which the user confirms on screen.
+detect_data_shape <- function(df) {
+  # A person id only counts when another column runs in order within each person: a 1-to-5
+  # questionnaire item also repeats, but nothing is ordered within its values.
+  ids <- Filter(function(id) length(time_candidates(df, id)) > 0, id_candidates(df))
+  if (length(ids)) {
+    id <- ids[1]
+    per_person <- as.vector(table(df[[id]]))
+    times <- time_candidates(df, id)
+    shape <- if (stats::median(per_person) >= 10) "diary" else "panel_long"
+    return(list(shape = shape, id = id, time = if (length(times)) times[1] else NULL,
+      people = length(per_person), per_person = stats::median(per_person),
+      reason = sprintf("%s repeats: %d people with a median of %s rows each.", id, length(per_person),
+                       format(stats::median(per_person)))))
+  }
+  series <- wave_series(df)
+  explicit <- Filter(function(s) s$explicit, series)
+  if (length(explicit)) return(list(shape = "panel", series = explicit, people = nrow(df),
+    waves = max(vapply(explicit, function(s) length(s$columns), 0L)),
+    reason = sprintf("%d measure%s repeated over waves, such as %s.", length(explicit),
+                     if (length(explicit) == 1) " is" else "s are", paste(explicit[[1]]$columns, collapse = ", "))))
+  list(shape = "cross_sectional", series = series, people = nrow(df),
+       reason = "One row per person and no columns marked as waves.")
+}
+
+# ── Panel data: RI-CLPM ───────────────────────────────────────────────────────
+
+# lavaan syntax for the random-intercept cross-lagged panel model (Hamaker, Kuiper & Grasman,
+# 2015; the specification of Mulder & Hamaker, 2021), or for the classic CLPM.
+#   series     named list: construct -> its columns, in wave order; all the same length
+#   stationary TRUE: the same lagged effects at every interval (labels a_, c_), which is
+#              easier to read and needs fewer people; FALSE: a separate effect per interval
+build_panel_model <- function(series, model = c("riclpm", "clpm"), stationary = TRUE) {
+  model <- match.arg(model)
+  waves <- unique(lengths(series))
+  if (length(waves) != 1) stop("Every measure needs the same number of waves.")
+  if (waves < 3 && model == "riclpm") stop("The RI-CLPM needs at least three waves.")
+  if (length(series) < 2) stop("Choose at least two measures.")
+  k <- names(series)
+  w <- function(v, t) paste0("w", v, t)               # within-person part of measure v at wave t
+  lines <- character(0)
+  if (model == "riclpm") {
+    for (v in k) lines <- c(lines, sprintf("RI_%s =~ %s", v, paste0("1*", series[[v]], collapse = " + ")))
+  }
+  for (v in k) for (t in seq_len(waves)) lines <- c(lines, sprintf("%s =~ 1*%s", w(v, t), series[[v]][t]))
+  for (t in 2:waves) for (to in k) {
+    rhs <- vapply(k, function(from) {
+      label <- if (stationary) paste0(if (from == to) "a_" else "c_", from, "_", to)
+               else paste0(if (from == to) "a_" else "c_", from, "_", to, "_", t)
+      sprintf("%s*%s", label, w(from, t - 1))
+    }, "")
+    lines <- c(lines, sprintf("%s ~ %s", w(to, t), paste(rhs, collapse = " + ")))
+  }
+  # Within-person: correlations at wave 1 and between the residuals at later waves.
+  pairs <- utils::combn(k, 2, simplify = FALSE)
+  for (t in seq_len(waves)) for (p in pairs) lines <- c(lines, sprintf("%s ~~ %s", w(p[1], t), w(p[2], t)))
+  for (v in k) for (t in seq_len(waves)) lines <- c(lines, sprintf("%s ~~ %s", w(v, t), w(v, t)))
+  if (model == "riclpm") {
+    for (v in k) lines <- c(lines, sprintf("RI_%s ~~ RI_%s", v, v))
+    for (p in pairs) lines <- c(lines, sprintf("RI_%s ~~ RI_%s", p[1], p[2]))
+    # The stable part is unrelated to the within-person start.
+    for (v in k) for (u in k) lines <- c(lines, sprintf("RI_%s ~~ 0*%s", v, w(u, 1)))
+  }
+  # All variance sits in the latent parts.
+  for (v in k) for (col in series[[v]]) lines <- c(lines, sprintf("%s ~~ 0*%s", col, col))
+  paste(lines, collapse = "\n")
+}
+
+# Both models on the same data, so the student can see what separating stable differences does.
+fit_panel_models <- function(df, series, stationary = TRUE, estimator = "MLR", missing = "fiml") {
+  fit_one <- function(model) tryCatch(
+    lavaan::lavaan(build_panel_model(series, model, stationary), data = df, estimator = estimator,
+                   missing = missing, meanstructure = TRUE, int.ov.free = TRUE),
+    error = function(e) list(error = conditionMessage(e)))
+  out <- list(riclpm = suppressWarnings(fit_one("riclpm")), clpm = suppressWarnings(fit_one("clpm")),
+              series = series, stationary = stationary, estimator = estimator, missing = missing,
+              n = nrow(df), waves = length(series[[1]]))
+  if (is_lav(out$riclpm) && is_lav(out$clpm))
+    out$comparison <- tryCatch(lavaan::lavTestLRT(out$riclpm, out$clpm), error = function(e) NULL)
+  out
+}
+
 # One row per lagged effect, averaged over intervals when they were estimated separately.
 panel_effects <- function(fit, series) {
   if (!is_lav(fit)) return(NULL)
@@ -18,4 +158,299 @@ panel_effects <- function(fit, series) {
     stringsAsFactors = FALSE))
   out <- do.call(rbind, rows)
   out[order(out$Kind, out$From, out$To), ]
+}
+
+# Share of each measure's variance that is stable between people.
+panel_stability <- function(fit, series) {
+  if (!is_lav(fit)) return(NULL)
+  p <- lavaan::parameterEstimates(fit)
+  vapply(names(series), function(v) {
+    ri <- p$est[p$op == "~~" & p$lhs == paste0("RI_", v) & p$rhs == paste0("RI_", v)]
+    w1 <- p$est[p$op == "~~" & p$lhs == paste0("w", v, 1) & p$rhs == paste0("w", v, 1)]
+    if (!length(ri) || !length(w1)) NA_real_ else ri / (ri + w1)
+  }, numeric(1))
+}
+
+explain_panel <- function(res) {
+  if (!is_lav(res$riclpm)) return(list(finding("attention", "The RI-CLPM could not be fitted",
+    res$riclpm$error %||% "", "Check that each measure has values at every wave, and that the waves are in order.")))
+  out <- list()
+  converged <- isTRUE(lavaan::lavInspect(res$riclpm, "converged"))
+  if (!converged) return(list(finding("attention", "The RI-CLPM did not settle on an answer",
+    "Nothing from it can be interpreted.", "Try fewer measures, or allow different effects at each wave.")))
+  stable <- panel_stability(res$riclpm, res$series)
+  if (length(stable) && !anyNA(stable)) out$stable <- finding("info", "Part of each measure is a stable difference between people",
+    paste0(paste(sprintf("%s: %.0f%%", names(stable), 100 * stable), collapse = "; "),
+           " of the variance at the first wave. The classic CLPM mixes this stable part into its cross-lagged effects."),
+    refs = "hamaker_riclpm")
+  ri <- panel_effects(res$riclpm, res$series)
+  cl <- panel_effects(res$clpm, res$series)
+  for (i in which(ri$Kind == "Spill-over")) {
+    row <- ri[i, ]
+    other <- if (!is.null(cl)) cl[cl$From == row$From & cl$To == row$To, ] else NULL
+    clear <- !is.na(row$p) && row$p < .05
+    clpm_clear <- !is.null(other) && nrow(other) && !is.na(other$p) && other$p < .05
+    clpm_note <- if (is.null(other) || !nrow(other)) ""
+      else if (clpm_clear && !clear) sprintf(paste(" The classic CLPM would have reported an effect here (\u03b2 = %.2f, p %s).",
+                                                   "It came from stable differences between people, not from change within them."),
+                                             other$Beta, if (other$p < .001) "< .001" else sprintf("= %.3f", other$p))
+      else sprintf(" The classic CLPM says %.2f.", other$Beta)
+    out[[paste(row$From, row$To)]] <- finding(if (clear) "ok" else "info",
+      sprintf("%s \u2192 %s: %s (\u03b2 = %.2f%s)", row$From, row$To,
+              if (clear) "a within-person effect" else "no clear within-person effect", row$Beta,
+              if (is.na(row$p)) "" else if (row$p < .001) ", p < .001" else sprintf(", p = %.3f", row$p)),
+      paste0(if (clear) paste0("When someone is higher than usual on ", row$From, ", they tend to be ", if (row$Beta > 0) "higher" else "lower",
+                               " than usual on ", row$To, " at the next wave.")
+             else paste0("Being higher than usual on ", row$From, " does not clearly change ", row$To, " at the next wave."),
+             clpm_note),
+      tag = if (clear) "Clear" else "Unclear")
+  }
+  if (!is.null(res$comparison)) {
+    pval <- utils::tail(res$comparison[["Pr(>Chisq)"]], 1)
+    if (!is.na(pval)) out$compare <- finding(if (pval < .05) "ok" else "info",
+      if (pval < .05) "Separating stable differences fits clearly better" else "The two models fit about equally well",
+      sprintf("Chi-square difference test, p %s. The test is conservative here, because variances cannot be negative.",
+              if (pval < .001) "< .001" else sprintf("= %.3f", pval)))
+  }
+  c(out, list(finding("info", "Waves are not hours",
+    sprintf("These effects describe change over the interval between your waves. A different interval can give different effects."))))
+}
+
+# ── Panel data: networks (psychonetrics) ──────────────────────────────────────
+
+# Temporal, contemporaneous and between-person networks from panel data with 3 or more
+# waves (Epskamp, 2020): a GVAR with random intercepts, by maximum likelihood.
+fit_panel_network <- function(df, series, prune_alpha = NULL) {
+  if (!requireNamespace("psychonetrics", quietly = TRUE)) stop("The psychonetrics package is not installed.")
+  design <- do.call(rbind, lapply(series, function(cols) cols))
+  rownames(design) <- names(series)
+  mod <- psychonetrics::panelgvar(df[unlist(series)], vars = design, estimator = "FIML", verbose = FALSE)
+  mod <- psychonetrics::runmodel(mod, verbose = FALSE)
+  if (!is.null(prune_alpha)) mod <- psychonetrics::runmodel(psychonetrics::prune(mod, alpha = prune_alpha, verbose = FALSE), verbose = FALSE)
+  named <- function(m) { dimnames(m) <- list(names(series), names(series)); m }
+  utils::capture.output(fm <- psychonetrics::fit(mod))   # fit() also prints the table
+  list(temporal = named(psychonetrics::getmatrix(mod, "PDC")),
+       contemporaneous = named(psychonetrics::getmatrix(mod, "omega_zeta_within")),
+       between = named(psychonetrics::getmatrix(mod, "omega_zeta_between")),
+       fit = stats::setNames(fm$Value, fm$Measure), pruned = !is.null(prune_alpha))
+}
+
+# ── Diary data: DSEM ──────────────────────────────────────────────────────────
+
+# What may differ between people. Random means are always estimated: that is what separates
+# a person's usual level (between) from their moment-to-moment ups and downs (within).
+DSEM_PRESETS <- list(
+  means = list(label = "Usual levels only", fix_dynamics = TRUE, fix_inno_vars = TRUE,
+               text = "People differ in their usual level; the carry-over and spill-over are the same for everyone. Fastest and most stable: start here."),
+  dynamics = list(label = "Usual levels and carry-over", fix_dynamics = FALSE, fix_inno_vars = TRUE,
+                  text = "Also lets each person have their own carry-over and spill-over: the full DSEM. Run it after the first model; it can take 20 minutes or more, and needs about 50 measurements per person."),
+  full = list(label = "Everything", fix_dynamics = FALSE, fix_inno_vars = FALSE,
+              text = "Also lets people differ in how much they fluctuate. Slowest; needs long series to converge.")
+)
+DSEM_RUNS <- list(quick = list(label = "Quick look", chains = 2, iter = 1000),
+                  report = list(label = "For your report", chains = 4, iter = 4000))
+
+# Everything the background job needs, as plain values.
+dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick") {
+  stopifnot(preset %in% names(DSEM_PRESETS), run %in% names(DSEM_RUNS), length(vars) >= 1)
+  data <- df[, c(id, time, vars)]
+  names(data)[1:2] <- c("id", "time")
+  data <- data[order(data$id, data$time), ]
+  c(list(data = data, vars = vars, preset = preset), DSEM_RUNS[[run]][c("chains", "iter")])
+}
+
+# Runs in a separate R process (callr), so the app stays usable and the run can be cancelled.
+run_dsem_job <- function(spec) {
+  preset <- list(means = c(TRUE, TRUE), dynamics = c(FALSE, TRUE), full = c(FALSE, FALSE))[[spec$preset]]
+  model <- mlts::mlts_model(q = length(spec$vars), fix_dynamics = preset[1], fix_inno_vars = preset[2])
+  fit <- mlts::mlts_fit(model = model, data = spec$data, id = "id", ts = spec$vars, time = "time",
+                        iter = spec$iter, chains = spec$chains, cores = min(spec$chains, max(1, parallel::detectCores() - 1)),
+                        refresh = max(1, spec$iter %/% 20), seed = 2026, print_message = FALSE, print_warning = FALSE)
+  divergent <- tryCatch(sum(rstan::get_divergent_iterations(fit$stanfit)), error = function(e) NA_integer_)
+  # The Stan object is large and only needed for diagnostics already taken.
+  list(summary = fit$pop.pars.summary, divergent = divergent, vars = spec$vars, preset = spec$preset,
+       chains = spec$chains, iter = spec$iter, people = length(unique(spec$data$id)), rows = nrow(spec$data))
+}
+
+# Stan prints "Chain 1: Iteration: 200 / 1000"; the share of all iterations done so far.
+dsem_progress <- function(lines, chains, iter) {
+  hits <- regmatches(lines, regexec("Chain ([0-9]+).*Iteration: *([0-9]+) */ *([0-9]+)", lines))
+  hits <- hits[lengths(hits) == 4]
+  if (!length(hits)) return(0)
+  done <- tapply(vapply(hits, function(h) as.numeric(h[3]), 0), vapply(hits, `[`, "", 2), max)
+  min(1, sum(done) / (chains * iter))
+}
+
+# mlts writes phi(1)_ij for the effect of variable j at t-1 on variable i at t (checked against
+# simulated data in tests/testthat/test-longitudinal.R). Plain names for every parameter type.
+dsem_effects <- function(result) {
+  s <- result$summary
+  v <- result$vars
+  index <- function(param) as.integer(strsplit(sub(".*_", "", param), "")[[1]])
+  rows <- lapply(seq_len(nrow(s)), function(i) {
+    param <- s$Param[i]; type <- s$Type[i]
+    label <- if (grepl("^phi\\(1\\)_", param)) {
+      ij <- index(param)
+      if (ij[1] == ij[2]) sprintf("Carry-over of %s", v[ij[1]]) else sprintf("Spill-over %s \u2192 %s", v[ij[2]], v[ij[1]])
+    } else if (grepl("^sigma_phi\\(1\\)_", param)) {
+      ij <- index(param)
+      if (ij[1] == ij[2]) sprintf("People differ in carry-over of %s", v[ij[1]]) else sprintf("People differ in spill-over %s \u2192 %s", v[ij[2]], v[ij[1]])
+    } else if (grepl("^mu_", param)) sprintf("Average level of %s", v[index(param)[1]])
+    else if (grepl("^sigma_mu_", param)) sprintf("People differ in their usual %s", v[index(param)[1]])
+    else NA_character_
+    if (is.na(label) || type == "Random effect correlation") return(NULL)
+    data.frame(Effect = label, Param = param, Estimate = s$mean[i], Lower = s$`2.5%`[i], Upper = s$`97.5%`[i],
+               Rhat = s$Rhat[i], ESS = s$Bulk_ESS[i], stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
+}
+
+dsem_convergence <- function(result) {
+  s <- result$summary
+  rhat <- max(s$Rhat, na.rm = TRUE); ess <- min(s$Bulk_ESS, na.rm = TRUE)
+  list(rhat = rhat, ess = ess, divergent = result$divergent,
+       ok = rhat < 1.01 && ess >= 100 * result$chains && isTRUE(result$divergent == 0))
+}
+
+explain_dsem <- function(result) {
+  conv <- dsem_convergence(result)
+  out <- list(if (conv$ok) finding("ok", "The sampler converged",
+      sprintf("Largest Rhat %.3f, smallest effective sample size %.0f, no divergent transitions.", conv$rhat, conv$ess))
+    else finding("attention", "The sampler has not converged: do not report these numbers yet",
+      sprintf("Largest Rhat %.3f (should be below 1.01); smallest effective sample size %.0f (should be at least %d)%s.",
+              conv$rhat, conv$ess, 100 * result$chains,
+              if (isTRUE(result$divergent > 0)) sprintf("; %d divergent transitions", result$divergent) else ""),
+      if (result$preset == "means") "Run it longer: choose \u201cFor your report\u201d."
+      else "Let fewer things differ between people (\u201cUsual levels only\u201d), or run it longer."))
+  # Unconverged chains disagree, so no effect is called clear or unclear: the numbers stay
+  # in the table, marked provisional, and nothing here invites reading them.
+  if (!conv$ok) return(c(out, list(finding("info", "The estimates in the table are provisional",
+    "They may change a lot once the sampler has converged."))))
+  effects <- dsem_effects(result)
+  lagged <- effects[grepl("^(Carry|Spill)", effects$Effect), ]
+  for (i in seq_len(nrow(lagged))) {
+    row <- lagged[i, ]
+    clear <- row$Lower > 0 || row$Upper < 0
+    carry <- startsWith(row$Effect, "Carry")
+    out[[row$Effect]] <- finding(if (clear) "ok" else "info",
+      sprintf("%s: %.2f, 95%% interval %.2f to %.2f", row$Effect, row$Estimate, row$Lower, row$Upper),
+      if (carry) "How much of today's deviation from a person's usual level is still there at the next measurement."
+      else "How a deviation in the first measure predicts a deviation in the second at the next measurement, in the same person.",
+      tag = if (clear) "Clear" else "Unclear")
+  }
+  spread <- effects[grepl("^People differ in carry", effects$Effect), ]
+  if (nrow(spread)) out$spread <- finding("info", "People differ in how long things linger",
+    paste0(paste(sprintf("%s: SD %.2f", sub("People differ in carry-over of ", "", spread$Effect), spread$Estimate), collapse = "; "), "."))
+  c(out, list(finding("info", "Within a person, not across people",
+    "DSEM separates each person's usual level from their ups and downs, without the bias of simply subtracting their observed mean.",
+    refs = "asparouhov_dsem")))
+}
+
+# Checks for diary data before anything is fitted.
+diary_readiness <- function(df, id, time, vars) {
+  if (is.null(df) || is.null(id) || !length(vars)) return(list())
+  per_person <- tapply(rowSums(!is.na(df[vars])) > 0, df[[id]], sum)
+  out <- list(people = finding(if (length(per_person) >= 50) "ok" else "info",
+    sprintf("%d people, median %s measurements each", length(per_person), format(stats::median(per_person))),
+    if (length(per_person) < 50) "With fewer than about 50 people, differences between people are estimated roughly."))
+  if (stats::median(per_person) < 20) out$short <- finding("attention", "The series are short for DSEM",
+    "DSEM is made for long series (20 or more measurements per person). With a few waves, treat the data as panel data and use the RI-CLPM.")
+  few <- sum(per_person < 10)
+  if (few) out$few <- finding("info", sprintf("%d %s fewer than 10 measurements", few, if (few == 1) "person has" else "people have"),
+    "They are kept; their own carry-over is estimated mostly from everyone else's.")
+  miss <- mean(is.na(df[vars]))
+  out$missing <- finding(if (miss > .3) "attention" else if (miss > 0) "info" else "ok",
+    if (miss) sprintf("%.0f%% of measurements are missing", 100 * miss) else "No missing measurements",
+    if (miss) "DSEM keeps the gaps in the series instead of closing them, so a lag always means the same time apart.")
+  out
+}
+
+# ── Replication script ────────────────────────────────────────────────────────
+
+# R code that refits the Change over time models outside SEMpathy.
+longitudinal_script <- function(rv) {
+  out <- character(0)
+  if (!is.null(rv$panel_result$series)) {
+    res <- rv$panel_result
+    out <- c(out, "# ── Change over time: panel models ─────────────────────────────────────",
+      "# Random-intercept cross-lagged panel model (Hamaker, Kuiper & Grasman, 2015), next to the classic CLPM.",
+      paste0("riclpm_model <- '\n", build_panel_model(res$series, "riclpm", res$stationary), "\n'"),
+      paste0("clpm_model <- '\n", build_panel_model(res$series, "clpm", res$stationary), "\n'"),
+      sprintf("riclpm <- lavaan::lavaan(riclpm_model, data = df, estimator = \"%s\", missing = \"%s\", meanstructure = TRUE, int.ov.free = TRUE)", res$estimator, res$missing),
+      sprintf("clpm <- lavaan::lavaan(clpm_model, data = df, estimator = \"%s\", missing = \"%s\", meanstructure = TRUE, int.ov.free = TRUE)", res$estimator, res$missing),
+      "summary(riclpm, standardized = TRUE, fit.measures = TRUE)",
+      "lavaan::lavTestLRT(riclpm, clpm)", "")
+  }
+  if (!is.null(rv$panel_net)) {
+    series <- rv$lon$series %||% rv$panel_result$series
+    out <- c(out, "# Panel networks (Epskamp, 2020)",
+      sprintf("design <- rbind(%s)", paste(sprintf("%s = c(%s)", names(series), vapply(series, function(s) paste0('"', s, '"', collapse = ", "), "")), collapse = ", ")),
+      "net <- psychonetrics::runmodel(psychonetrics::panelgvar(df, vars = design, estimator = \"FIML\"))",
+      if (isTRUE(rv$panel_net$pruned)) "net <- psychonetrics::runmodel(psychonetrics::prune(net, alpha = 0.01))",
+      "psychonetrics::getmatrix(net, \"PDC\")                  # temporal",
+      "psychonetrics::getmatrix(net, \"omega_zeta_within\")    # contemporaneous",
+      "psychonetrics::getmatrix(net, \"omega_zeta_between\")   # between people", "")
+  }
+  if (!is.null(rv$dsem_result)) {
+    r <- rv$dsem_result
+    fixed <- list(means = c("TRUE", "TRUE"), dynamics = c("FALSE", "TRUE"), full = c("FALSE", "FALSE"))[[r$preset]]
+    out <- c(out, "# ── Change over time: dynamic SEM (Asparouhov, Hamaker & Muthen, 2018) with the mlts package ──",
+      sprintf("dsem_model <- mlts::mlts_model(q = %d, fix_dynamics = %s, fix_inno_vars = %s)", length(r$vars), fixed[1], fixed[2]),
+      sprintf("dsem <- mlts::mlts_fit(model = dsem_model, data = df, id = \"%s\", ts = c(%s), time = \"%s\", iter = %d, chains = %d, seed = 2026)",
+              rv$lon$id %||% "id", paste0('"', r$vars, '"', collapse = ", "), rv$lon$time %||% "time", r$iter, r$chains),
+      "summary(dsem)", "")
+  }
+  out
+}
+
+# ── Latent network (psychonetrics) for the CFA page ───────────────────────────
+
+# How factors relate uniquely: partial correlations between latent variables, each holding the
+# others constant (latent network model; Epskamp, Rhemtulla & Borsboom, 2017). With pruning,
+# psychonetrics removes links that are not clearly different from zero and refits. Without
+# psychonetrics, or when the CFA has extra lines that the network model cannot carry over,
+# the full network is computed from the fitted CFA itself.
+latent_network <- function(cfa_fit, df, latent_vars, ordinal_cols = character(0), prune = TRUE) {
+  saturated <- function(note) {
+    psi <- lavaan::lavInspect(cfa_fit, "cor.lv")
+    lv <- intersect(names(latent_vars), rownames(psi))
+    psi <- psi[lv, lv, drop = FALSE]
+    pcor <- -stats::cov2cor(solve(psi)); diag(pcor) <- 0
+    list(matrix = pcor, method = "From the fitted CFA (all links kept)", note = note)
+  }
+  items <- unlist(latent_vars, use.names = FALSE)
+  simple <- length(lavaan::lavNames(cfa_fit, "lv")) == length(latent_vars) && !anyDuplicated(items) &&
+    !any(grepl("~~", lavaan::lavInspect(cfa_fit, "call")$model %||% "")) && length(latent_vars) >= 3
+  if (!prune || !simple || !requireNamespace("psychonetrics", quietly = TRUE))
+    return(saturated(if (!prune) NULL else if (!requireNamespace("psychonetrics", quietly = TRUE))
+      "Install the psychonetrics package to remove links that are not clearly supported."
+      else "Links are not pruned because this model has extra lines (or fewer than three factors) that the network model cannot carry over."))
+  lambda <- sapply(latent_vars, function(s) as.integer(items %in% s)); rownames(lambda) <- items
+  ordered <- intersect(items, ordinal_cols)
+  fitted <- tryCatch(suppressWarnings({
+    m <- psychonetrics::lnm(df[items], lambda = lambda, vars = items, latents = names(latent_vars),
+                            ordered = ordered, estimator = if (length(ordered)) "DWLS" else "FIML", verbose = FALSE)
+    m <- psychonetrics::runmodel(m, verbose = FALSE)
+    psychonetrics::runmodel(psychonetrics::prune(m, alpha = .01, verbose = FALSE), verbose = FALSE)
+  }), error = function(e) NULL)
+  if (is.null(fitted)) return(saturated("The pruned network could not be estimated, so all links are shown."))
+  omega <- psychonetrics::getmatrix(fitted, "omega_zeta")
+  dimnames(omega) <- list(names(latent_vars), names(latent_vars))
+  list(matrix = omega, method = "Latent network model (psychonetrics), links pruned at p < .01", note = NULL)
+}
+
+explain_latent_network <- function(net) {
+  m <- net$matrix
+  pairs <- which(upper.tri(m), arr.ind = TRUE)
+  zero <- pairs[abs(m[pairs]) < .005, , drop = FALSE]
+  cor_note <- finding("info", "Each line holds the other constructs constant",
+    "A correlation shows that two constructs go together. A line here shows that they go together even after the other constructs are taken into account.",
+    refs = "epskamp_panel")
+  out <- list(cor_note)
+  if (nrow(zero)) out <- c(out, list(finding("ok",
+    sprintf("%d pair%s no link of %s own", nrow(zero), if (nrow(zero) == 1) " has" else "s have", if (nrow(zero) == 1) "its" else "their"),
+    paste0(paste(sprintf("%s and %s", rownames(m)[zero[, 1]], colnames(m)[zero[, 2]]), collapse = "; "),
+           ": their correlation runs through the other constructs."))))
+  if (!is.null(net$note)) out <- c(out, list(finding("info", net$note)))
+  out
 }

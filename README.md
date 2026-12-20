@@ -28,6 +28,8 @@ R 4.1 or newer is required## Workflow
 5. **Moderation** (optional). Test whether one construct changes the effect of another.
 6. **Report.** A Word draft, an R script that reproduces everything, and all results in one folder.
 
+**Change over time** handles repeated measurements. Panel data (a few waves) is analysed with the random-intercept cross-lagged panel model, shown next to the classic model it corrects, and as temporal, contemporaneous and between-person networks. Diary and experience-sampling data is analysed with dynamic SEM, which runs in the background. Two practice datasets cover both.
+
 Two pages sit beside the workflow. The **Method log** records every choice as you make it, asks for a reason whenever the data drove a change, and has a reporting checklist. **Glossary & reading** explains each term and links the sources.
 
 Practise first: each practice dataset was simulated with known effects, and the Overview page shows your estimates next to the true values once you have fitted the model.

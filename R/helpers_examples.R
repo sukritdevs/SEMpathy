@@ -96,6 +96,53 @@ EXAMPLES <- list(
       .planted("Control \u2192 engagement", .30, "SEM", function(rv) .std_path(rv$sem_fit, "CTRL1", "ENG1"))))
 )
 
+# Lagged effect from the latest panel or DSEM result, for the answer key.
+.panel_beta <- function(rv, from, to) {
+  e <- panel_effects(rv$panel_result$riclpm, rv$panel_result$series)
+  if (is.null(e)) return(NA_real_)
+  hit <- e$Beta[e$From == from & e$To == to]
+  if (length(hit)) hit[1] else NA_real_
+}
+.dsem_effect <- function(rv, label) {
+  if (is.null(rv$dsem_result)) return(NA_real_)
+  e <- dsem_effects(rv$dsem_result)
+  hit <- e$Estimate[e$Effect == label]
+  if (length(hit)) hit[1] else NA_real_
+}
+
+EXAMPLES <- c(EXAMPLES, list(
+  panel = list(
+    title = "Stress and sleep over two years",
+    teaches = "Panel data: what the classic cross-lagged model gets wrong",
+    description = "450 people reported stress and sleep problems every six months, four times. Does stress lead to poor sleep, or the other way round?",
+    level = "Over time", track = "longitudinal",
+    file = "stress_sleep_panel.csv",
+    labels = c(stress_t1 = "Stress, wave 1", stress_t2 = "Stress, wave 2", stress_t3 = "Stress, wave 3", stress_t4 = "Stress, wave 4",
+               sleep_t1 = "Sleep problems, wave 1", sleep_t2 = "Sleep problems, wave 2", sleep_t3 = "Sleep problems, wave 3", sleep_t4 = "Sleep problems, wave 4"),
+    try_this = c(
+      "Confirm stress and sleep as the repeated measures.",
+      "Fit the panel models and compare the RI-CLPM with the classic CLPM: which effect does the CLPM invent?",
+      "Look at the same data as three networks."),
+    truth = list(
+      .planted("Stress \u2192 sleep problems (within person)", .20, "Change over time", function(rv) .panel_beta(rv, "stress", "sleep")),
+      .planted("Sleep problems \u2192 stress (within person)", 0, "Change over time", function(rv) .panel_beta(rv, "sleep", "stress")))),
+  diary = list(
+    title = "A 45-day mood diary",
+    teaches = "Diary data: dynamic SEM",
+    description = "80 people rated their mood and how much they ruminated every evening for 45 days, missing some days. Does rumination today make tomorrow's mood worse?",
+    level = "Over time", track = "longitudinal",
+    file = "mood_diary.csv",
+    labels = c(person = "Person", day = "Day", mood = "Negative mood", rumination = "Rumination"),
+    try_this = c(
+      "Check that person, day, mood and rumination were recognised.",
+      "Run a quick DSEM with \u201cUsual levels only\u201d first; it takes about a minute.",
+      "Read the carry-over and spill-over, then check the sampler converged."),
+    truth = list(
+      .planted("Carry-over of mood", .35, "Change over time", function(rv) .dsem_effect(rv, "Carry-over of mood")),
+      .planted("Rumination \u2192 mood (spill-over)", .20, "Change over time", function(rv) .dsem_effect(rv, "Spill-over rumination \u2192 mood")),
+      .planted("Mood \u2192 rumination (spill-over)", 0, "Change over time", function(rv) .dsem_effect(rv, "Spill-over mood \u2192 rumination"))))
+))
+
 example_path <- function(key) {
   if (!key %in% names(EXAMPLES)) stop("Unknown example dataset: ", key)
   app_sys("extdata", EXAMPLES[[key]]$file)

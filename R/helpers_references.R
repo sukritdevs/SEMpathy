@@ -48,6 +48,14 @@ REFS <- list(
                   "10.3758/BRM.40.3.879", "Mediation and moderation"),
   maxwell = .ref("Maxwell & Cole, 2007", "Maxwell & Cole (2007). Bias in cross-sectional analyses of longitudinal mediation.",
                  "10.1037/1082-989X.12.1.23", "Mediation and moderation"),
+  hamaker_riclpm = .ref("Hamaker et al., 2015", "Hamaker, Kuiper, & Grasman (2015). A critique of the cross-lagged panel model.",
+                        "10.1037/a0038889", "Change over time"),
+  mulder_hamaker = .ref("Mulder & Hamaker, 2021", "Mulder & Hamaker (2021). Three extensions of the random intercept cross-lagged panel model.",
+                        "10.1080/10705511.2020.1784738", "Change over time"),
+  asparouhov_dsem = .ref("Asparouhov et al., 2018", "Asparouhov, Hamaker, & Muth\u00e9n (2018). Dynamic structural equation models.",
+                         "10.1080/10705511.2017.1406803", "Change over time"),
+  epskamp_panel = .ref("Epskamp, 2020", "Epskamp (2020). Psychometric network models from time-series and panel data.",
+                       "10.1007/s11336-020-09697-3", "Change over time"),
   klein = .ref("Klein & Moosbrugger, 2000", "Klein & Moosbrugger (2000). Maximum likelihood estimation of latent interaction effects with the LMS method.",
                "10.1007/BF02296338", "Mediation and moderation")
 )

@@ -468,6 +468,26 @@ server_cfa <- function(id, rv) {
     req(rv$cfa_fit)
     fit_row_ui(get_fit_indices(rv$cfa_fit), "", sum(lavaan::lavInspect(rv$cfa_fit, "nobs")))
   })
+  observeEvent(input$latent_network_btn, {
+    req(rv$cfa_fit)
+    rv$latent_network <- withProgress(message = "Estimating the latent network", value = .4,
+      latent_network(rv$cfa_fit, rv$df, rv$latent_vars, rv$ordinal_cols))
+    log_decision(rv, "CFA", "Latent network", rv$latent_network$method)
+  })
+  # A new CFA makes the old network meaningless.
+  observeEvent(rv$cfa_fit, rv$latent_network <- NULL, ignoreInit = TRUE)
+  output$latent_network_plot <- renderPlot({
+    req(rv$latent_network)
+    m <- rv$latent_network$matrix
+    qgraph::qgraph(m, layout = "circle", labels = rownames(m), posCol = "#33526B", negCol = "#A65A34",
+                   edge.labels = TRUE, edge.label.cex = 1.2, vsize = 14, label.cex = 1.1, color = "#EFECF6",
+                   border.color = "#5B6472", fade = FALSE, theme = "classic", maximum = max(.3, max(abs(m))))
+  }, res = 100)
+  output$latent_network_ui <- renderUI({
+    req(rv$latent_network)
+    tagList(p(class = "hint", rv$latent_network$method), finding_list(explain_latent_network(rv$latent_network)))
+  })
+
   output$joint_findings_ui <- renderUI({
     req(rv$cfa_fit)
     finding_list(explain_measurement(rv$cfa_fit, rv$variable_labels), "What to look at")

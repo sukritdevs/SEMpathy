@@ -46,9 +46,16 @@ TOOLTIPS <- c(
   "moderation-jn_alpha" = "The significance level that defines the region. .05 is the convention.",
   "moderation-mp_mode" = "Reuse the mediation chains from the SEM page, or pick predictors and an outcome here.",
   "moderation-multipath_method" = "The same method is used for every path.",
+  # Change over time
+  "longitudinal-lon_shape" = "Panel data has a few waves; diary data has many measurements per person. The models differ.",
+  "longitudinal-panel_stationary" = "Easier to read and needs fewer people. Untick it to let each interval have its own effects.",
+  "longitudinal-net_prune" = "Removes links that are not clearly different from zero, so the picture shows only what is well supported.",
+  "longitudinal-dsem_preset" = "The more you let differ between people, the longer the series and the run you need.",
+  "longitudinal-dsem_run" = "A quick look shows whether the model runs. Report results only from a long run that has converged.",
   # Buttons whose effect is not obvious from the label
   "cfa-carry_to_joint_btn" = "Builds the joint model from your factors, including anything you added or removed here.",
   "cfa-sync_cfa_syntax_btn" = "Rewrites the text from your scales. Anything you typed by hand is replaced.",
+  "cfa-latent_network_btn" = "Partial correlations between the factors, with links that are not clearly supported removed.",
   "cfa-run_mi_joint_btn" = "Shows the suggestion and asks for your reason before anything changes.",
   "sem-run_sem_mi_btn" = "Shows the suggestion and asks for your reason before anything changes.",
   "sem-add_cov_btn" = "Lets two constructs correlate without saying that one causes the other.",

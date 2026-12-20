@@ -20,14 +20,19 @@ app_flags <- function(rv) {
     has_mediation = has(rv$med_result), has_modsem = has(rv$modsem_result),
     has_slopes = has(rv$simple_slopes), has_jn = has(rv$jn_result),
     has_multipath = has(rv$multipath_result), has_dimensionality = has(rv$dim_compare),
-    has_invariance = has(rv$invariance_result), has_log = length(rv$decision_log) > 0,
+    has_invariance = has(rv$invariance_result),
+    has_latent_network = has(rv$latent_network),
+    has_panel = has(rv$panel_result), has_panel_net = has(rv$panel_net), has_dsem = has(rv$dsem_result),
+    dsem_running = isTRUE(rv$dsem_running), dsem_waiting = !has(rv$dsem_result) && !isTRUE(rv$dsem_running),
+    has_log = length(rv$decision_log) > 0,
     # A session restored without its data still has results to show, so results open a page too.
     open_tab_home = TRUE, open_tab_data = TRUE,
     open_tab_scales = data || length(rv$latent_vars) > 0,
     open_tab_cfa = scales || cfa,
     open_tab_sem = cfa || sem,
     open_tab_moderation = cfa || has(rv$modsem_result) || has(rv$multipath_result),
-    open_tab_export = data || cfa || sem,
+    open_tab_longitudinal = data || has(rv$panel_result) || has(rv$dsem_result),
+    open_tab_export = data || cfa || sem || has(rv$panel_result) || has(rv$dsem_result),
     open_tab_trail = TRUE, open_tab_learn = TRUE
   )
 }
@@ -92,6 +97,13 @@ next_step <- function(rv) {
 
   if (!flags$has_data && !flags$has_cfa)
     return(step("tab_data", "Bring in your data", "Upload a CSV or Excel file, or practise with an example.", "Go to Data"))
+  lon_shape <- rv$lon$shape %||% (if (flags$has_data) longitudinal_hint(rv$df))
+  if (!is.null(lon_shape) && !flags$has_scales && !flags$has_cfa) {
+    done <- flags$has_panel || flags$has_dsem
+    if (done) return(step("tab_export", "Write it up", "Download a script that reproduces the model, and the results.", "Go to Report"))
+    return(step("tab_longitudinal", if (identical(lon_shape, "diary")) "Model the ups and downs" else "Separate stable differences from change",
+      "Your data has repeated measurements, so the Change over time page is the place to start.", "Open Change over time"))
+  }
   if (!flags$has_scales && !flags$has_cfa)
     return(step("tab_scales", "Say which items belong together",
                 "SEMpathy has grouped your columns by name. Check the groups and confirm them.", "Review scales"))
@@ -120,6 +132,13 @@ next_step <- function(rv) {
                 "Some changes have no reason recorded. Reviewers will ask.", "Open method log"))
   step("tab_export", "Write it up",
        "Download a draft report, the tables and a script that reproduces everything.", "Go to Report")
+}
+
+# "diary" or "panel" when the data clearly has that shape, otherwise NULL.
+longitudinal_hint <- function(df) {
+  if (is.null(df)) return(NULL)
+  shape <- tryCatch(detect_data_shape(df)$shape, error = function(e) "")
+  if (shape %in% c("diary", "panel")) shape
 }
 
 # ── Is this dataset ready? ────────────────────────────────────────────────────

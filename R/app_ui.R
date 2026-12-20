@@ -37,6 +37,7 @@ workflow_pages_ui <- function() {
       page_panel("tab_cfa", cfaUI("cfa")),
       page_panel("tab_sem", semUI("sem")),
       page_panel("tab_moderation", moderationUI("moderation")),
+      page_panel("tab_longitudinal", longitudinalUI("longitudinal")),
       page_panel("tab_export", exportUI("export")),
       page_panel("tab_trail", trailUI("trail")),
       page_panel("tab_learn", learnUI("learn"))

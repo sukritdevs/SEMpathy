@@ -72,6 +72,26 @@ GLOSSARY <- list(
       "Only nested models fitted to the same data can be compared with a chi-square difference test.", "tab_sem"))
 )
 
+GLOSSARY[["Change over time"]] <- list(
+  "Panel data" = .term("The same people measured a few times, months or years apart.",
+    "Few waves (3 to about 10) and many people. Analysed with cross-lagged panel models.", "tab_longitudinal", "hamaker_riclpm"),
+  "Diary data (intensive longitudinal data)" = .term("The same people measured many times, hours or days apart.",
+    "Experience sampling, ecological momentary assessment and daily diaries: 20 or more measurements per person.", "tab_longitudinal", "asparouhov_dsem"),
+  "Within-person and between-person" = .term("How a person changes compared with their own usual level, versus how people differ from each other.",
+    "Mixing the two is the main reason longitudinal results mislead. Both the RI-CLPM and DSEM keep them apart.", "tab_longitudinal", "hamaker_riclpm"),
+  "Carry-over (autoregression)" = .term("How much of today's deviation from a person's usual level is still there next time.",
+    "The lagged effect of a measure on itself. Higher means feelings linger.", "tab_longitudinal"),
+  "Spill-over (cross-lagged effect)" = .term("Whether being higher than usual on one thing predicts being higher or lower on another next time.",
+    "The lagged effect of one measure on another, within the same person. Not proof of cause, but stronger evidence than a correlation.", "tab_longitudinal"),
+  "Random intercept" = .term("A person's stable, usual level of something.",
+    "In the RI-CLPM it absorbs stable differences, so that the lagged paths describe within-person change.", "tab_longitudinal", c("hamaker_riclpm", "mulder_hamaker")),
+  "Dynamic SEM (DSEM)" = .term("A model of each person's ups and downs over many measurements.",
+    "A multilevel vector-autoregressive model with latent person means, estimated with Bayesian MCMC.", "tab_longitudinal", "asparouhov_dsem"),
+  "Credible interval, Rhat and ESS" = .term("The range of plausible values, and two checks that the sampler did its job.",
+    "Rhat should be below 1.01 and the effective sample size (ESS) at least 100 per chain before results are reported.", "tab_longitudinal"),
+  "Temporal and contemporaneous networks" = .term("What follows what over time, and what goes together at the same moment.",
+    "From the (panel) graphical vector-autoregressive model: lagged partial effects and same-wave partial correlations.", "tab_longitudinal", "epskamp_panel"))
+
 # The shortest correct route through the app, for someone who has never done this.
 LEARN_PATH <- list(
   list("Ask whether the questions work", "Before testing a theory, check that each scale measures one thing, consistently. That is reliability and CFA."),

@@ -338,6 +338,23 @@ table.dataTable tbody td { font-variant-numeric: tabular-nums; }
 .sem-note > summary { color: var(--sem-brand); cursor: pointer; font-size: 13px; }
 details.sem-card > table.table { margin-bottom: 18px; width: calc(100% - 44px); }
 
+/* ── Change over time ─────────────────────────────────────────────────────── */
+.sem-settings-grid.sem-two { grid-template-columns: minmax(0, 1fr); margin: 12px 0 0; }
+.sem-settings-grid.sem-two .sem-card { border: 0; padding: 0; }
+.sem-detected { background: var(--sem-tint); border-radius: 4px; padding: 10px 14px; }
+.sem-panel-diagram { display: block; height: auto; margin: 6px 0 14px; max-width: 100%; }
+.sem-panel-diagram .node { fill: #EFECF6; stroke: var(--sem-latent); stroke-width: 1.5; }
+.sem-panel-diagram .name { fill: var(--sem-ink); font: 600 13px var(--sem-font-body); text-anchor: middle; }
+.sem-panel-diagram .wave { fill: var(--sem-muted); font: 11px var(--sem-font-body); text-anchor: middle; }
+.sem-panel-diagram .lbl { fill: var(--sem-ink); font: 12px var(--sem-font-mono); paint-order: stroke; stroke: #fff; stroke-width: 4px; text-anchor: middle; }
+/* Facts about the current settings, as label and value pairs. */
+.sem-facts { display: grid; gap: 2px 12px; grid-template-columns: max-content 1fr; margin: 0 0 14px; font-size: 13.5px; }
+.sem-facts dt { color: var(--sem-muted); font-weight: 400; }
+.sem-facts dd { margin: 0; }
+.sem-running { border-color: var(--sem-latent); }
+.sem-progress-track { background: var(--sem-tint); border-radius: 99px; height: 8px; margin: 10px 0; overflow: hidden; }
+.sem-progress-fill { background: var(--sem-latent); height: 100%; transition: width .6s ease; }
+
 /* ── Smaller screens ─────────────────────────────────────────────────────── */
 @media (max-width: 1080px) {
   .sem-rail-layout, .sem-rail-layout.is-left, .sem-learn-grid { grid-template-columns: minmax(0, 1fr); }

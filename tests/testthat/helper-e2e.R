@@ -54,6 +54,9 @@ visible <- function(app, selector) js(app, sprintf(paste0(
   " return s.visibility !== 'hidden' && r.right > 0 && r.left < innerWidth; })()"), encodeString(selector, quote = "'")))
 text_of <- function(app, selector) js(app, sprintf("(document.querySelector(%s) || {innerText: ''}).innerText", encodeString(selector, quote = "'")))
 errors_on_screen <- function(app) js(app, "Array.from(document.querySelectorAll('.shiny-output-error')).filter(e => e.offsetParent).map(e => e.id + ': ' + e.innerText).join(' | ')")
+# Waits for an element to appear: "idle" can come before a dialog is drawn when the machine is busy.
+wait_for <- function(app, selector, timeout = 30000) app$wait_for_js(sprintf("!!document.querySelector(%s)", encodeString(selector, quote = "'")), timeout = timeout)
+
 go <- function(app, page) { app$run_js(sprintf("SEMpathy.go('%s')", page)); app$wait_for_idle(timeout = 30000) }
 click <- function(app, id, timeout = 60000) { app$click(id); app$wait_for_idle(timeout = timeout) }
 
