@@ -52,14 +52,16 @@ guide <- function(title, ..., refs = NULL, open = FALSE) {
 }
 
 # One finding. `action` says what to do next; leave it out when there is nothing to do.
-# `tag` replaces the status word where "Fine" would not fit, as for a significant path.
-finding <- function(status, title, detail = NULL, action = NULL, refs = NULL, tag = NULL) {
+# title and detail state the result as it would be reported; `plain` restates it for
+# students and is hidden by the Plain-language switch. `tag` replaces the status word
+# (e.g. "Sig." for a significant path).
+finding <- function(status, title, detail = NULL, action = NULL, refs = NULL, tag = NULL, plain = NULL) {
   stopifnot(status %in% names(FINDING_WORDS))
-  list(status = status, title = title, detail = detail, action = action, refs = refs, tag = tag)
+  list(status = status, title = title, detail = detail, action = action, refs = refs, tag = tag, plain = plain)
 }
 
 # Status is written out as a word, so it never depends on colour alone.
-FINDING_WORDS <- c(ok = "Fine", info = "Note", attention = "Check")
+FINDING_WORDS <- c(ok = "OK", info = "Note", attention = "Check")
 
 finding_list <- function(findings, title = NULL) {
   findings <- Filter(Negate(is.null), findings)
@@ -71,13 +73,14 @@ finding_list <- function(findings, title = NULL) {
         span(class = "sem-finding-tag", f$tag %||% FINDING_WORDS[[f$status]]),
         div(tags$strong(f$title),
           if (!is.null(f$detail)) p(f$detail),
-          if (!is.null(f$action)) p(class = "sem-finding-action", tags$b("What to do: "), f$action),
+          if (!is.null(f$plain)) p(class = "sem-plain", f$plain),
+          if (!is.null(f$action)) p(class = "sem-finding-action", f$action),
           if (length(f$refs)) p(class = "sem-finding-refs", cite(f$refs))))
     })))
 }
 
 stale_banner <- function(what) {
   div(class = "sem-stale", role = "status",
-    tags$strong("These results are out of date. "),
-    sprintf("The model, the settings or an item's measurement level changed after %s was run. Run it again before you use these numbers.", what))
+    tags$strong("Out of date. "),
+    sprintf("The model specification, estimator, missing-data method or indicator levels changed after %s was estimated. Re-estimate before using these results.", what))
 }

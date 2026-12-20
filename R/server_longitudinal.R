@@ -141,10 +141,12 @@ server_longitudinal <- function(id, rv) {
     req(rv$panel_result)
     ri <- panel_effects(rv$panel_result$riclpm, rv$panel_result$series)
     cl <- panel_effects(rv$panel_result$clpm, rv$panel_result$series)
-    table <- data.frame(Effect = sprintf("%s \u2192 %s", ri$From, ri$To), Kind = ri$Kind,
-      `RI-CLPM beta` = round(ri$Beta, 3), `RI-CLPM p` = vapply(ri$p, apa_p, ""),
-      `CLPM beta` = round(cl$Beta[match(paste(ri$From, ri$To), paste(cl$From, cl$To))], 3),
-      `CLPM p` = vapply(cl$p[match(paste(ri$From, ri$To), paste(cl$From, cl$To))], apa_p, ""), check.names = FALSE)
+    m <- match(paste(ri$From, ri$To), paste(cl$From, cl$To))
+    table <- data.frame(Effect = sprintf("%s \u2192 %s", ri$From, ri$To), Type = ri$Kind,
+      `RI-CLPM Est.` = round(ri$Estimate, 3), SE = round(ri$SE, 3), Beta = round(ri$Beta, 3), p = vapply(ri$p, apa_p, ""),
+      CLPM_Beta = round(cl$Beta[m], 3), `CLPM p` = vapply(cl$p[m], apa_p, ""), check.names = FALSE)
+    names(table)[names(table) == "Beta"] <- "\u03b2"
+    names(table)[names(table) == "CLPM_Beta"] <- "CLPM \u03b2"
     datatable(table, options = list(dom = "t", ordering = FALSE), rownames = FALSE)
   })
   output$panel_fit_ui <- renderUI({

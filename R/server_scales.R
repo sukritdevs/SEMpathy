@@ -59,8 +59,8 @@ server_scales <- function(id, rv) {
       )
     })
     div(class = "sem-card sem-reverse-card",
-      h2("Is any question worded the opposite way?"),
-      p("These were flagged because the column name ends in r, or because people who agree with the other items tend to disagree with these. Ticked items are reversed when you confirm."),
+      h2("Reverse-keyed indicators"),
+      p("Flagged by an r suffix or a negative mean inter-item correlation. Ticked items are recoded (low + high \u2212 x) on confirmation."),
       tagList(boxes)
     )
   })

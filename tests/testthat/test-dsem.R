@@ -18,9 +18,9 @@ test_that("DSEM recovers the diary's carry-over and spill-over, run as a backgro
 
   e <- dsem_effects(result)
   estimate <- function(label) e$Estimate[e$Effect == label]
-  expect_lt(abs(estimate("Carry-over of mood") - .35), .07)
-  expect_lt(abs(estimate("Spill-over rumination \u2192 mood") - .20), .07)
-  expect_lt(abs(estimate("Spill-over mood \u2192 rumination") - 0), .07)
+  expect_lt(abs(estimate("Autoregression mood") - .35), .07)
+  expect_lt(abs(estimate("Cross-lag rumination \u2192 mood") - .20), .07)
+  expect_lt(abs(estimate("Cross-lag mood \u2192 rumination") - 0), .07)
   expect_true(dsem_convergence(result)$rhat < 1.05)
   key <- example_answer_key(list(example_key = "diary", dsem_result = result))
   expect_true(all(abs(key$Yours - key$Planted) < .1))

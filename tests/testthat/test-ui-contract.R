@@ -87,7 +87,7 @@ test_that("the glossary and page gates point at real pages", {
 
 test_that("the interface does not speak in developer terms", {
   text <- xml2::xml_text(ui)
-  for (term in c("Tab [0-9]", "Phase [0-9]", "\\bLV\\b", "\\bMI\\b", "TODO", "NULL", "rv\\$")) {
+  for (term in c("Tab [0-9]", "Phase [0-9]", "\\bLV\\b", "TODO", "NULL", "rv\\$")) {
     expect_false(grepl(term, text), info = term)
   }
 })

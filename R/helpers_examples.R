@@ -138,9 +138,9 @@ EXAMPLES <- c(EXAMPLES, list(
       "Run a quick DSEM with \u201cUsual levels only\u201d first; it takes about a minute.",
       "Read the carry-over and spill-over, then check the sampler converged."),
     truth = list(
-      .planted("Carry-over of mood", .35, "Change over time", function(rv) .dsem_effect(rv, "Carry-over of mood")),
-      .planted("Rumination \u2192 mood (spill-over)", .20, "Change over time", function(rv) .dsem_effect(rv, "Spill-over rumination \u2192 mood")),
-      .planted("Mood \u2192 rumination (spill-over)", 0, "Change over time", function(rv) .dsem_effect(rv, "Spill-over mood \u2192 rumination"))))
+      .planted("Carry-over of mood", .35, "Change over time", function(rv) .dsem_effect(rv, "Autoregression mood")),
+      .planted("Rumination \u2192 mood (spill-over)", .20, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag rumination \u2192 mood")),
+      .planted("Mood \u2192 rumination (spill-over)", 0, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag mood \u2192 rumination"))))
 ))
 
 example_path <- function(key) {

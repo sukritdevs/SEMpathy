@@ -8,7 +8,7 @@ test_that("a student can take panel data through the RI-CLPM, then switch to dia
   expect_match(text_of(app, "#longitudinal-shape_detected_ui"), "panel data")
   click(app, "longitudinal-confirm_lon_btn")
   click(app, "longitudinal-fit_panel_btn")
-  expect_match(text_of(app, "#longitudinal-panel_findings_ui"), "would have reported an effect")
+  expect_match(text_of(app, "#longitudinal-panel_findings_ui"), "reflects stable between-person differences")
   app$run_js("document.querySelector('a[data-value=\"lon_network\"]').click()"); app$wait_for_idle()
   click(app, "longitudinal-fit_network_btn")
   expect_true(visible(app, "#longitudinal-network_plot img"))
