@@ -124,6 +124,14 @@ server_export <- function(id, rv) {
         snapshot$dim_compare, diagram("dim"), snapshot$variable_labels
       ))
     }
+    if (!is.null(snapshot$panel_result$riclpm) && is_lav(snapshot$panel_result$riclpm)) {
+      res <- snapshot$panel_result
+      utils::write.csv(rbind(cbind(Model = "RI-CLPM", panel_effects(res$riclpm, res$series)),
+                             cbind(Model = "CLPM", panel_effects(res$clpm, res$series))),
+                       file.path(out_dir, "panel_lagged_effects.csv"), row.names = FALSE)
+    }
+    if (!is.null(snapshot$dsem_result))
+      utils::write.csv(snapshot$dsem_result$summary, file.path(out_dir, "dsem_estimates.csv"), row.names = FALSE)
     if (length(snapshot$decision_log))
       utils::write.csv(decision_log_df(snapshot), file.path(out_dir, "method_log.csv"), row.names = FALSE, fileEncoding = "UTF-8")
     tryCatch(writeLines(generate_replication_script(snapshot), file.path(out_dir, "replication_script.R")),
