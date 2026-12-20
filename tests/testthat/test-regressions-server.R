@@ -126,3 +126,36 @@ test_that("a project saved without card choices keeps its factors on 'Confirm Sc
     expect_equal(rv$latent_vars, list(Anxiety = c("q1", "q2")))
   })
 })
+
+test_that("Confirm Scales makes factor names valid and unique, and drops stale results", {
+  set.seed(1)
+  d <- as.data.frame(replicate(6, sample(1:5, 100, TRUE))); names(d) <- c(paste0("q", 1:3), paste0("w", 1:3))
+  rv <- shiny::reactiveValues(df = d, df_original = d, latent_vars = list(), custom_lvs = list(),
+                              hidden_vars = character(0), lv_expanded = character(0))
+  shiny::testServer(server_scales, args = list(rv = rv), {
+    rv$sem_fit <- "old"; rv$dim_compare <- list(1)
+    session$setInputs(lv_name_1 = "My Anxiety", lv_name_2 = "My_Anxiety", confirm_scales_btn = 1)
+    expect_equal(names(rv$latent_vars), c("My_Anxiety", "My_Anxiety_1"))
+    expect_null(rv$sem_fit)
+    expect_null(rv$dim_compare)
+    rv$sem_fit <- "new"
+    session$setInputs(confirm_scales_btn = 2)   # nothing changed, so results are kept
+    expect_equal(rv$sem_fit, "new")
+  })
+})
+
+test_that("the estimator chosen on Configure is the one the joint model is fitted with", {
+  set.seed(1); f <- rnorm(200); g <- .5 * f + rnorm(200)
+  d <- data.frame(replicate(3, f + rnorm(200)), replicate(3, g + rnorm(200))); names(d) <- paste0("v", 1:6)
+  rv <- shiny::reactiveValues(df = d, latent_vars = list(A = names(d)[1:3], B = names(d)[4:6]),
+                              ordinal_cols = character(0), estimator = "WLSMV", missing_choice = "pairwise",
+                              factor_fits = list(), factor_extras = list(), cfa_model = "", cfa_extra = character(0),
+                              hof_definitions = list(), factor_corr_settings = list(), factor_pair_settings = list())
+  shiny::testServer(server_cfa, args = list(rv = rv), {
+    session$setInputs(estimator_choice = "WLSMV", missing_choice = "pairwise", factor_structure = "correlated",
+                      carry_to_joint_btn = 1)
+    session$setInputs(estimator_choice = "ML")
+    session$setInputs(cfa_syntax_edit = rv$cfa_model, fit_joint_btn = 1)
+    expect_equal(lavaan::lavInspect(rv$cfa_fit, "options")$estimator, "ML")
+  })
+})
