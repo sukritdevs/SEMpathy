@@ -10,6 +10,7 @@ Encoding: UTF-8
 Depends: R (>= 4.1.0)
 Imports:
     bslib,
+    callr,
     dplyr,
     DT,
     flextable,
@@ -30,9 +31,12 @@ Imports:
     zip
 Suggests:
     testthat (>= 3.0.0),
-    callr,
     covr,
     devtools,
+    mlts,
+    psychonetrics,
+    qgraph,
+    rstan,
     roxygen2,
     shinytest2,
     xml2,
@@ -57,12 +61,14 @@ Collate:
     'helpers.R'
     'helpers_decision_log.R'
     'helpers_examples.R'
+    'helpers_longitudinal.R'
     'mod_data.R'
     'home_server.R'
     'mod_dimensionality.R'
     'mod_cfa.R'
     'mod_export.R'
     'mod_learn.R'
+    'mod_longitudinal.R'
     'mod_moderation.R'
     'mod_scales.R'
     'mod_sem.R'
@@ -72,6 +78,7 @@ Collate:
     'server_cfa.R'
     'server_data.R'
     'server_export.R'
+    'server_longitudinal.R'
     'server_moderation.R'
     'server_scales.R'
     'server_sem.R'

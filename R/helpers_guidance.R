@@ -193,7 +193,12 @@ data_readiness <- function(df, ordinal_cols = character(0), latent_vars = list()
 
   # With a few short items many people give identical answers by chance, so only a wide
   # dataset makes an exact copy suspicious.
-  copies <- if (ncol(df) >= 8) sum(duplicated(df)) else 0
+  hint <- longitudinal_hint(df)
+  if (!is.null(hint)) out$longitudinal <- finding("info",
+    if (hint == "diary") "This looks like diary data: many measurements per person" else "This looks like panel data: the same measures at several waves",
+    "Change over time has the models for it. The Scales and CFA pages treat every column as a separate question.",
+    "Open Change over time in the menu.")
+  copies <- if (ncol(df) >= 8 && is.null(hint)) sum(duplicated(df)) else 0
   if (copies > 0) out$duplicates <- finding("attention",
     sprintf("%d row%s an exact copy of another", copies, plural(copies, " is", "s are")),
     "With this many columns that is unlikely to be chance. The same person may have been exported twice.",

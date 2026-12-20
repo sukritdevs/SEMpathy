@@ -49,7 +49,10 @@ test_that("every input has a visible label or an accessible name", {
 
 test_that("help text belongs to controls that exist, and choices are explained", {
   ids <- xml2::xml_attr(find("//*[@id]"), "id")
-  expect_equal(setdiff(names(TOOLTIPS), ids), character(0))
+  # Controls the server draws later (session$ns("...")) are not in the static page.
+  drawn_later <- names(TOOLTIPS)[vapply(sub("^[a-z]+-", "", names(TOOLTIPS)), function(id)
+    grepl(sprintf('session\\$ns\\("%s"\\)', id), code), NA)]
+  expect_equal(setdiff(names(TOOLTIPS), c(ids, drawn_later)), character(0))
   # Inputs whose meaning is not obvious from the label: every select and radio group.
   needs <- c(xml2::xml_attr(find("//select[@id]"), "id"),
              xml2::xml_attr(find("//div[contains(@class, 'shiny-input-radiogroup')][@id]"), "id"))

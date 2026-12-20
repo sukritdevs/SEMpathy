@@ -77,9 +77,14 @@ app_shell_server <- function(server_env) {
 
   output$context_bar <- renderUI({
     page <- NAV_PAGES[[input$main_tabs %||% "tab_home"]]$context_title %||% "SEMpathy"
-    dataset <- if (is.null(rv$df)) "No data yet" else
-      sprintf("%s people, %s columns%s", format(nrow(rv$df), big.mark = ","), ncol(rv$df),
+    dataset <- if (is.null(rv$df)) "No data yet" else {
+      # Diary data has many rows per person.
+      id <- if (identical(rv$lon$shape, "diary")) rv$lon$id else if (identical(longitudinal_hint(rv$df), "diary")) detect_data_shape(rv$df)$id
+      people <- if (!is.null(id) && id %in% names(rv$df)) length(unique(rv$df[[id]])) else nrow(rv$df)
+      sprintf("%s people, %s%s columns%s", format(people, big.mark = ","),
+              if (people != nrow(rv$df)) paste0(format(nrow(rv$df), big.mark = ","), " rows, ") else "", ncol(rv$df),
               if (!is.null(rv$example_key)) " (practice data)" else "")
+    }
     div(class = "sem-context-line", tags$span(class = "sem-context-page", page),
         tags$span(class = "sem-context-data", dataset))
   })

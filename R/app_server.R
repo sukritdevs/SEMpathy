@@ -89,7 +89,14 @@ app_server <- function(input, output, session) {
     example_key = NULL,
     load_example = NULL,
     exported = FALSE,
-    diagram_settings = list()
+    diagram_settings = list(),
+    # Change over time (helpers_longitudinal.R): the confirmed data shape and its results
+    lon = NULL,
+    panel_result = NULL,
+    panel_net = NULL,
+    dsem_result = NULL,
+    dsem_running = FALSE,
+    latent_network = NULL
   )
 
 

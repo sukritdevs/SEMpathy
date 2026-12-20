@@ -15,8 +15,10 @@ test_that("a student can go from practice data to a fitted structural model with
   expect_match(text_of(app, "#data-data_readiness_ui"), "Things to try")
 
   go(app, "tab_scales")
+  wait_for(app, "#scales-reverse_WEL input:checked")              # the flagged item, ticked
   click(app, "scales-confirm_scales_btn")
-  expect_true(visible(app, "#scales-confirm_reverse_btn"))        # reverse coding waits for a yes
+  wait_for(app, "#scales-confirm_reverse_btn")                    # reverse coding waits for a yes
+  expect_true(visible(app, "#scales-confirm_reverse_btn"))
   click(app, "scales-confirm_reverse_btn")
   click(app, "scales-calc_reliability_btn")
   expect_match(text_of(app, "#scales-reliability_results_ui"), "Wellbeing")

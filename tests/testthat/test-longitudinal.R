@@ -5,11 +5,35 @@
 panel <- function() load_example("panel")$df
 SERIES <- list(stress = paste0("stress_t", 1:4), sleep = paste0("sleep_t", 1:4))
 
+# ── Shapes ────────────────────────────────────────────────────────────────────
+
+test_that("wave columns are found, and numbered questionnaire items are not taken for waves", {
+  series <- wave_series(panel())
+  expect_equal(series$stress$columns, SERIES$stress)
+  expect_true(series$stress$explicit)
+  campus <- wave_series(load_example("campus")$df)
+  expect_false(any(vapply(campus, `[[`, NA, "explicit")))     # SUP1 ... SUP4 are items, not waves
+  expect_equal(wave_series(data.frame(a = 1:3)), list())
+})
+
 test_that("each practice dataset is recognised as what it is", {
   expect_equal(detect_data_shape(panel())$shape, "panel")
   diary <- detect_data_shape(load_example("diary")$df)
   expect_equal(c(diary$shape, diary$id, diary$time), c("diary", "person", "day"))
   for (key in c("campus", "motivation", "workload")) expect_equal(detect_data_shape(load_example(key)$df)$shape, "cross_sectional", info = key)
+})
+
+test_that("a questionnaire answered on a 1 to 5 scale is not mistaken for diary data", {
+  set.seed(1)
+  likert <- as.data.frame(matrix(sample(1:5, 400 * 10, TRUE), 400))
+  expect_equal(detect_data_shape(likert)$shape, "cross_sectional")
+  expect_null(longitudinal_hint(likert))
+})
+
+test_that("Data readiness points longitudinal data to the right page", {
+  out <- data_readiness(load_example("diary")$df)
+  expect_match(out$longitudinal$title, "diary data")
+  expect_equal(next_step(list(df = panel(), latent_vars = list(), specs = list(), decision_log = list()))$page, "tab_longitudinal")
 })
 
 # ── RI-CLPM ───────────────────────────────────────────────────────────────────
@@ -104,6 +128,15 @@ test_that("progress is read from Stan's output", {
   expect_equal(dsem_progress(lines, chains = 2, iter = 1000), .375)
   expect_equal(dsem_progress(character(0), 2, 1000), 0)
   expect_equal(format_duration(90), "2 minutes")
+})
+
+test_that("diary readiness flags short series and missing entries", {
+  d <- load_example("diary")$df
+  out <- diary_readiness(d, "person", "day", c("mood", "rumination"))
+  expect_match(out$people$title, "80 people")
+  expect_equal(out$missing$status, "info")
+  short <- d[d$day <= 8, ]
+  expect_match(diary_readiness(short, "person", "day", "mood")$short$title, "short")
 })
 
 # ── Latent network ────────────────────────────────────────────────────────────

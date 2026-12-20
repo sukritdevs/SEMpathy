@@ -70,6 +70,8 @@ home_welcome_ui <- function() {
       h2("What you will do"),
       tags$ol(class = "sem-journey", lapply(c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_export"), function(page)
         tags$li(tags$strong(NAV_PAGES[[page]]$label), span(NAV_PAGES[[page]]$description)))),
+      p(class = "hint", "Measured the same people more than once? ", go_button("tab_longitudinal", "Change over time", "btn-link btn-sm"),
+        " handles panel and diary data."),
       p(class = "hint", "New to these words? ", go_button("tab_learn", "Start with the glossary", "btn-link btn-sm")))
   )
 }
@@ -77,7 +79,8 @@ home_welcome_ui <- function() {
 home_progress_ui <- function(rv) {
   nxt <- next_step(rv)
   words <- c(done = "Done", stale = "Out of date", ready = "Ready", locked = "Needs an earlier step")
-  pages <- c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_export")
+  pages <- if (!is.null(rv$lon$shape) || (!length(rv$latent_vars) && !is.null(longitudinal_hint(rv$df))))
+    c("tab_data", "tab_longitudinal", "tab_export") else c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_export")
   key <- example_answer_key(rv)
   div(class = "sem-home",
     div(class = "sem-next-card",

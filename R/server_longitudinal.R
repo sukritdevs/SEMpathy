@@ -1,3 +1,5 @@
+#' @include mod_longitudinal.R
+NULL
 
 server_longitudinal <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
@@ -131,6 +133,10 @@ server_longitudinal <- function(id, rv) {
   })
 
   output$panel_findings_ui <- renderUI({ req(rv$panel_result); finding_list(explain_panel(rv$panel_result)) })
+  output$panel_diagram_ui <- renderUI({
+    req(rv$panel_result)
+    panel_diagram(panel_effects(rv$panel_result$riclpm, rv$panel_result$series), rv$panel_result$series, rv$panel_result$waves)
+  })
   output$panel_effects_table <- renderDT({
     req(rv$panel_result)
     ri <- panel_effects(rv$panel_result$riclpm, rv$panel_result$series)
@@ -170,6 +176,42 @@ server_longitudinal <- function(id, rv) {
     req(net)
     rv$panel_net <- net
     log_decision(rv, "Over time", "Panel networks", if (net$pruned) "panelgvar, pruned at p < .01" else "panelgvar, all links")
+  })
+
+  output$network_plot <- renderPlot({
+    req(rv$panel_net)
+    net <- rv$panel_net
+    graphics::par(mfrow = c(1, 3), mar = c(1, 1, 3, 1))
+    k <- nrow(net$between)
+    layout <- if (k == 2) matrix(c(-1, 0, 1, 0), 2, byrow = TRUE) else qgraph::qgraph(net$between, DoNotPlot = TRUE, layout = "circle")$layout
+    draw <- function(m, title, directed) qgraph::qgraph(m, layout = layout, directed = directed, title = title,
+      posCol = "#33526B", negCol = "#A65A34", maximum = max(.3, max(abs(unlist(net[1:3])))), labels = rownames(m),
+      vsize = if (k == 2) 22 else 16, label.cex = 1.2, edge.labels = TRUE, edge.label.cex = 1.8, edge.label.color = "#1A1F2B", color = "#EFECF6", border.color = "#5B6472",
+      fade = FALSE, theme = "classic")
+    draw(net$temporal, "What follows what", TRUE)
+    draw(net$contemporaneous, "Together at the same wave", FALSE)
+    draw(net$between, "Stable, between people", FALSE)
+  }, res = 100)
+
+  output$network_findings_ui <- renderUI({
+    req(rv$panel_net)
+    fit <- rv$panel_net$fit
+    finding_list(list(
+      finding("info", "How to read the three pictures",
+        "Arrows in the first are lagged effects from one wave to the next. Lines in the other two are partial correlations. Slate is positive, rust negative; thicker is stronger."),
+      if (!is.na(fit["rmsea"])) finding(if (fit["cfi"] >= .95 && fit["rmsea"] <= .06) "ok" else "info",
+        sprintf("Model fit: CFI %.3f, RMSEA %.3f", fit["cfi"], fit["rmsea"])),
+      finding("info", "Fixed across people", "Unlike DSEM, these networks are the same for everyone; only the usual levels differ between people.", refs = "epskamp_panel")))
+  })
+
+  # ── DSEM (background job) ────────────────────────────────────────────────────
+  job <- reactiveVal(NULL)
+
+  output$dsem_missing_ui <- renderUI({
+    if (requireNamespace("mlts", quietly = TRUE)) return(NULL)
+    finding_list(list(finding("attention", "DSEM needs the mlts package",
+      "It is free but not installed on this computer, and it brings the Stan sampler with it.",
+      "Close SEMpathy, run install.packages(\"mlts\") in R, and start it again.")))
   })
 
   output$dsem_vars_summary_ui <- renderUI({
@@ -245,6 +287,9 @@ server_longitudinal <- function(id, rv) {
     if (!dsem_convergence(rv$dsem_result)$ok) names(effects)[2] <- "Provisional estimate"
     datatable(effects, options = list(dom = "t", ordering = FALSE, pageLength = 50), rownames = FALSE)
   })
+  output$download_dsem <- downloadHandler(
+    filename = function() paste0("sempathy_dsem_", format(Sys.Date(), "%Y%m%d"), ".csv"),
+    content = function(file) utils::write.csv(rv$dsem_result$summary, file, row.names = FALSE))
   })
 }
 

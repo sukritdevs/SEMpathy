@@ -1,3 +1,5 @@
+#' @include helpers_longitudinal.R
+NULL
 
 longitudinalUI <- function(id) {
   ns <- NS(id)

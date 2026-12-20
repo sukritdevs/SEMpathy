@@ -58,5 +58,9 @@ errors_on_screen <- function(app) js(app, "Array.from(document.querySelectorAll(
 wait_for <- function(app, selector, timeout = 30000) app$wait_for_js(sprintf("!!document.querySelector(%s)", encodeString(selector, quote = "'")), timeout = timeout)
 
 go <- function(app, page) { app$run_js(sprintf("SEMpathy.go('%s')", page)); app$wait_for_idle(timeout = 30000) }
-click <- function(app, id, timeout = 60000) { app$click(id); app$wait_for_idle(timeout = timeout) }
+click <- function(app, id, timeout = 60000) {
+  wait_for(app, paste0("#", id, ".shiny-bound-input"))
+  app$click(id)
+  app$wait_for_idle(timeout = timeout)
+}
 
