@@ -1,80 +1,95 @@
-# Run the full test suite:
+# Run the full test suite from the PROJECT ROOT:
 #
-#   Rscript tests/testthat.R
+#   Rscript tests/testthat.R                 everything
+#   Rscript tests/testthat.R guidance cfa    only files whose name contains one of these
+#   Rscript tests/testthat.R --fast          everything except the browser tests (test-e2e-*)
 #
-# ...from the PROJECT ROOT. Dev-loads the package with pkgload::load_all()
-# (not a full install) before test_dir() runs, so every internal function
-# (helpers.R's ~70 pure SEM/psychometric functions, helpers_project_store.R's
-# 9 project I/O functions) is visible to every test file with no `:::` and no
-# manual re-sourcing of config.R/helpers.R the way test_recent_fixes.R used to
-# do it.
+# Test files are independent, so several R processes (half the cores, at most 8;
+# SEMPATHY_TEST_WORKERS overrides) each take the next file when they are free. They dev-load
+# the package with pkgload::load_all(), so internal functions are visible without `:::`.
+# Results go to tests/last_test_run.log, and the exit code is 1 if anything failed.
 
-if (!requireNamespace("testthat", quietly = TRUE)) {
-  stop("Package 'testthat' is required to run tests. Install it with: install.packages(\"testthat\")")
+for (pkg in c("testthat", "pkgload", "callr")) if (!requireNamespace(pkg, quietly = TRUE))
+  stop(sprintf("Package '%s' is required to run tests. Install it with: install.packages(\"%s\")", pkg, pkg))
+if (!file.exists("DESCRIPTION")) stop("Run this from the project root (the folder containing DESCRIPTION).")
+
+files <- list.files("tests/testthat", "^test-.*\\.R$")
+wanted <- commandArgs(trailingOnly = TRUE)
+if ("--fast" %in% wanted) { files <- files[!grepl("^test-e2e", files)]; wanted <- setdiff(wanted, "--fast") }
+if (length(wanted)) files <- files[Reduce(`|`, lapply(wanted, grepl, x = files, fixed = TRUE))]
+if (!length(files)) stop("No test file matches: ", paste(wanted, collapse = ", "))
+
+cores <- parallel::detectCores()
+workers <- suppressWarnings(as.integer(Sys.getenv("SEMPATHY_TEST_WORKERS")))
+if (is.na(workers)) workers <- max(1L, min(8L, if (is.na(cores)) 1L else cores %/% 2L))
+workers <- min(workers, length(files))
+
+# Never touches the real project store.
+prepare_worker <- function() {
+  Sys.setenv(R_USER_DATA_DIR = tempfile("sempathy-test-store-"), NOT_CRAN = "true", OMP_THREAD_LIMIT = "1")
+  suppressWarnings(suppressMessages(pkgload::load_all(".", quiet = TRUE)))
+  invisible()
 }
-if (!requireNamespace("pkgload", quietly = TRUE)) {
-  stop("Package 'pkgload' is required to run tests. Install it with: install.packages(\"pkgload\")")
+run_file <- function(file) {
+  started <- Sys.time()
+  results <- testthat::test_file(file.path("tests/testthat", file), reporter = "silent", stop_on_failure = FALSE,
+                                 package = "SEMpathy", load_package = "none")
+  rows <- lapply(results, function(test) {
+    kind <- vapply(test$results, function(r) class(r)[1], "")
+    bad <- test$results[kind %in% c("expectation_failure", "expectation_error")]
+    skip <- test$results[kind == "expectation_skip"]
+    data.frame(file = file, test = test$test, checks = sum(kind %in% c("expectation_success", "expectation_failure")),
+               failed = length(bad), skipped = length(skip), warnings = sum(kind == "expectation_warning"),
+               message = paste(vapply(c(bad, skip), conditionMessage, ""), collapse = "\n"))
+  })
+  if (!length(rows)) stop("the file contains no tests")
+  cbind(do.call(rbind, rows), seconds = as.numeric(difftime(Sys.time(), started, units = "secs")))
 }
 
-library(testthat)
-pkgload::load_all(".", quiet = TRUE)
-
-# Mirror all console output (including the pass/fail summary and any error
-# messages) to tests/last_test_run.log, in addition to printing it as usual.
-.log_path <- file.path("tests", "last_test_run.log")
-.log_con <- file(.log_path, open = "wt")
-sink(.log_con, split = TRUE)
-sink(.log_con, type = "message", append = TRUE)
-cat("Test run started:", format(Sys.time()), "\n")
-cat("R version:", R.version.string, "\n\n")
-
-.test_ok <- TRUE
-.test_results <- tryCatch({
-  test_dir("tests/testthat", reporter = "summary")
-}, error = function(e) {
-  .test_ok <<- FALSE
-  cat("\n", strrep("=", 70), "\n", sep = "")
-  cat("RESULT: TEST RUN ERRORED (did not finish — see below)\n")
-  cat(strrep("=", 70), "\n", sep = "")
-  print(e)
-  NULL
-})
-
-if (!is.null(.test_results)) {
-  .df <- tryCatch(as.data.frame(.test_results), error = function(e) NULL)
-  cat("\n", strrep("=", 70), "\n", sep = "")
-  if (!is.null(.df) && nrow(.df) > 0) {
-    .n_files  <- length(unique(.df$file))
-    .n_tests  <- nrow(.df)
-    .n_failed <- if ("failed" %in% names(.df)) sum(.df$failed, na.rm = TRUE) else NA_integer_
-    .n_error  <- if ("error"  %in% names(.df)) sum(as.integer(.df$error),  na.rm = TRUE) else NA_integer_
-    .n_skip   <- if ("skipped" %in% names(.df)) sum(as.integer(.df$skipped), na.rm = TRUE) else NA_integer_
-    .n_warn   <- if ("warning" %in% names(.df)) sum(.df$warning, na.rm = TRUE) else NA_integer_
-    .n_expect <- if ("nb" %in% names(.df)) sum(.df$nb, na.rm = TRUE) else NA_integer_
-
-    if ((!is.na(.n_failed) && .n_failed > 0) || (!is.na(.n_error) && .n_error > 0)) {
-      .test_ok <- FALSE
-      cat("RESULT: TESTS FAILED\n")
-    } else {
-      cat("RESULT: ALL TESTS PASSED\n")
+started <- Sys.time()
+# Biggest first, so that a long file is not left for the end.
+queue <- files[order(-file.size(file.path("tests/testthat", files)))]
+sessions <- lapply(seq_len(workers), function(i) { s <- callr::r_session$new(); s$call(prepare_worker); s })
+current <- rep(NA_character_, workers)
+results <- list()
+failed_file <- function(file, why) data.frame(file = file, test = "(file did not finish)", checks = 0L, failed = 1L,
+                                              skipped = 0L, warnings = 0L, message = why, seconds = 0)
+while (any(!vapply(sessions, is.null, NA))) {
+  for (i in seq_along(sessions)) {
+    s <- sessions[[i]]
+    if (is.null(s)) next
+    if (identical(unname(s$poll_process(50)), "timeout")) next
+    message <- s$read()
+    if (is.null(message)) next
+    if (message$code != 200) {   # the process itself died
+      stopped <- current[i]
+      results[[length(results) + 1]] <- failed_file(if (is.na(stopped)) "(setup)" else stopped, "The R process stopped unexpectedly.")
+      sessions[i] <- list(NULL); next
     }
-    cat(sprintf("  %d test file(s), %d test(s)", .n_files, .n_tests))
-    if (!is.na(.n_expect)) cat(sprintf(", %d expectation(s) checked", .n_expect))
-    cat("\n")
-    if (!is.na(.n_failed)) cat(sprintf("  Failed:   %d\n", .n_failed))
-    if (!is.na(.n_error))  cat(sprintf("  Errors:   %d\n", .n_error))
-    if (!is.na(.n_skip))   cat(sprintf("  Skipped:  %d\n", .n_skip))
-    if (!is.na(.n_warn) && .n_warn > 0) cat(sprintf("  Warnings: %d\n", .n_warn))
-  } else {
-    cat("RESULT: ALL TESTS PASSED (detailed counts unavailable this run — see the dots above for per-file detail)\n")
+    if (!is.na(current[i])) results[[length(results) + 1]] <-
+      if (is.null(message$error)) message$result else failed_file(current[i], conditionMessage(message$error))
+    else if (!is.null(message$error)) { results[[length(results) + 1]] <- failed_file("(setup)", conditionMessage(message$error)); s$close(); sessions[i] <- list(NULL); next }
+    if (length(queue)) { current[i] <- queue[1]; queue <- queue[-1]; s$call(run_file, list(file = current[i])) }
+    else { s$close(); sessions[i] <- list(NULL) }
   }
-  cat(strrep("=", 70), "\n", sep = "")
 }
+if (length(queue)) results <- c(results, lapply(queue, failed_file, why = "Not run: every test process had stopped."))
+results <- do.call(rbind, results)
 
-cat("\nTest run finished:", format(Sys.time()), "\n")
-sink(type = "message")
-sink()
-close(.log_con)
-cat("Full log written to:", normalizePath(.log_path), "\n")
-
-if (!.test_ok) quit(status = 1, save = "no")
+log <- character(0)
+say <- function(...) { line <- sprintf(...); log <<- c(log, line); cat(line, "\n", sep = "") }
+say("Tests run %s with %s", format(started, "%Y-%m-%d %H:%M"), R.version.string)
+for (file in sort(unique(results$file))) {
+  x <- results[results$file == file, ]
+  say("  %-34s %3d tests  %4d checks  %5.1fs%s", file, nrow(x), sum(x$checks), max(x$seconds),
+      paste0("", if (sum(x$failed)) sprintf("  %d FAILED", sum(x$failed)), if (sum(x$skipped)) sprintf("  %d skipped", sum(x$skipped))))
+}
+for (i in which(results$failed > 0)) say("\nFAILED  %s: %s\n%s", results$file[i], results$test[i], results$message[i])
+for (i in which(results$skipped > 0)) say("SKIPPED %s: %s (%s)", results$file[i], results$test[i], results$message[i])
+ok <- !any(results$failed > 0)
+say("\n%s  %d files, %d tests, %d checks, %d failed, %d skipped, %d warnings, %.0fs on %d processes",
+    if (ok) "ALL TESTS PASSED" else "TESTS FAILED", length(unique(results$file)), nrow(results), sum(results$checks),
+    sum(results$failed), sum(results$skipped), sum(results$warnings),
+    as.numeric(difftime(Sys.time(), started, units = "secs")), workers)
+writeLines(log, "tests/last_test_run.log", useBytes = TRUE)
+if (!ok) quit(status = 1, save = "no")
