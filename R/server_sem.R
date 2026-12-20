@@ -136,7 +136,7 @@ server_sem <- function(id, rv) {
 
   output$sem_fit_ui <- renderUI({
     req(rv$sem_fit)
-    fit_row_ui(get_fit_indices(rv$sem_fit), "Full SEM")
+    fit_row_ui(get_fit_indices(rv$sem_fit), "", sum(lavaan::lavInspect(rv$sem_fit, "nobs")))
   })
 
   output$sem_paths_table <- renderDT({
@@ -156,7 +156,15 @@ server_sem <- function(id, rv) {
   observeEvent(input$run_sem_mi_btn, {
     req(rv$sem_fit)
     mi <- get_structural_mi(rv$sem_fit, names(rv$latent_vars), rv$sem_extra)
-    if (is.null(mi)) { showNotification("No MI above threshold.", type = "message"); return() }
+    if (is.null(mi)) { showNotification("No change would improve the model noticeably.", type = "message"); return() }
+    show_mi_modal(session, mi, "confirm_sem_mi_btn", rv$variable_labels)
+  })
+  observeEvent(input$confirm_sem_mi_btn, {
+    req(rv$sem_fit, rv$df)
+    mi <- get_structural_mi(rv$sem_fit, names(rv$latent_vars), rv$sem_extra)
+    reason <- read_mi_reason(input)
+    req(mi, reason)
+    removeModal()
     new_p     <- mi$Parameter[1]
     # Save current state to history before modifying
     rv$sem_model_history <- c(rv$sem_model_history,
@@ -168,6 +176,8 @@ server_sem <- function(id, rv) {
     if (is_lav(result)) {
       rv$sem_fit   <- result
       rv$sem_model <- new_model
+      record_spec(rv, "sem")
+      log_decision(rv, "SEM", paste("Added", new_p), "Suggested by a modification index", reason, needs_reason = TRUE)
       showNotification(paste("Added:", new_p), type = "message")
     } else {
       rv$sem_model_history <- rv$sem_model_history[-length(rv$sem_model_history)]
@@ -186,6 +196,7 @@ server_sem <- function(id, rv) {
     rv$sem_model  <- prev$model
     rv$sem_fit    <- prev$fit
     rv$sem_extra  <- prev$extra
+    retract_decision(rv, "SEM", paste("Added", prev$added))
     showNotification(paste("Undone:", prev$added), type = "message")
   })
 
@@ -196,9 +207,7 @@ server_sem <- function(id, rv) {
     tagList(
       br(),
       div(class = "alert alert-info",
-        tags$b("Parameters added via MI (most recent last):"), " ",
-        paste(added_params, collapse = " → "),
-        " — click 'Undo Last MI' to remove the most recent one."
+        tags$b("Added so far: "), paste(added_params, collapse = ", "), "."
       )
     )
   })
@@ -228,6 +237,7 @@ server_sem <- function(id, rv) {
       status   = evaluate_fit(fi)
     )
     rv$model_registry[[nm]] <- entry
+    log_decision(rv, "SEM", paste("Saved model", nm), gsub("\n+", "; ", paste(rv$gui_paths, collapse = "; ")))
     showNotification(paste("Model saved:", nm), type = "message")
   })
 
@@ -738,7 +748,7 @@ server_sem <- function(id, rv) {
         "Constrains structural (regression) paths to be equal across groups and tests against the metric model.",
         " Significant LRT (p < .05) means structural paths differ — group acts as moderator."),
       actionButton(session$ns("sem_run_struct_compare_btn"), "Run Structural Comparison",
-                   class = "btn-warning btn-block"),
+                   class = "btn-outline-primary btn-block"),
       br(),
       uiOutput(session$ns("sem_struct_compare_result_ui"))
     )

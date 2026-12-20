@@ -38,7 +38,7 @@ server_cfa <- function(id, rv) {
           column(8, tags$b(h$name), ": ",
                  tags$small(paste(display_variable_labels(h$indicators, rv$variable_labels), collapse = " + "))),
           column(4, actionButton(session$ns(paste0("remove_hof_", i)), "Remove",
-                                 class = "btn-xs btn-danger"))
+                                 class = "btn-sm btn-outline-danger"))
         )
       )
     }))
@@ -111,7 +111,7 @@ server_cfa <- function(id, rv) {
                              choices = other_factors, selected = correlate_with_default, inline = TRUE)
         ) else tags$small(class = "hint", "No other factors defined yet.")
       ),
-      actionButton(session$ns("save_factor_corr_btn"), "Save correlation settings", class = "btn-xs btn-default"),
+      actionButton(session$ns("save_factor_corr_btn"), "Save correlation settings", class = "btn-sm btn-outline-secondary"),
       tags$p(class = "hint", style = "margin-top:4px;",
         "Only applies when the global Factor structure (Configure tab) is not set to 'Orthogonal' —",
         " that setting forces every factor orthogonal regardless of settings here.")
@@ -156,14 +156,14 @@ server_cfa <- function(id, rv) {
         h6("Remove item:"),
         selectInput(session$ns("remove_item_choice"), NULL,
                     choices = variable_choice_map(items, rv$variable_labels)),
-        actionButton(session$ns("remove_item_btn"), "Remove & Refit", class = "btn-danger btn-sm btn-block")
+        actionButton(session$ns("remove_item_btn"), "Remove & Refit", class = "btn-outline-danger btn-sm btn-block")
       ) else tags$small(class = "hint", "Need > 2 items to allow removal."),
       if (length(removed) > 0) tagList(
         br(),
         h6("Re-add removed item:"),
         selectInput(session$ns("readd_item_choice"), NULL,
                     choices = variable_choice_map(removed, rv$variable_labels)),
-        actionButton(session$ns("readd_item_btn"), "Re-add & Refit", class = "btn-warning btn-sm btn-block")
+        actionButton(session$ns("readd_item_btn"), "Re-add & Refit", class = "btn-outline-primary btn-sm btn-block")
       )
     )
   })
@@ -181,6 +181,7 @@ server_cfa <- function(id, rv) {
                       isTRUE(input$factor_structure == "orthogonal"))
     rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
                              else list(error = result$error)
+    retract_decision(rv, "CFA", paste("Removed item", item))
     showNotification(paste("Re-added", item, "to", fac), type = "message")
   })
 
@@ -203,7 +204,8 @@ server_cfa <- function(id, rv) {
                       isTRUE(input$factor_structure == "orthogonal"))
     rv$factor_fits[[fac]] <- if (is_lav(result)) list(fit = result, model = mdl)
                              else list(error = result$error)
-    showNotification(paste("Removed", item, "and refitted", fac), type = "message")
+    log_decision(rv, "CFA", paste("Removed item", item), paste("Taken out of", fac), needs_reason = TRUE)
+    showNotification(paste("Removed", item, "and refitted", fac, "\u2013 note your reason in the method log."), type = "message", duration = 8)
   })
 
   observeEvent(input$fit_per_factor_btn, {
@@ -274,9 +276,9 @@ server_cfa <- function(id, rv) {
   output$per_factor_fit_ui <- renderUI({
     fac <- input$per_factor_choice; req(fac)
     fi_data <- rv$factor_fits[[fac]]
-    if (is.null(fi_data))        return(p(class = "hint", "Click 'Fit This Factor' above."))
+    if (is.null(fi_data))        return(p(class = "hint", sprintf("%s has not been fitted yet.", fac)))
     if (!is.null(fi_data$error)) return(div(class = "alert alert-danger", fi_data$error))
-    fit_row_ui(get_fit_indices(fi_data$fit), fac)
+    fit_row_ui(get_fit_indices(fi_data$fit), fac, lavaan::lavInspect(fi_data$fit, "nobs") |> sum())
   })
 
   output$per_factor_loadings_table <- renderDT({
@@ -327,8 +329,7 @@ server_cfa <- function(id, rv) {
     mi <- get_within_factor_mi(fi_data$fit, lv_single, rv$factor_extras[[fac]] %||% character(0))
     if (is.null(mi)) return(NULL)
     actionButton(session$ns("add_top_per_factor_mi"),
-                 paste("Add top MI:", mi$Parameter[1]),
-                 class = "btn-warning btn-sm btn-block")
+                 "Review the top suggestion", class = "btn-outline-primary")
   })
 
   top_factor_mi <- function(fac) {
@@ -368,12 +369,14 @@ server_cfa <- function(id, rv) {
         fi <- get_fit_indices(fi_data$fit)
         data.frame(Factor = nm, Items = length(rv$latent_vars[[nm]]),
                    CFI = round(fi$cfi, 3), RMSEA = round(fi$rmsea, 3),
-                   Status = evaluate_fit(fi),
-                   MIs = length(rv$factor_extras[[nm]] %||% character(0)),
+                   Fit = c(GOOD = "Good", ACCEPTABLE = "Acceptable", POOR = "Poor", SATURATED = "Cannot be tested (3 items)",
+                           `NOT CONVERGED` = "No solution")[[evaluate_fit(fi)]],
+                   Changes = length(rv$factor_extras[[nm]] %||% character(0)),
                    stringsAsFactors = FALSE)
       } else {
         data.frame(Factor = nm, Items = length(rv$latent_vars[[nm]]),
-                   CFI = NA, RMSEA = NA, Status = "Not fitted", MIs = 0L,
+                   CFI = NA, RMSEA = NA,
+                   Fit = if (is.null(fi_data)) "Not fitted yet" else "Failed", Changes = length(rv$factor_extras[[nm]] %||% character(0)),
                    stringsAsFactors = FALSE)
       }
     })
@@ -463,7 +466,11 @@ server_cfa <- function(id, rv) {
 
   output$joint_fit_ui <- renderUI({
     req(rv$cfa_fit)
-    fit_row_ui(get_fit_indices(rv$cfa_fit), "Joint CFA")
+    fit_row_ui(get_fit_indices(rv$cfa_fit), "", sum(lavaan::lavInspect(rv$cfa_fit, "nobs")))
+  })
+  output$joint_findings_ui <- renderUI({
+    req(rv$cfa_fit)
+    finding_list(explain_measurement(rv$cfa_fit, rv$variable_labels), "What to look at")
   })
 
   output$joint_loadings_table <- renderDT({
@@ -707,6 +714,8 @@ server_cfa <- function(id, rv) {
            model                 = inv$model,
            type                  = inv$type)
     )
+    log_decision(rv, "Groups", "Invariance tested", sprintf("%s across %s: %s supported", if (scope == "factor") fac else "Joint CFA",
+      display_variable_labels(group_var, rv$variable_labels), inv_interp$supported %||% "unclear"))
     n_ok    <- sum(rv$invariance_result$fit_table$Status != "FAILED")
     n_total <- nrow(rv$invariance_result$fit_table)
     showNotification(
@@ -806,7 +815,7 @@ server_cfa <- function(id, rv) {
       h6("Compare structural paths across groups (post-invariance moderation test)"),
       if (!has_sem) {
         div(class = "alert alert-warning",
-          "No SEM model found. Build and fit a structural model in Tab 4 first, then return here to compare paths across groups.")
+          "No SEM model found. Build and fit a structural model on the SEM page first, then return here to compare paths across groups.")
       } else {
         tagList(
           tags$p(class = "hint",
@@ -814,7 +823,7 @@ server_cfa <- function(id, rv) {
             " Uses metric-invariant measurement; constrains structural paths and tests via LRT.",
             " Significant result (p < .05) = structural paths differ across groups."),
           actionButton(session$ns("cfa_run_struct_compare_btn"), "Run Structural Comparison",
-                       class = "btn-warning btn-block"),
+                       class = "btn-outline-primary btn-block"),
           br(),
           uiOutput(session$ns("cfa_struct_compare_result_ui"))
         )
@@ -825,7 +834,7 @@ server_cfa <- function(id, rv) {
   observeEvent(input$cfa_run_struct_compare_btn, {
     req(rv$invariance_result, rv$df)
     if (is.null(rv$sem_model) || !nzchar(trimws(rv$sem_model))) {
-      showNotification("Build and fit a SEM model in Tab 4 first.", type = "warning")
+      showNotification("Build and fit a structural model on the SEM page first.", type = "warning")
       return()
     }
     group_var <- rv$invariance_result$group_var
