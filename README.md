@@ -19,18 +19,26 @@ source("install_dependencies.R")
 source("app.R")
 ```
 
-R 4.1 or newer is required. The first setup may take a few minutes while R installs packages; later launches only check what is missing.
+R 4.1 or newer is required## Workflow
 
-## Workflow
+1. **Data.** Upload a CSV or Excel file, or start with one of three practice datasets. SEMpathy checks sample size, missing answers and how each column was read.
+2. **Scales.** Confirm which questions belong together, reverse negatively worded items, and check reliability.
+3. **Measurement (CFA).** Use the recommended estimator, fit each scale, then the joint model. Results come with a plain reading and the items to look at.
+4. **Structure (SEM).** Draw your hypotheses as paths, test mediation, and compare rival models or groups.
+5. **Moderation** (optional). Test whether one construct changes the effect of another.
+6. **Report.** A Word draft, an R script that reproduces everything, and all results in one folder.
 
-1. Import and review a dataset.
-2. Define scales and inspect reliability and descriptive statistics.
-3. Fit and review CFA measurement models.
-4. Specify structural paths and test mediation.
-5. Run moderation and model follow-up analyses.
-6. Export the analysis bundle, replication script, or APA-style Word report.
+Two pages sit beside the workflow. The **Method log** records every choice as you make it, asks for a reason whenever the data drove a change, and has a reporting checklist. **Glossary & reading** explains each term and links the sources.
 
-The Overview page shows progress and shortcuts to each step. Use the left navigation to move between pages, **Ctrl/Cmd + K** to find a workflow step, and **Ctrl/Cmd + S** to save the current project.
+Practise first: each practice dataset was simulated with known effects, and the Overview page shows your estimates next to the true values once you have fitted the model.
+
+Use **Ctrl/Cmd + K** to find a step and **Ctrl/Cmd + S** to save. **Hide explanations** in the top bar is for readers who already know the method; warnings stay visible.
+
+## Tests
+
+Double-click **Run Tests (Windows).bat** or **Run Tests (Mac).command**, or run `Rscript tests/testthat.R` from this folder (`--fast` leaves out the browser tests). The results are also written to `tests/last_test_run.log`.
+
+ove between pages, **Ctrl/Cmd + K** to find a workflow step, and **Ctrl/Cmd + S** to save the current project.
 
 ## Save and open projects
 

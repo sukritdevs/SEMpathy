@@ -188,42 +188,65 @@ NAV_PAGES <- list(
     is_done = function(rv) TRUE
   ),
   tab_data = list(
-    group = "PREPARE", label = "Data", icon = "01",
+    group = "PREPARE", label = "Data", icon = "1",
     description = "Import, inspect and confirm your data",
     context_title = "Prepare your data",
     is_done = function(rv) !is.null(rv$df)
   ),
   tab_scales = list(
-    group = "PREPARE", label = "Scales & reliability", icon = "02",
+    group = "PREPARE", label = "Scales", icon = "2",
     description = "Define latent variables and review reliability",
     context_title = "Define measures",
     is_done = function(rv) length(rv$latent_vars) > 0
   ),
   tab_cfa = list(
-    group = "MODEL", label = "Confirmatory factor analysis", icon = "03",
+    group = "MODEL", label = "Measurement (CFA)", icon = "3",
     description = "Build and assess the measurement model",
     context_title = "Measurement model",
     is_done = function(rv) !is.null(rv$cfa_fit)
   ),
   tab_sem = list(
-    group = "MODEL", label = "Structural model", icon = "04",
+    group = "MODEL", label = "Structure (SEM)", icon = "4",
     description = "Specify direct paths and estimate mediation models",
     context_title = "Structural model",
     is_done = function(rv) !is.null(rv$sem_fit)
   ),
   tab_moderation = list(
-    group = "FOLLOW-UP", label = "Latent Moderation", icon = "05",
+    group = "MODEL", label = "Moderation", icon = "5",
     description = "Estimate latent and observed interaction effects",
     context_title = "Follow-up analyses",
-    is_done = function(rv) !is.null(rv$modsem_result) || !is.null(rv$med_result) || !is.null(rv$invariance_result)
+    optional = TRUE,
+    is_done = function(rv) !is.null(rv$modsem_result) || !is.null(rv$multipath_result)
   ),
   tab_export = list(
-    group = "DELIVER", label = "Reports & export", icon = "06",
+    group = "WRITE UP", label = "Report", icon = "6",
     description = "Write up results and save analysis files",
     context_title = "Reports & export",
-    is_done = function(rv) !is.null(rv$sem_fit) || !is.null(rv$cfa_fit)
+    is_done = function(rv) isTRUE(rv$exported)
+  ),
+  tab_trail = list(
+    group = "WRITE UP", label = "Method log", icon = "\u2261",
+    description = "Every choice you made, your reasons, and a reporting checklist",
+    context_title = "Method log", reference = TRUE,
+    is_done = function(rv) FALSE
+  ),
+  tab_learn = list(
+    group = "LEARN", label = "Glossary & reading", icon = "?",
+    description = "SEM terms in plain language, and what to read",
+    context_title = "Learn", reference = TRUE,
+    is_done = function(rv) FALSE
   )
 )
+
+# "done" | "stale" | "ready" | "locked", or "none" for reference pages.
+nav_state <- function(rv, page) {
+  entry <- NAV_PAGES[[page]]
+  if (page == "tab_home" || isTRUE(entry$reference)) return("none")
+  if (!isTRUE(app_flags(rv)[[paste0("open_", page)]])) return("locked")
+  key <- c(tab_cfa = "cfa", tab_sem = "sem", tab_moderation = "moderation")[page]
+  if (!is.na(key) && stale_analyses(rv)[[key]]) return("stale")
+  if (isTRUE(entry$is_done(rv))) "done" else "ready"
+}
 
 MODSEM_DESC <- list(
   qml     = "Quasi-Maximum Likelihood: approximates the interaction distribution. Fast and suitable for most models.",

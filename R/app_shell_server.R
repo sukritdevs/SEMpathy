@@ -1,5 +1,37 @@
 #' @include helpers_project_store.R
+#' @include helpers_guidance.R
 NULL
+
+# Order of the Back / Next bar. Reference pages are not part of the sequence.
+FLOW_PAGES <- c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_export")
+
+# Back / Next bar at the foot of each step. Next is solid only when this step is done;
+# when the next step is still locked it says what is missing instead of failing silently.
+step_footer <- function(rv, page) {
+  at <- match(page, FLOW_PAGES)
+  if (is.na(at)) return(NULL)
+  flags <- app_flags(rv)
+  state <- nav_state(rv, page)
+  before <- if (at > 1) FLOW_PAGES[at - 1]
+  after  <- if (at < length(FLOW_PAGES)) FLOW_PAGES[at + 1]
+  name <- function(p) NAV_PAGES[[p]]$label
+  open <- !is.null(after) && isTRUE(flags[[paste0("open_", after)]])
+  # Moderation is optional, so SEM offers the report as the main way forward.
+  skip <- identical(page, "tab_sem") && flags$has_sem
+  main <- if (skip) "tab_export" else after
+  note <- if (is.null(after)) NULL
+    else if (!open) PAGE_GATES[[after]]$title
+    else if (state == "stale") "Run this step again before you go on."
+    else if (skip) "Moderation is optional."
+  div(class = "sem-footer-bar",
+    if (!is.null(before)) go_button(before, paste("Back to", name(before)), "btn-link") else span(),
+    div(class = "sem-footer-next",
+      if (!is.null(note)) span(class = "sem-footer-note", note),
+      if (skip) go_button("tab_moderation", "Test moderation", "btn-outline-secondary"),
+      if (!is.null(main)) tagAppendAttributes(
+        go_button(main, paste("Next:", name(main)), if (open && state == "done") "btn-primary" else "btn-outline-secondary"),
+        disabled = if (!open) NA)))
+}
 
 app_shell_server <- function(server_env) {
   eval(substitute({

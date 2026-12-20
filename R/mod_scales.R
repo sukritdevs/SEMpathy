@@ -4,6 +4,8 @@ NULL
 scalesUI <- function(id) {
   ns <- NS(id)
   tagList(
+    step_intro("STEP 2 · SCALES", "Which questions belong together?",
+      "A scale is a set of questions that measure one thing. Check the groups SEMpathy found, confirm them, then see how consistent they are."),
     tabsetPanel(id = ns("scales_tabs"), type = "pills",
 
       tabPanel("Scales and reliability", value = "tab_scales_main",

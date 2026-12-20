@@ -101,6 +101,17 @@ test_that("practice data loads through the data module with readable scale names
   })
 })
 
+test_that("the page footer says why the next step is not available yet", {
+  rv <- list(df = data.frame(a = 1), latent_vars = list(), decision_log = list(), specs = list(), exported = FALSE)
+  footer <- as.character(step_footer(rv, "tab_scales"))
+  expect_match(footer, "Confirm your scales first")
+  expect_match(footer, "disabled")
+  expect_match(as.character(step_footer(rv, "tab_data")), "btn-primary")   # Data is done, so Next is the main action
+  expect_null(step_footer(rv, "tab_learn"))
+  expect_equal(nav_state(rv, "tab_cfa"), "locked")
+  expect_equal(nav_state(rv, "tab_learn"), "none")
+})
+
 test_that("saving over a different project is caught, saving the open one is not", {
   dir <- withr::local_tempdir()
   save_project_snapshot(list(df = data.frame(a = 1)), "Wave 1", dir)

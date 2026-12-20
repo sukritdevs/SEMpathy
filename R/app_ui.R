@@ -44,43 +44,39 @@ golem_add_external_resources <- function() {
 app_ui <- function(request) {
   bslib::page_fluid(
     theme = app_theme,
-    title = "SEMpathy — SEM analysis workspace",
+    title = "SEMpathy: structural equation modelling, explained",
+    lang = "en",
     golem_add_external_resources(),
-    tags$a(href = "#sem-main", class = "sem-skip-link", "Skip to analysis"),
+    tags$a(href = "#sem-main", class = "sem-skip-link", "Skip to the page"),
     div(class = "sem-app-shell",
-      tags$aside(class = "sem-sidebar", role = "navigation", `aria-label` = "Analysis workflow",
+      tags$aside(class = "sem-sidebar", role = "navigation", `aria-label` = "Analysis steps",
         tags$a(href = "#", class = "sem-brand", onclick = "SEMpathy.go('tab_home'); return false;",
-          tags$img(src = "www/favicon.svg", class = "sem-brand-mark", alt = "SEMpathy logo"),
+          tags$img(src = "www/favicon.svg", class = "sem-brand-mark", alt = ""),
           tags$span(class = "sem-brand-text", tags$strong("SEMpathy"), tags$small("you've got this \\(^o^)/"))
         ),
         div(class = "sem-nav-search-wrap",
-          tags$span(class = "sem-search-icon", "⌕"),
-          tags$input(id = "sem-nav-search", type = "search", placeholder = "Find a step…", autocomplete = "off"),
+          tags$input(id = "sem-nav-search", type = "search", placeholder = "Find a step", `aria-label` = "Find a step", autocomplete = "off"),
           tags$kbd("Ctrl K")
         ),
         div(class = "sem-sidebar-scroll", uiOutput("sidebar_nav")),
         div(class = "sem-sidebar-footer",
           uiOutput("project_chip"),
-          div(class = "sem-project-actions",
-            tags$button(type = "button", class = "sem-footer-action", onclick = "SEMpathy.openProjects()",
-              tags$span("▣"), tags$span("Projects")),
-            tags$button(type = "button", class = "sem-footer-action sem-save-action", onclick = "SEMpathy.quickSave()",
-              tags$span("↥"), tags$span("Save"), tags$kbd("Ctrl S"))
-          ),
-          uiOutput("autosave_indicator")
+          div(class = "sem-footer-actions",
+            tags$button(type = "button", class = "sem-footer-action", onclick = "SEMpathy.openProjects()", "Projects"),
+            tags$button(type = "button", class = "sem-footer-action", onclick = "SEMpathy.quickSave()", "Save ", tags$kbd("Ctrl S"))
+          )
         )
       ),
       div(class = "sem-main-column",
         div(class = "sem-topbar",
           tags$button(type = "button", class = "sem-menu-toggle", onclick = "SEMpathy.toggleSidebar()",
-            `aria-label` = "Open navigation", "☰"),
+            `aria-label` = "Open navigation", "\u2630"),
           uiOutput("context_bar"),
-          div(class = "sem-topbar-actions",
-            tags$button(type = "button", class = "btn btn-sm btn-outline-secondary", onclick = "SEMpathy.openProjects()", "Open project"),
-            tags$button(type = "button", class = "btn btn-sm btn-primary", onclick = "SEMpathy.quickSave()", "Save")
-          )
+          # For readers who know the method: hides the explanations, never the warnings.
+          tags$button(type = "button", id = "sem-guides-toggle", class = "btn btn-link btn-sm", `aria-pressed` = "true",
+            onclick = "SEMpathy.toggleGuides()", "Hide explanations")
         ),
-        tags$main(id = "sem-main", class = "sem-main-content", workflow_pages_ui())
+        tags$main(id = "sem-main", class = "sem-main-content", tabindex = "-1", workflow_pages_ui())
       )
     )
   )

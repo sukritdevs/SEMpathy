@@ -37,7 +37,11 @@ server_data <- function(id, rv) {
       source_df <- read_data_file(input$file_upload$datapath)
       sanitize_sem_data_names(source_df)
     }, error = function(e) { showNotification(e$message, type = "error"); NULL })
-    if (is.null(imported)) return()
+    if (!is.null(imported)) use_dataset(imported, input$file_upload$name)
+  })
+
+  # Shared by uploads and practice datasets.
+  use_dataset <- function(imported, source_name, example_key = NULL) {
     df <- imported$df
     reset_analysis_state()
     rv$df_original <- NULL  # so that re-uploading the same file still counts as new data
@@ -48,7 +52,34 @@ server_data <- function(id, rv) {
     rv$ordinal_cols <- names(rv$measurement_levels)[rv$measurement_levels %in% c("binary", "ordinal")]
     # cfa_inv_group_var / sem_inv_group_var populate themselves reactively (see
     # server_cfa.R / server_sem.R) from rv$df + rv$variable_labels, set just above.
-    showNotification("Dataset loaded. Start with scales to rebuild this analysis.", type = "message", duration = 5)
+    if (!is.null(example_key)) {
+      rv$example_key <- example_key
+      # Open the scale cards with readable names instead of the column prefixes.
+      groups <- get_prefix_groups(df)$scale_groups
+      names_for <- EXAMPLES[[example_key]]$scales
+      rv$scale_cards <- lapply(stats::setNames(nm = intersect(names(groups), names(names_for))), function(prefix)
+        list(name = unname(names_for[prefix]), items = groups[[prefix]], include = TRUE, multi = FALSE, subfactors = ""))
+    }
+    log_decision(rv, "Data", "Dataset", sprintf("%s (%s rows, %d columns)", source_name, format(nrow(df), big.mark = ","), ncol(df)))
+    showNotification(sprintf("Loaded %s.", source_name), type = "message", duration = 4)
+  }
+
+  observeEvent(rv$load_example, {
+    key <- rv$load_example
+    rv$load_example <- NULL
+    imported <- tryCatch(load_example(key), error = function(e) { showNotification(e$message, type = "error"); NULL })
+    if (is.null(imported)) return()
+    use_dataset(imported, paste("the practice dataset", dQuote(EXAMPLES[[key]]$title, FALSE)), key)
+    goto_page(rv, "tab_data")
+  })
+
+  output$data_readiness_ui <- renderUI({
+    req(rv$df)
+    tagList(
+      if (!is.null(rv$example_key)) div(class = "sem-try",
+        tags$strong("Things to try with this practice data"),
+        tags$ol(lapply(EXAMPLES[[rv$example_key]]$try_this, tags$li))),
+      finding_list(data_readiness(rv$df_original %||% rv$df, rv$ordinal_cols, rv$latent_vars, rv$variable_labels)))
   })
 
   observeEvent(input$restore_session_file, {
