@@ -3536,35 +3536,15 @@ generate_apa_report <- function(rv, out_path) {
   has_ordinal <- length(rv$ordinal_cols %||% character(0)) > 0
   any_lavaan  <- !is.null(rv$cfa_fit) || !is.null(rv$sem_fit) || !is.null(rv$dim_compare)
 
-  est_cite <- ""
-  if (toupper(est) == "WLSMV" || toupper(est) == "ULSMV") { cite("floracurran2004"); est_cite <- " (Flora & Curran, 2004)" }
-  if (toupper(est) == "MLR")                              { cite("satorrabentler1994"); est_cite <- " (Satorra & Bentler, 1994)" }
-  if (toupper(est) == "ML")                                { cite("bollen1989"); est_cite <- " (Bollen, 1989)" }
-
-  lavaan_cite <- ""
-  if (any_lavaan) { cite("rosseel2012"); lavaan_cite <- " (Rosseel, 2012)" }
-  modsem_cite <- ""
-  if (!is.null(rv$modsem_result) || !is.null(rv$multipath_result)) {
-    cite("slupphaug2024"); modsem_cite <- " (Slupphaug et al., 2024)"
-  }
-  hubentler_cite <- ""
-  if (any_lavaan) { cite("hubentler1999"); hubentler_cite <- " (Hu & Bentler, 1999)" }
-
+  # The Method section is the same draft as on the Report page (helpers_methods.R): written
+  # from what was run, cited from the Crossref-verified reference records.
   doc <- heading(doc, "Method", 1)
-  method_txt <- paste0(
-    "Data were analyzed using structural equation modeling in R",
-    if (any_lavaan) paste0(" with the lavaan package", lavaan_cite) else "",
-    if (nzchar(modsem_cite)) paste0(" and the modsem package", modsem_cite, " for moderation analyses") else "",
-    ". ", if (!is.na(n_obs)) sprintf("The analytic sample consisted of N = %d observations. ", n_obs) else "",
-    "Model parameters were estimated using the ", est, " estimator", est_cite,
-    if (has_ordinal) ", with ordinal indicators treated as ordered categorical variables" else "",
-    ", and missing data were handled via ", miss_label, ". ",
-    "Model fit was evaluated using the comparative fit index (CFI), Tucker-Lewis index (TLI), root mean ",
-    "square error of approximation (RMSEA), and standardized root mean square residual (SRMR); ",
-    "CFI/TLI ≥ .95, RMSEA ≤ .06, and SRMR ≤ .08 indicated good fit, and CFI/TLI ≥ .90 and ",
-    "RMSEA ≤ .08 indicated acceptable fit", hubentler_cite, "."
-  )
-  doc <- body_text(doc, method_txt)
+  method_sections <- tryCatch(methods_sections(rv), error = function(e) list())
+  for (s in method_sections) {
+    doc <- heading(doc, s$heading, 2)
+    doc <- body_text(doc, paste(vapply(s$sentences, .resolve_citations, "", link = FALSE), collapse = " "))
+  }
+  method_refs <- tryCatch(methods_references_text(methods_keys(method_sections)), error = function(e) character(0))
 
   doc <- heading(doc, "Results", 1)
 
@@ -3840,16 +3820,15 @@ generate_apa_report <- function(rv, out_path) {
     cite("cronbach1951"); cite("nunnallybernstein1994")
   }
 
-  if (length(refs_used) > 0) {
+  # Works cited in the Results (ref_pool) and in the Method (verified records), each once,
+  # alphabetical by first author as APA requires.
+  all_refs <- c(unlist(ref_pool[refs_used], use.names = FALSE), method_refs)
+  doi_of <- tolower(sub(".*https://doi.org/", "", all_refs))
+  all_refs <- all_refs[!duplicated(ifelse(grepl("https://doi.org/", all_refs), doi_of, all_refs))]
+  if (length(all_refs) > 0) {
     doc <- officer::body_add_break(doc)
     doc <- heading(doc, "References", 1)
-    # Sort by first-author surname (text before the first comma), not by the
-    # internal key string — APA reference lists are alphabetical by surname.
-    ordered_keys <- refs_used[order(sub(",.*", "", unlist(ref_pool[refs_used])))]
-    for (key in ordered_keys) {
-      txt <- ref_pool[[key]]
-      if (!is.null(txt)) doc <- ref_par(doc, txt)
-    }
+    for (txt in all_refs[order(tolower(all_refs))]) doc <- ref_par(doc, txt)
   }
 
   print(doc, target = out_path)

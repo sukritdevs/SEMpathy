@@ -41,6 +41,28 @@ server_export <- function(id, rv) {
       if (!is.null(rv$example_key)) finding("info", "This is practice data", "The people in it are simulated, so nothing here is a research finding.")))
   })
 
+  methods_now <- reactive(methods_sections(rv))
+  results_now <- reactive(results_sections(rv))
+  methods_document <- function(sections, results = list()) {
+    keys <- methods_keys(c(sections, results))
+    paste0("METHOD\n\n", methods_text(sections),
+           if (length(results)) paste0("\n\nRESULTS\n\n", methods_text(results)) else "",
+           "\n\nREFERENCES\n\n", paste(methods_references_text(keys), collapse = "\n"), "\n")
+  }
+  output$methods_ui <- renderUI({
+    sections <- methods_now()
+    req(length(sections))
+    results <- results_now()
+    tagList(h2(class = "sem-methods-part", "Method"), methods_html(sections),
+            if (length(results)) tagList(h2(class = "sem-methods-part", "Results"), methods_html(results)),
+            h2(class = "sem-methods-part", "References"), methods_references_html(methods_keys(c(sections, results))),
+            p(class = "hint", "A draft: check every statement against what you did, and add what SEMpathy cannot know (design, procedure, preregistration)."))
+  })
+  output$methods_plain <- renderText(methods_document(methods_now(), results_now()))
+  output$download_methods <- downloadHandler(
+    filename = function() paste0("sempathy_methods_", format(Sys.Date(), "%Y%m%d"), ".txt"),
+    content = function(file) writeLines(methods_document(methods_now(), results_now()), file, useBytes = TRUE))
+
   build_export_bundle <- function(snapshot) {
     out_dir <- tempfile("sempathy_results_")
     dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
@@ -132,6 +154,8 @@ server_export <- function(id, rv) {
     }
     if (!is.null(snapshot$dsem_result))
       utils::write.csv(snapshot$dsem_result$summary, file.path(out_dir, "dsem_estimates.csv"), row.names = FALSE)
+    tryCatch(writeLines(methods_document(methods_sections(snapshot), results_sections(snapshot)), file.path(out_dir, "methods_results_references.txt"), useBytes = TRUE),
+             error = function(e) issues <<- c(issues, paste("Methods text:", conditionMessage(e))))
     if (length(snapshot$decision_log))
       utils::write.csv(decision_log_df(snapshot), file.path(out_dir, "method_log.csv"), row.names = FALSE, fileEncoding = "UTF-8")
     tryCatch(writeLines(generate_replication_script(snapshot), file.path(out_dir, "replication_script.R")),

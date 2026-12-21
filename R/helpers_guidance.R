@@ -449,16 +449,92 @@ explain_interaction <- function(result) {
 
 explain_slopes <- function(slopes) {
   if (is.null(slopes$slope_low)) return(list())
-  line <- function(level, est, pv) sprintf("%s %s: %.2f%s", level, slopes$z_var, est,
-    if (is.na(pv)) "" else if (pv < .05) " (clear effect)" else " (no clear effect)")
+  part <- function(level, est, se, pv) sprintf("%s: b = %s%s, %s", level, num(est, 3),
+    if (is.null(se) || is.na(se)) "" else paste0(", SE = ", num(se, 3)), pval(pv %||% NA))
   flips <- sign(slopes$slope_high) != sign(slopes$slope_low)
   stronger <- abs(slopes$slope_high) > abs(slopes$slope_low)
-  out <- list(finding("info", sprintf("The estimated effect of %s on %s %s as %s goes up", slopes$x_var, slopes$y_var,
-      if (flips) "changes direction" else if (stronger) "gets stronger" else "gets weaker", slopes$z_var),
-    paste0(line("At low", slopes$slope_low, slopes$p_low), "; ", line("at high", slopes$slope_high, slopes$p_high), "."),
-    "Call this difference real only if the difference test is significant. One slope being significant and the other not is not enough."))
-  if (is.na(slopes$se_low)) out <- c(out, list(finding("attention", "No standard errors for these slopes",
-    "Their sizes can be read, but whether they differ from zero cannot.",
-    "Use a product-indicator method such as Double Mean-Centering if you need the tests.")))
+  out <- list(finding("info", sprintf("Simple slopes of %s on %s at %s \u00b1 1 SD", slopes$x_var, slopes$y_var, slopes$z_var),
+    paste0(part("\u22121 SD", slopes$slope_low, slopes$se_low, slopes$p_low), "; ", part("+1 SD", slopes$slope_high, slopes$se_high, slopes$p_high), "."),
+    "Base inference on the interaction term or the slope difference test, not on which slope is significant.", c("bauer_curran", "preacher_probing"),
+    plain = sprintf("The effect %s as %s goes up.", if (flips) "changes direction" else if (stronger) "gets stronger" else "gets weaker", slopes$z_var)))
+  if (is.null(slopes$se_low) || is.na(slopes$se_low)) out <- c(out, list(finding("attention", "No standard errors for the conditional slopes",
+    "The covariance matrix of the DA estimator is not available here.", "Use a product-indicator method (e.g. double mean-centring) for tests.")))
   out
+}
+
+# Heterotrait-monotrait ratios of the measurement model (Henseler et al., 2015), from the first-order
+# factor definitions. Ordinal indicators use polychoric correlations. NULL with fewer than two factors.
+htmt_matrix <- function(df, latent_vars, ordinal_cols = character(0)) {
+  if (length(latent_vars) < 2) return(NULL)
+  items <- unlist(latent_vars, use.names = FALSE)
+  model <- build_model_string(latent_vars)
+  ordered <- intersect(items, ordinal_cols)
+  out <- tryCatch(suppressWarnings(semTools::htmt(model, data = df[items], ordered = if (length(ordered)) ordered else NULL,
+                                                  missing = "listwise")), error = function(e) NULL)
+  if (is.null(out)) return(NULL)
+  # semTools abbreviates the names; the order is that of the model.
+  out <- matrix(as.numeric(unclass(out)), nrow(out), dimnames = list(names(latent_vars), names(latent_vars)))
+  out[upper.tri(out, diag = TRUE)] <- NA
+  out
+}
+
+explain_htmt <- function(m) {
+  if (is.null(m)) return(list())
+  pairs <- which(!is.na(m), arr.ind = TRUE)
+  high <- pairs[m[pairs] >= .85, , drop = FALSE]
+  if (!nrow(high)) return(list(finding("ok", sprintf("All HTMT ratios below .85 (maximum %s)", num0(max(m, na.rm = TRUE), 2)),
+    refs = "henseler", plain = "Each pair of constructs is clearly distinct.")))
+  list(finding(if (any(m[high] >= .90)) "attention" else "info",
+    paste0("HTMT \u2265 .85: ", paste(sprintf("%s\u2013%s %s", rownames(m)[high[, 1]], colnames(m)[high[, 2]], num0(m[high], 2)), collapse = ", ")),
+    "Above .85 (strict) or .90 (lenient), discriminant validity is in doubt.", refs = "henseler",
+    plain = "These constructs may not be measured as distinct things."))
+}
+
+.and_items <- function(x) if (length(x) <= 1) x else paste(paste(utils::head(x, -1), collapse = ", "), "and", utils::tail(x, 1))
+
+# ── Partial invariance ────────────────────────────────────────────────────────
+# Univariate score tests for the equality constraints of a failed invariance level
+# (lavaan::lavTestScore), translated from lavaan's internal labels to parameters and items.
+# Items are ranked by their largest score statistic; p-values are Holm-adjusted across all
+# constraints. Constraints should then be freed one at a time, refitting in between
+# (Byrne, Shavelson & Muthen, 1989).
+partial_invariance_candidates <- function(fit) {
+  if (!is_lav(fit)) return(NULL)
+  score <- tryCatch(suppressWarnings(lavaan::lavTestScore(fit))$uni, error = function(e) NULL)
+  if (is.null(score) || !nrow(score)) return(NULL)
+  pt <- lavaan::parTable(fit)
+  first <- pt[match(score$lhs, pt$plabel), ]
+  describe <- function(op, lhs, rhs) switch(op,
+    "=~" = sprintf("loading of %s on %s", rhs, lhs),
+    "|"  = sprintf("threshold %s of %s", rhs, lhs),
+    "~1" = sprintf("intercept of %s", lhs),
+    "~~" = if (lhs == rhs) sprintf("residual variance of %s", lhs) else sprintf("covariance of %s and %s", lhs, rhs),
+    paste(lhs, op, rhs))
+  out <- data.frame(
+    Parameter = mapply(describe, first$op, first$lhs, first$rhs, USE.NAMES = FALSE),
+    Item = ifelse(first$op == "=~", first$rhs, first$lhs),
+    Type = c("=~" = "Loading", "|" = "Threshold", "~1" = "Intercept", "~~" = "Residual")[first$op],
+    X2 = score$X2, df = score$df, p = score$p.value, stringsAsFactors = FALSE)
+  out$p_holm <- stats::p.adjust(out$p, "holm")
+  out[order(-out$X2), ]
+}
+
+explain_partial_invariance <- function(candidates, level) {
+  if (is.null(candidates) || !nrow(candidates)) return(list())
+  flagged <- candidates[candidates$p_holm < .05, ]
+  if (!nrow(flagged)) return(list(finding("info", sprintf("No single %s constraint stands out (all Holm-adjusted p \u2265 .05)", tolower(level)),
+    "The misfit is spread across items rather than located in a few.", refs = "byrne_partial")))
+  # Items ranked by their largest score statistic. Misfit from a few non-invariant items spreads
+  # to the constraints of the others, so only the leaders are named.
+  by_item <- sort(tapply(flagged$X2, flagged$Item, max), decreasing = TRUE)
+  leaders <- names(by_item)[by_item >= by_item[1] / 2]
+  top <- flagged[1, ]
+  list(finding("attention", sprintf("Largest score tests at the %s step: %s", tolower(level), .and_items(utils::head(leaders, 3))),
+    sprintf("Largest: %s, \u03c7\u00b2(%d) = %s, Holm-adjusted %s. %d constraint%s on %d item%s flagged in total; misfit from a few items spreads to the constraints of others.",
+            top$Parameter, as.integer(top$df), num(top$X2), pval(top$p_holm), nrow(flagged), if (nrow(flagged) == 1) "" else "s",
+            length(by_item), if (length(by_item) == 1) "" else "s"),
+    sprintf("Free the %s parameters of %s (lavaan group.partial), refit, and re-examine before freeing more; keep a majority of items invariant.",
+            tolower(top$Type), top$Item),
+    refs = c("byrne_partial", "putnick"),
+    plain = sprintf("%s seems to work differently in the groups; the others may still allow a fair comparison.", top$Item)))
 }

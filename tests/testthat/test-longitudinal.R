@@ -96,12 +96,12 @@ test_that("the panel network recovers the temporal and between-person structure"
 # ── DSEM bookkeeping (the fit itself is in test-dsem.R) ───────────────────────
 
 fake_dsem <- function(rhat = 1.001, ess = 900, divergent = 0) list(
-  vars = c("mood", "rumination"), chains = 2, preset = "dynamics", divergent = divergent,
+  vars = c("mood", "rumination"), chains = 2, iter = 1000, preset = "dynamics", divergent = divergent,
   summary = data.frame(
     Param = c("mu_1", "phi(1)_11", "phi(1)_12", "phi(1)_21", "phi(1)_22", "sigma_mu_1", "sigma_phi(1)_11", "r_mu_1.mu_2"),
     Type = c(rep("Fixed effect", 5), "Random effect SD", "Random effect SD", "Random effect correlation"),
     mean = c(3, .35, .2, .01, .3, .7, .1, .2), `2.5%` = c(2.8, .3, .15, -.04, .25, .6, .05, -.1),
-    `97.5%` = c(3.2, .4, .25, .06, .35, .8, .15, .4), Rhat = rhat, Bulk_ESS = ess, check.names = FALSE))
+    `97.5%` = c(3.2, .4, .25, .06, .35, .8, .15, .4), sd = .03, Rhat = rhat, Bulk_ESS = ess, Tail_ESS = ess, check.names = FALSE))
 
 test_that("mlts parameter names become plain effects, in the right direction", {
   e <- dsem_effects(fake_dsem())

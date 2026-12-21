@@ -284,18 +284,8 @@ server_cfa <- function(id, rv) {
   output$per_factor_loadings_table <- renderDT({
     fac <- input$per_factor_choice; req(fac)
     fi_data <- rv$factor_fits[[fac]]
-    if (is.null(fi_data) || !is.null(fi_data$error)) return(datatable(data.frame()))
-    ld <- get_factor_loadings(fi_data$fit)
-    if (is.null(ld)) return(datatable(data.frame()))
-    ld$Item <- display_variable_labels(ld$Item, rv$variable_labels)
-    datatable(add_row_order(ld),
-              options = list(dom = "t", pageLength = 30,
-                             order = list(list(0, "asc"))),
-              rownames = FALSE) |>
-      formatStyle("Strength",
-        color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
-        fontWeight = "bold") |>
-      style_sig("Sig")
+    req(fi_data$fit)
+    param_dt(param_table(fi_data$fit, "=~", rv$variable_labels))
   })
 
   output$per_factor_rel_table <- renderDT({
@@ -488,6 +478,15 @@ server_cfa <- function(id, rv) {
     tagList(p(class = "hint", rv$latent_network$method), finding_list(explain_latent_network(rv$latent_network)))
   })
 
+  htmt_now <- reactive({ req(rv$cfa_fit, rv$df); htmt_matrix(rv$df, rv$latent_vars, rv$ordinal_cols) })
+  output$htmt_table <- renderDT({
+    m <- htmt_now(); req(m)
+    shown <- round(m, 3); shown <- as.data.frame(shown); shown <- cbind(Factor = rownames(m), shown)
+    datatable(shown, rownames = FALSE, options = list(dom = "t", ordering = FALSE), class = "display compact sem-param-table") |>
+      formatStyle(colnames(m), color = styleInterval(c(.85, .90), c("inherit", "#8a4726", "#a3443f")))
+  })
+  output$htmt_findings_ui <- renderUI(finding_list(explain_htmt(htmt_now())))
+
   output$joint_findings_ui <- renderUI({
     req(rv$cfa_fit)
     finding_list(explain_measurement(rv$cfa_fit, rv$variable_labels), "What to look at")
@@ -495,17 +494,15 @@ server_cfa <- function(id, rv) {
 
   output$joint_loadings_table <- renderDT({
     req(rv$cfa_fit)
-    ld <- get_factor_loadings(rv$cfa_fit)
-    if (is.null(ld)) return(datatable(data.frame()))
-    ld$Item <- display_variable_labels(ld$Item, rv$variable_labels)
-    datatable(add_row_order(ld),
-              options = list(dom = "t", pageLength = 50,
-                             order = list(list(0, "asc"))),
-              rownames = FALSE) |>
-      formatStyle("Strength",
-        color = styleEqual(c("Strong","Moderate","Weak"), c("#1b5e20","#e65100","#b71c1c")),
-        fontWeight = "bold") |>
-      style_sig("Sig")
+    param_dt(param_table(rv$cfa_fit, "=~", rv$variable_labels))
+  })
+  output$joint_factor_cov_table <- renderDT({
+    req(rv$cfa_fit)
+    table <- param_table(rv$cfa_fit, "~~")
+    lv <- lavaan::lavNames(rv$cfa_fit, "lv")
+    req(table)
+    keep <- vapply(strsplit(table$Parameter, " ~~ "), function(x) all(x %in% lv) && x[1] != x[2], NA)
+    param_dt(table[keep, , drop = FALSE])
   })
 
   output$model_implied_rel_table <- renderDT({
@@ -821,6 +818,33 @@ server_cfa <- function(id, rv) {
       div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
       if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
     )
+  })
+
+  # Where the first rejected level fails: score tests on its equality constraints.
+  first_rejected <- reactive({
+    decisions <- rv$invariance_result$inv_level_decisions
+    req(decisions)
+    rejected <- names(decisions)[vapply(decisions, function(d) identical(d$status, "rejected"), NA)]
+    req(length(rejected))
+    rejected[1]
+  })
+  partial_candidates <- reactive({
+    level <- first_rejected()
+    partial_invariance_candidates(rv$invariance_result$fits[[level]])
+  })
+  output$partial_inv_ui <- renderUI({
+    level <- first_rejected()
+    cand <- partial_candidates()
+    tagList(h3("Locating non-invariance"), finding_list(explain_partial_invariance(cand, level)),
+      if (!is.null(cand)) tags$details(class = "sem-inline-details", tags$summary("Score tests for every constraint"),
+        DTOutput(session$ns("partial_inv_table"))))
+  })
+  output$partial_inv_table <- renderDT({
+    cand <- partial_candidates(); req(cand)
+    cand$X2 <- round(cand$X2, 2)
+    cand$p <- vapply(cand$p, apa_p, ""); cand$p_holm <- vapply(cand$p_holm, apa_p, "")
+    names(cand)[names(cand) == "X2"] <- "\u03c7\u00b2"; names(cand)[names(cand) == "p_holm"] <- "p (Holm)"
+    datatable(cand, rownames = FALSE, class = "display compact sem-param-table", options = list(dom = "tip", pageLength = 10))
   })
 
   # Post-invariance structural comparison panel (CFA tab). Uses CFA-prefixed ids

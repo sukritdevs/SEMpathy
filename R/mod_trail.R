@@ -5,21 +5,21 @@ NULL
 trailUI <- function(id) {
   ns <- NS(id)
   tagList(
-    step_intro("METHOD LOG", "Could someone else repeat this?",
-      "SEMpathy writes down each choice as you make it. Add your reasons while you still remember them."),
+    step_intro("METHOD LOG", "Method log",
+      "Every analytic decision in order, with its rationale, and a reporting checklist."),
     div(class = "sem-rail-layout",
       div(class = "sem-rail-main",
-        unless_flag("has_log", empty_state("Your choices will be listed here",
-          "Scales, reverse coding, estimator, every change to the model. Nothing to fill in: just work, and come back.", motif = FALSE)),
+        unless_flag("has_log", empty_state("No decisions recorded yet",
+          "Scale definitions, recoding, estimation settings and every respecification are logged automatically.", motif = FALSE)),
         when_flag("has_log",
           div(class = "sem-card",
-            div(class = "sem-card-heading", h2("What you decided"),
+            div(class = "sem-card-heading", h2("Decisions"),
               downloadButton(ns("download_log"), "Download log (.csv)", class = "btn-outline-secondary")),
             uiOutput(ns("decision_list_ui"))))),
       tags$aside(class = "sem-rail",
         div(class = "sem-card",
-          h2("Before you submit"),
-          p(class = "hint", "What readers of an SEM study usually look for ", cite("appelbaum", end = ".")),
+          h2("Reporting checklist"),
+          p(class = "hint", "After the JARS-Quant recommendations ", cite("appelbaum", end = ".")),
           uiOutput(ns("checklist_ui")))))
   )
 }

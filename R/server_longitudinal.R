@@ -133,6 +133,15 @@ server_longitudinal <- function(id, rv) {
   })
 
   output$panel_findings_ui <- renderUI({ req(rv$panel_result); finding_list(explain_panel(rv$panel_result)) })
+  output$panel_apa_ui <- renderUI({
+    req(rv$panel_result)
+    ri <- panel_effects(rv$panel_result$riclpm, rv$panel_result$series)
+    lagged <- ri[ri$Kind == "Cross-lagged", ]
+    text <- paste0("RI-CLPM: ", apa_fit(get_fit_indices(rv$panel_result$riclpm)), ". Cross-lagged effects: ",
+      paste(sprintf("%s \u2192 %s, \u03b2 = %s, %s", lagged$From, lagged$To, num0(lagged$Beta, 2), vapply(lagged$p, pval, "")), collapse = "; "), ".")
+    apa_line(text)
+  })
+  output$panel_syntax <- renderText({ req(rv$panel_result); build_panel_model(rv$panel_result$series, "riclpm", rv$panel_result$stationary) })
   output$panel_diagram_ui <- renderUI({
     req(rv$panel_result)
     panel_diagram(panel_effects(rv$panel_result$riclpm, rv$panel_result$series), rv$panel_result$series, rv$panel_result$waves)
@@ -282,12 +291,12 @@ server_longitudinal <- function(id, rv) {
   output$dsem_table <- renderDT({
     req(rv$dsem_result)
     effects <- dsem_effects(rv$dsem_result)
-    effects$Param <- NULL
-    effects[c("Estimate", "Lower", "Upper", "Rhat")] <- lapply(effects[c("Estimate", "Lower", "Upper", "Rhat")], round, 3)
-    effects$ESS <- round(effects$ESS)
-    names(effects)[3:4] <- c("2.5%", "97.5%")
-    if (!dsem_convergence(rv$dsem_result)$ok) names(effects)[2] <- "Provisional estimate"
-    datatable(effects, options = list(dom = "t", ordering = FALSE, pageLength = 50), rownames = FALSE)
+    effects[c("Estimate", "SD", "Lower", "Upper", "Rhat")] <- lapply(effects[c("Estimate", "SD", "Lower", "Upper", "Rhat")], round, 3)
+    effects[c("ESS", "TailESS")] <- lapply(effects[c("ESS", "TailESS")], round)
+    names(effects) <- c("Description", "Parameter", if (dsem_convergence(rv$dsem_result)$ok) "Mean" else "Mean (provisional)",
+                        "SD", "2.5%", "97.5%", "R\u0302", "Bulk ESS", "Tail ESS")
+    effects <- effects[c(2, 1, 3:9)]
+    datatable(effects, options = list(dom = "t", ordering = FALSE, pageLength = 50), rownames = FALSE, class = "display compact sem-param-table")
   })
   output$download_dsem <- downloadHandler(
     filename = function() paste0("sempathy_dsem_", format(Sys.Date(), "%Y%m%d"), ".csv"),

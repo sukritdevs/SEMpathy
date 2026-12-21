@@ -118,3 +118,22 @@ test_that("summarise_invariance() + the rv$invariance_result shape matches what 
   expect_false(is.null(inv_result_shape$group_var))
   expect_true(is.data.frame(inv_result_shape$fit_table))
 })
+
+test_that("score tests locate the planted non-invariant items, and the headline names only the leaders", {
+  set.seed(5); n <- 800
+  g <- rep(c("a", "b"), each = n)
+  f <- rnorm(2 * n) + ifelse(g == "b", .3, 0)
+  d <- as.data.frame(sapply(c(.8, .75, .7, .65, .7, .75), function(l) l * f + rnorm(2 * n, sd = sqrt(1 - l^2))))
+  names(d) <- paste0("x", 1:6)
+  d$x1 <- d$x1 + ifelse(g == "b", 1, 0); d$x2 <- d$x2 + ifelse(g == "b", 1, 0)        # biased items
+  d[] <- lapply(d, function(v) as.integer(cut(v, c(-Inf, -.8, 0, .8, 1.6, Inf)))); d$g <- g
+  inv <- suppressWarnings(run_invariance_tests("F =~ x1+x2+x3+x4+x5+x6", d, "g", paste0("x", 1:6), "WLSMV", "listwise"))
+  cand <- partial_invariance_candidates(inv$scalar)
+  expect_setequal(unique(utils::head(cand$Item, 4)), c("x1", "x2"))
+  expect_true(all(cand$p_holm >= cand$p))
+  f <- explain_partial_invariance(cand, "Scalar")[[1]]
+  expect_match(f$title, "x2 and x1|x1 and x2")
+  expect_match(f$detail, "spreads")
+  expect_true("byrne_partial" %in% f$refs)
+  expect_null(partial_invariance_candidates(list(error = "no fit")))
+})

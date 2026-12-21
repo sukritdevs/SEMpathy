@@ -141,9 +141,7 @@ server_sem <- function(id, rv) {
 
   output$sem_paths_table <- renderDT({
     req(rv$sem_fit)
-    sp <- get_sem_paths(rv$sem_fit, names(rv$latent_vars))
-    if (is.null(sp)) return(datatable(data.frame(Info = "No structural paths found.")))
-    dt_with_order(sp) |> style_sig("Sig")
+    param_dt(param_table(rv$sem_fit, c("~", ":="), rv$variable_labels))
   })
 
   output$sem_mi_table <- renderDT({

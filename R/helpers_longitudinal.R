@@ -152,8 +152,9 @@ panel_effects <- function(fit, series) {
   p$to <- construct(p$lhs); p$from <- construct(p$rhs)
   rows <- lapply(split(p, paste(p$from, p$to)), function(x) data.frame(
     From = x$from[1], To = x$to[1],
-    Kind = if (x$from[1] == x$to[1]) "Carry-over" else "Spill-over",
-    Estimate = mean(x$est), Beta = mean(x$std.all, na.rm = TRUE),
+    Kind = if (x$from[1] == x$to[1]) "Autoregressive" else "Cross-lagged",
+    Estimate = mean(x$est), SE = if (nrow(x) == 1 || length(unique(round(x$est, 6))) == 1) x$se[1] else NA_real_,
+    Beta = mean(x$std.all, na.rm = TRUE),
     p = if (nrow(x) == 1 || length(unique(round(x$est, 6))) == 1) x$pvalue[1] else NA_real_,
     stringsAsFactors = FALSE))
   out <- do.call(rbind, rows)
@@ -240,12 +241,12 @@ fit_panel_network <- function(df, series, prune_alpha = NULL) {
 # What may differ between people. Random means are always estimated: that is what separates
 # a person's usual level (between) from their moment-to-moment ups and downs (within).
 DSEM_PRESETS <- list(
-  means = list(label = "Usual levels only", fix_dynamics = TRUE, fix_inno_vars = TRUE,
-               text = "People differ in their usual level; the carry-over and spill-over are the same for everyone. Fastest and most stable: start here."),
-  dynamics = list(label = "Usual levels and carry-over", fix_dynamics = FALSE, fix_inno_vars = TRUE,
-                  text = "Also lets each person have their own carry-over and spill-over: the full DSEM. Run it after the first model; it can take 20 minutes or more, and needs about 50 measurements per person."),
-  full = list(label = "Everything", fix_dynamics = FALSE, fix_inno_vars = FALSE,
-              text = "Also lets people differ in how much they fluctuate. Slowest; needs long series to converge.")
+  means = list(label = "Random intercepts", fix_dynamics = TRUE, fix_inno_vars = TRUE,
+               text = "Person means random; \u03a6 and innovation variances fixed. Fastest and most stable."),
+  dynamics = list(label = "Random intercepts and lagged effects", fix_dynamics = FALSE, fix_inno_vars = TRUE,
+                  text = "Random autoregressive and cross-lagged effects (the usual DSEM). 20 minutes or more; needs long series (T \u2248 50+)."),
+  full = list(label = "All random, incl. innovation variances", fix_dynamics = FALSE, fix_inno_vars = FALSE,
+              text = "Also random log innovation variances. Slowest; needs long series to converge.")
 )
 DSEM_RUNS <- list(quick = list(label = "2 chains \u00d7 1,000", chains = 2, iter = 1000),
                   report = list(label = "4 chains \u00d7 4,000", chains = 4, iter = 4000))
@@ -294,16 +295,19 @@ dsem_effects <- function(result) {
     param <- s$Param[i]; type <- s$Type[i]
     label <- if (grepl("^phi\\(1\\)_", param)) {
       ij <- index(param)
-      if (ij[1] == ij[2]) sprintf("Carry-over of %s", v[ij[1]]) else sprintf("Spill-over %s \u2192 %s", v[ij[2]], v[ij[1]])
+      if (ij[1] == ij[2]) sprintf("Autoregression %s", v[ij[1]]) else sprintf("Cross-lag %s \u2192 %s", v[ij[2]], v[ij[1]])
     } else if (grepl("^sigma_phi\\(1\\)_", param)) {
       ij <- index(param)
-      if (ij[1] == ij[2]) sprintf("People differ in carry-over of %s", v[ij[1]]) else sprintf("People differ in spill-over %s \u2192 %s", v[ij[2]], v[ij[1]])
-    } else if (grepl("^mu_", param)) sprintf("Average level of %s", v[index(param)[1]])
-    else if (grepl("^sigma_mu_", param)) sprintf("People differ in their usual %s", v[index(param)[1]])
+      if (ij[1] == ij[2]) sprintf("SD of autoregression %s", v[ij[1]]) else sprintf("SD of cross-lag %s \u2192 %s", v[ij[2]], v[ij[1]])
+    } else if (grepl("^mu_", param)) sprintf("Mean %s", v[index(param)[1]])
+    else if (grepl("^sigma_mu_", param)) sprintf("SD of person means %s", v[index(param)[1]])
+    else if (grepl("^ln\\.sigma2_", param)) sprintf("Log innovation variance %s", v[index(param)[1]])
+    else if (grepl("^sigma_ln\\.sigma2_", param)) sprintf("SD of log innovation variance %s", v[index(param)[1]])
+    else if (grepl("^r\\.zeta_", param)) sprintf("Innovation correlation %s", paste(v[index(param)], collapse = ", "))
     else NA_character_
     if (is.na(label) || type == "Random effect correlation") return(NULL)
-    data.frame(Effect = label, Param = param, Estimate = s$mean[i], Lower = s$`2.5%`[i], Upper = s$`97.5%`[i],
-               Rhat = s$Rhat[i], ESS = s$Bulk_ESS[i], stringsAsFactors = FALSE)
+    data.frame(Effect = label, Param = param, Estimate = s$mean[i], SD = (s$sd %||% rep(NA_real_, nrow(s)))[i], Lower = s$`2.5%`[i], Upper = s$`97.5%`[i],
+               Rhat = s$Rhat[i], ESS = s$Bulk_ESS[i], TailESS = (s$Tail_ESS %||% rep(NA_real_, nrow(s)))[i], stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)
 }
