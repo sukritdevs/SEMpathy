@@ -16,6 +16,7 @@ lookup <- function(doi) {
 }
 
 problems <- 0
+records <- list()
 for (key in names(REFS)) {
   ref <- REFS[[key]]
   found <- lookup(ref$doi)
@@ -33,5 +34,6 @@ for (key in names(REFS)) {
   if (!ok) problems <- problems + 1
   cat(sprintf("%-9s  %-12s %s (%s) %s\n", if (ok) "ok" else "MISMATCH", key, authors, year, substr(found$title, 1, 70)))
 }
-cat(if (problems) sprintf("\n%d reference(s) need attention.\n", problems) else "\nEvery reference matches Crossref.\n")
+writeLines(jsonlite::toJSON(records, auto_unbox = TRUE, pretty = TRUE), out_path, useBytes = TRUE)
+cat(if (problems) sprintf("\n%d reference(s) need attention.\n", problems) else sprintf("\nAll %d references match Crossref. Written to %s.\n", length(records), out_path))
 quit(status = as.integer(problems > 0))

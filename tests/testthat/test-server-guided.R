@@ -84,7 +84,7 @@ test_that("a structural fit is recorded, and SEM says when a factor is left unco
     expect_true(is_lav(rv$sem_fit))
     expect_true("Structural model" %in% labels_of(rv))
     html <- as.character(output$sem_findings_ui$html)
-    expect_match(html, "Stress is not connected to anything")
+    expect_match(html, "Factor without structural paths: Stress")
   }))
 })
 

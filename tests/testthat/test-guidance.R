@@ -144,7 +144,7 @@ test_that("a saturated model is called untestable, not good (3 items, 0 df)", {
   fit <- fit_cfa("A =~ a1 + a2 + a3", d, character(0), "ML", "listwise")
   fi <- get_fit_indices(fit)
   expect_equal(evaluate_fit(fi), "SATURATED")
-  expect_match(explain_fit(fi)$headline, "cannot be tested")
+  expect_match(explain_fit(fi)$headline, "df = 0")
   expect_match(interpret_fit(fi), "0 degrees of freedom")
 })
 
@@ -171,7 +171,7 @@ test_that("explain_measurement() finds a weak item, a reversed item and overlapp
   out <- explain_measurement(fit, c(a4 = "The bus is late"))
   expect_match(out$weak$detail, "The bus is late")
   expect_match(out$negative$detail, "a3")
-  expect_match(out$overlap$detail, "A and B")
+  expect_match(out$overlap$detail, "A, B")
   expect_null(out$loadings)
 })
 
@@ -189,10 +189,11 @@ test_that("explain_paths() puts each path in words and flags a factor with no pa
   model <- "X =~ x1 + x2 + x3 + x4\nM =~ m1 + m2 + m3 + m4\nZ =~ z1 + z2 + z3 + z4\nM ~ X"
   out <- explain_paths(fit_sem_model(model, d, character(0), "ML", "listwise"))
   titles <- vapply(out, `[[`, "", "title")
-  expect_match(titles[1], "X \u2192 M: higher goes with higher")
-  expect_equal(out[[1]]$tag, "Clear")
-  expect_true(any(grepl("Z is not connected", titles)))
-  expect_true(any(grepl("How much is explained", titles)))
+  expect_match(titles[1], "X \u2192 M: \u03b2 = ")
+  expect_equal(out[[1]]$tag, "Sig.")
+  expect_match(out[[1]]$plain, "higher on X")
+  expect_true(any(grepl("without structural paths: Z", titles)))
+  expect_true(any(grepl("^R\u00b2", titles)))
 })
 
 test_that("mediation effects are named after the chains they come from", {
@@ -201,7 +202,7 @@ test_that("mediation effects are named after the chains they come from", {
                  list(type = "serial", x = "X", m1 = "A", m2 = "B", y = "Y"))
   expect_equal(effect_name("ind1", chains), "X \u2192 M \u2192 Y")
   expect_equal(effect_name("ind2_2", chains), "X \u2192 M2 \u2192 Y")
-  expect_match(effect_name("total_ind2", chains), "all mediators")
+  expect_match(effect_name("total_ind2", chains), "total indirect")
   expect_equal(effect_name("ind_serial3", chains), "X \u2192 A \u2192 B \u2192 Y")
   expect_equal(effect_name("ind9", chains), "ind9")
 })
@@ -212,22 +213,22 @@ test_that("explain_mediation() reads the interval and warns about a quick bootst
                                     check.names = FALSE))
   out <- explain_mediation(result, list(list(type = "simple", x = "X", m = "M", y = "Y")))
   titles <- vapply(out, `[[`, "", "title")
-  expect_match(titles[1], "X \u2192 M \u2192 Y: there is evidence")
-  expect_true(any(grepl("quick look", titles)))
-  expect_true(any(grepl("Stress is not in this model", titles)))
+  expect_match(titles[1], "Indirect effect X \u2192 M \u2192 Y: ab = 0.120")
+  expect_true(any(grepl("B = 200", titles)))
+  expect_true(any(grepl("Stress omitted", titles)))
   result$table$`95% CI`[1] <- "[-0.02, 0.20]"
-  expect_match(explain_mediation(result)[[1]]$title, "not established")
+  expect_match(explain_mediation(result)[[1]]$plain, "no clear evidence")
 })
 
 test_that("explain_slopes() describes the direction and refuses to compare significance", {
   slopes <- list(slope_low = .1, slope_high = .6, p_low = .30, p_high = .001, se_low = .1,
                  x_var = "Load", y_var = "Eng", z_var = "Ctrl")
   out <- explain_slopes(slopes)
-  expect_match(out[[1]]$title, "gets stronger")
-  expect_match(out[[1]]$action, "not enough")
+  expect_match(out[[1]]$plain, "gets stronger")
+  expect_match(out[[1]]$action, "not on which slope")
   slopes$slope_low <- -.3; slopes$se_low <- NA
   out <- explain_slopes(slopes)
-  expect_match(out[[1]]$title, "changes direction")
+  expect_match(out[[1]]$plain, "changes direction")
   expect_match(out[[2]]$title, "No standard errors")
 })
 
@@ -237,7 +238,8 @@ test_that("explain_interaction() leads with whether there is moderation, on the 
                  "Engagement =~ ENG1 + ENG2 + ENG3", "Engagement ~ Workload + Control + Workload:Control", sep = "\n")
   fit <- run_modsem(model, d, "qml")
   out <- explain_interaction(list(fit = fit, x = "Workload", z = "Control", y = "Engagement"))
-  expect_equal(out[[1]]$tag, "Clear")
-  expect_match(out[[1]]$title, "Control changes the effect of Workload on Engagement")
-  expect_match(explain_interaction(list(fit = fit, x = "Workload", z = "Nope", y = "Engagement"))[[1]]$title, "could not be found")
+  expect_equal(out[[1]]$tag, "Sig.")
+  expect_match(out[[1]]$title, "Workload \u00d7 Control \u2192 Engagement")
+  expect_match(out[[1]]$plain, "Control changes the effect")
+  expect_match(explain_interaction(list(fit = fit, x = "Workload", z = "Nope", y = "Engagement"))[[1]]$title, "not found")
 })

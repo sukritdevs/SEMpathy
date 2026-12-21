@@ -62,14 +62,15 @@ test_that("the RI-CLPM recovers the planted within-person effects, and the CLPM 
   expect_gt(beta(cl, "stress", "stress"), beta(ri, "stress", "stress") + .15)   # inflated carry-over
   expect_true(all(panel_stability(res$riclpm, SERIES) > .3))
   text <- paste(vapply(explain_panel(res), function(f) paste(f$title, f$detail), ""), collapse = " ")
-  expect_match(text, "would have reported an effect")
-  expect_match(text, "fits clearly better")
+  expect_match(text, "reflects stable between-person differences")
+  expect_match(text, "\u0394\u03c7\u00b2\\(3\\)")
+  expect_true(any(grepl("would have reported", vapply(explain_panel(res), function(f) f$plain %||% "", ""))))
 })
 
 test_that("a panel model that cannot be fitted says so", {
   bad <- panel(); bad[unlist(SERIES)] <- NA
   res <- suppressWarnings(fit_panel_models(bad, SERIES))
-  expect_match(explain_panel(res)[[1]]$title, "could not be fitted")
+  expect_match(explain_panel(res)[[1]]$title, "could not be estimated")
 })
 
 test_that("the replication script refits the same RI-CLPM", {
@@ -104,10 +105,10 @@ fake_dsem <- function(rhat = 1.001, ess = 900, divergent = 0) list(
 
 test_that("mlts parameter names become plain effects, in the right direction", {
   e <- dsem_effects(fake_dsem())
-  expect_equal(e$Effect[e$Param == "phi(1)_12"], "Spill-over rumination \u2192 mood")   # j at t-1 -> i at t
-  expect_equal(e$Effect[e$Param == "phi(1)_21"], "Spill-over mood \u2192 rumination")
-  expect_equal(e$Effect[e$Param == "phi(1)_11"], "Carry-over of mood")
-  expect_equal(e$Effect[e$Param == "sigma_phi(1)_11"], "People differ in carry-over of mood")
+  expect_equal(e$Effect[e$Param == "phi(1)_12"], "Cross-lag rumination \u2192 mood")   # j at t-1 -> i at t
+  expect_equal(e$Effect[e$Param == "phi(1)_21"], "Cross-lag mood \u2192 rumination")
+  expect_equal(e$Effect[e$Param == "phi(1)_11"], "Autoregression mood")
+  expect_equal(e$Effect[e$Param == "sigma_phi(1)_11"], "SD of autoregression mood")
   expect_false(any(grepl("^r_", e$Param)))
 })
 
