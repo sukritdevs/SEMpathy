@@ -1,5 +1,7 @@
 # SEMpathy v4
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25495148.svg)](https://doi.org/10.5281/zenodo.25495148)
+
 SEMpathy takes you from questionnaire answers to a structural equation model, and explains each step in plain language. It is built for students and researchers who are learning SEM: every page says what the step is for, recommends settings for your data, and reads your results back to you with what to do next.
 
 ## Start on Windows

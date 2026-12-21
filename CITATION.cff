@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use SEMpathy in your research, or build on its code, please cite it as below."
+title: "SEMpathy: Structural Equation Modeling Workspace"
+abstract: >-
+  A Shiny application for structural equation modelling with ordinal data:
+  scale preparation, confirmatory factor analysis, mediation, moderation,
+  measurement invariance, latent moderation, longitudinal models (RI-CLPM,
+  panel networks and dynamic SEM) and publication-ready reporting.
+type: software
+authors:
+  - family-names: Bhatnagar
+    given-names: Sukrit
+    alias: sukritdevs
+    orcid: "https://orcid.org/0009-0000-4011-6057"
+version: 4.0.0
+date-released: 2026-12-21
+doi: 10.5281/zenodo.25495148
+license: MIT
+repository-code: "https://github.com/sukritdevs/SEMpathy"
+keywords:
+  - structural equation modelling
+  - psychometrics
+  - shiny
+  - R
