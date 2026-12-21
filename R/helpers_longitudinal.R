@@ -234,16 +234,149 @@ fit_panel_network <- function(df, series, prune_alpha = NULL) {
 
 # ── Diary data: DSEM ──────────────────────────────────────────────────────────
 
-# What may differ between people. Random means are always estimated: that is what separates
-# a person's usual level (between) from their moment-to-moment ups and downs (within).
+# ── DSEM structure: which parameters exist, and which vary across persons ─────
+# Person means (mu) are always random: that is the latent within/between decomposition that
+# makes this a DSEM. Every other within-level parameter can be random (person-specific),
+# fixed (the same for everyone) or, for cross-lags, fixed to zero (omitted).
+# A structure is list(random = <mlts Param names>, zero = <cross-lags omitted>, independent = <r(zeta) = 0>).
+
+dsem_param_names <- function(q) {
+  ij <- expand.grid(i = seq_len(q), j = seq_len(q))
+  ij <- ij[order(ij$i, ij$j), ]
+  list(phi = sprintf("phi(1)_%d%d", ij$i, ij$j), auto = sprintf("phi(1)_%d%d", seq_len(q), seq_len(q)),
+       cross = sprintf("phi(1)_%d%d", ij$i, ij$j)[ij$i != ij$j], lnsigma = sprintf("ln.sigma2_%d", seq_len(q)))
+}
+
 DSEM_PRESETS <- list(
-  means = list(label = "Random intercepts", fix_dynamics = TRUE, fix_inno_vars = TRUE,
+  means = list(label = "Random intercepts", kinds = character(0),
                text = "Person means random; \u03a6 and innovation variances fixed. Fastest and most stable."),
-  dynamics = list(label = "Random intercepts and lagged effects", fix_dynamics = FALSE, fix_inno_vars = TRUE,
+  dynamics = list(label = "Random intercepts and lagged effects", kinds = c("auto", "cross"),
                   text = "Random autoregressive and cross-lagged effects (the usual DSEM). 20 minutes or more; needs long series (T \u2248 50+)."),
-  full = list(label = "All random, incl. innovation variances", fix_dynamics = FALSE, fix_inno_vars = FALSE,
-              text = "Also random log innovation variances. Slowest; needs long series to converge.")
+  full = list(label = "All random, incl. innovation variances", kinds = c("auto", "cross", "lnsigma"),
+              text = "Also random log innovation variances. Slowest; needs long series to converge."),
+  custom = list(label = "Custom", kinds = NULL, text = "Choose parameter by parameter below.")
 )
+
+dsem_structure <- function(q, preset = "means") {
+  names <- dsem_param_names(q)
+  # as.character: an empty selection must be character(0), not NULL (Shiny reads NULL as "no change").
+  list(random = as.character(unlist(names[DSEM_PRESETS[[preset]]$kinds %||% character(0)], use.names = FALSE)),
+       zero = character(0), independent = FALSE)
+}
+
+# Clean up a structure the user assembled: omitted cross-lags cannot be random either.
+dsem_structure_clean <- function(q, random = character(0), zero = character(0), independent = FALSE) {
+  names <- dsem_param_names(q)
+  zero <- intersect(zero, names$cross)
+  list(random = setdiff(intersect(random, c(names$phi, names$lnsigma)), zero), zero = zero,
+       independent = isTRUE(independent) && q > 1)
+}
+
+# The preset a structure corresponds to, or "custom".
+dsem_preset_of <- function(q, structure) {
+  for (k in c("means", "dynamics", "full")) {
+    ref <- dsem_structure(q, k)
+    if (setequal(ref$random, structure$random) && !length(structure$zero) && !isTRUE(structure$independent)) return(k)
+  }
+  "custom"
+}
+
+# The mlts_model() arguments for a structure.
+dsem_model_args <- function(q, structure) {
+  names <- dsem_param_names(q)
+  fixed <- setdiff(c(names$phi, names$lnsigma), c(structure$random, structure$zero))
+  list(q = q, fix_dynamics = FALSE, fix_inno_vars = FALSE,
+       ranef_zero = if (length(fixed)) fixed, fixef_zero = if (length(structure$zero)) structure$zero,
+       inno_covs_zero = isTRUE(structure$independent))
+}
+
+# Short description, e.g. for the method log and the APA line.
+dsem_structure_label <- function(result) {
+  structure <- result$structure %||% dsem_structure(length(result$vars), result$preset %||% "means")
+  q <- length(result$vars)
+  preset <- dsem_preset_of(q, structure)
+  if (preset != "custom") return(tolower(DSEM_PRESETS[[preset]]$label))
+  random <- vapply(structure$random, dsem_symbol, "", html = FALSE)
+  paste0("random \u03bc", if (length(random)) paste0(", ", paste(random, collapse = ", ")),
+         if (length(structure$zero)) paste0("; ", paste(vapply(structure$zero, dsem_symbol, "", html = FALSE), collapse = ", "), " = 0"),
+         if (isTRUE(structure$independent)) "; uncorrelated innovations")
+}
+
+# ── Notation ──────────────────────────────────────────────────────────────────
+# Symbols follow the multilevel VAR literature (Hamaker et al., 2018; Asparouhov et al., 2018):
+# mu person mean, phi lagged effect (row = outcome at t, column = predictor at t-1), zeta
+# innovation, sigma its SD; random-effect SDs are written sigma with the parameter as subscript.
+.subscript_digits <- function(x) chartr("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089", x)
+
+dsem_symbol <- function(param, html = TRUE) {
+  digits <- function(p) sub(".*_", "", p)
+  sub_ <- if (html) function(x) paste0("<sub>", x, "</sub>") else .subscript_digits
+  base <- function(p) {
+    if (grepl("^phi\\(1\\)_", p)) paste0("\u03c6", sub_(digits(p)))
+    else if (grepl("^mu_", p)) paste0("\u03bc", sub_(digits(p)))
+    else if (grepl("^ln\\.sigma2_", p)) paste0("ln\u00a0\u03c3", if (html) "<sup>2</sup>" else "\u00b2", sub_(paste0("\u03b6", digits(p))))
+    else if (grepl("^sigma_[0-9]+$", p)) paste0("\u03c3", sub_(paste0("\u03b6", digits(p))))
+    else if (grepl("^r\\.zeta_", p)) { d <- strsplit(digits(p), "")[[1]]; paste0("r(\u03b6", sub_(d[1]), ", \u03b6", sub_(d[2]), ")") }
+    else p
+  }
+  if (grepl("^sigma_(mu|phi|ln)", param)) {
+    inner <- base(sub("^sigma_", "", param))
+    return(if (html) paste0("\u03c3<sub>", inner, "</sub>") else paste0("\u03c3[", inner, "]"))
+  }
+  if (grepl("^r_", param)) {
+    pair <- strsplit(sub("^r_", "", param), "\\.(?=(mu|phi|ln))", perl = TRUE)[[1]]
+    return(paste0("\u03c1(", base(pair[1]), ", ", base(pair[2]), ")"))
+  }
+  base(param)
+}
+
+# Definitions of every parameter type: technical first, then the plain note.
+DSEM_PARAMETER_TYPES <- list(
+  mu = list(kind = "Grand mean", symbol = "\u03bc<sub>k</sub>", level = "Between",
+    def = "Fixed effect: the average across persons of the person means of variable k (the intercept of the between-person model).",
+    plain = "The typical person's usual level."),
+  sigma_mu = list(kind = "SD of person means", symbol = "\u03c3<sub>\u03bc<sub>k</sub></sub>", level = "Between",
+    def = "Between-person SD of the latent person means: how far persons' usual levels differ.",
+    plain = "How different people's usual levels are."),
+  phi_auto = list(kind = "Autoregressive effect", symbol = "\u03c6<sub>kk</sub>", level = "Within",
+    def = "Fixed effect of variable k at t\u22121 on itself at t, within persons (inertia or carry-over). Values near 0: deviations from the person mean dissipate quickly; near 1: they persist.",
+    plain = "How much today's deviation from your usual level carries over to tomorrow."),
+  phi_cross = list(kind = "Cross-lagged effect", symbol = "\u03c6<sub>kl</sub>", level = "Within",
+    def = "Fixed effect of variable l at t\u22121 on variable k at t, within persons, controlling for k at t\u22121. Unstandardised: compare cross-lags on a standardised scale.",
+    plain = "Whether being higher than usual on one thing predicts being higher than usual on another next time."),
+  sigma_phi = list(kind = "SD of a lagged effect", symbol = "\u03c3<sub>\u03c6<sub>kl</sub></sub>", level = "Between",
+    def = "Between-person SD of a random lagged effect: how much the effect differs between persons. Only estimated when the effect is random.",
+    plain = "How much this effect differs from person to person."),
+  sigma = list(kind = "Innovation SD", symbol = "\u03c3<sub>\u03b6<sub>k</sub></sub>", level = "Within",
+    def = "SD of the innovation \u03b6<sub>k</sub>, the part of variable k at t not predicted by the lagged effects; the same for all persons when innovation variances are fixed.",
+    plain = "How large the unpredictable day-to-day changes are."),
+  lnsigma = list(kind = "Log innovation variance", symbol = "ln\u00a0\u03c3<sup>2</sup><sub>\u03b6<sub>k</sub></sub>", level = "Within",
+    def = "Average across persons of the log innovation variance, estimated on the log scale when it is random so that each person's variance stays positive. exp() gives the variance.",
+    plain = "The typical size of unpredictable changes, on a log scale."),
+  sigma_lnsigma = list(kind = "SD of log innovation variance", symbol = "\u03c3<sub>ln\u00a0\u03c3<sup>2</sup></sub>", level = "Between",
+    def = "Between-person SD of the log innovation variance: differences between persons in volatility.",
+    plain = "Whether some people's days are much more unpredictable than others'."),
+  r_zeta = list(kind = "Innovation correlation", symbol = "r(\u03b6<sub>k</sub>, \u03b6<sub>l</sub>)", level = "Within",
+    def = "Correlation of the innovations of two variables at the same occasion: the contemporaneous association left after the lagged effects.",
+    plain = "Whether the two change together at the same moment, beyond what yesterday predicted."),
+  r_re = list(kind = "Random-effect correlation", symbol = "\u03c1(\u00b7, \u00b7)", level = "Between",
+    def = "Correlation between two person-specific parameters across persons, e.g. whether persons with higher means have more inertia.",
+    plain = "Whether people who differ on one parameter also differ on another.")
+)
+
+dsem_param_type <- function(param) {
+  if (grepl("^r_", param)) "r_re"
+  else if (grepl("^sigma_mu_", param)) "sigma_mu"
+  else if (grepl("^sigma_phi", param)) "sigma_phi"
+  else if (grepl("^sigma_ln", param)) "sigma_lnsigma"
+  else if (grepl("^sigma_[0-9]+$", param)) "sigma"
+  else if (grepl("^mu_", param)) "mu"
+  else if (grepl("^ln\\.sigma2_", param)) "lnsigma"
+  else if (grepl("^r\\.zeta_", param)) "r_zeta"
+  else if (grepl("^phi\\(1\\)_", param)) { d <- sub(".*_", "", param); if (substr(d, 1, 1) == substr(d, 2, 2)) "phi_auto" else "phi_cross" }
+  else NA_character_
+}
+
 DSEM_RUNS <- list(quick = list(label = "2 chains \u00d7 1,000", chains = 2, iter = 1000),
                   report = list(label = "4 chains \u00d7 4,000", chains = 4, iter = 4000))
 

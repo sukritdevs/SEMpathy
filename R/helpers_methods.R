@@ -117,7 +117,7 @@ methods_sections <- function(rv) {
     conv <- dsem_convergence(r)
     add("Dynamic structural equation model",
       sprintf("Within-person dynamics of %s were modelled with a multilevel first-order vector-autoregressive DSEM {asparouhov_dsem} with latent person-mean centring {hamaker_grasman} and %s.",
-              paste(r$vars, collapse = " and "), tolower(DSEM_PRESETS[[r$preset]]$label)),
+              paste(r$vars, collapse = " and "), dsem_structure_label(r)),
       sprintf("The model was estimated by MCMC (%d chains of %s iterations, half discarded as warm-up). Convergence was assessed with the rank-normalised potential scale reduction factor and effective sample sizes {vehtari_rhat}: maximum R-hat = %s, minimum bulk ESS = %s, %s divergent transitions.",
               r$chains, format(r$iter, big.mark = ","), num(conv$rhat, 3), format(round(conv$ess)), format(r$divergent %||% NA)))
   }
