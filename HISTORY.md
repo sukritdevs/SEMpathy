@@ -13,6 +13,7 @@
 | `v4-longitudinal` | 21 Dec 2026 | RI-CLPM, panel networks and DSEM |
 | `v4-expert` | 21 Dec 2026 | Reported statistics first, APA formatting, verified references, Method and Results drafts |
 | `v4-dsem` | 21 Dec 2026 | DSEM parameters chosen one by one, in conventional notation |
+| | 21 Dec 2026 | Hugging Face Spaces deployment (added with `standalone`) removed: the app is run locally or on shinyapps.io |
 
 To look at a version: `git switch --detach v1.0` (back with `git switch main`).
 To compare two: `git diff v1.0 standalone -- R/helpers.R`.
