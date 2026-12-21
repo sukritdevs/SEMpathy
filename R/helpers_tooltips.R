@@ -48,10 +48,14 @@ TOOLTIPS <- c(
   "moderation-multipath_method" = "The same method is used for every path.",
   # Change over time
   "longitudinal-lon_shape" = "Panel data has a few waves; diary data has many measurements per person. The models differ.",
-  "longitudinal-panel_stationary" = "Easier to read and needs fewer people. Untick it to let each interval have its own effects.",
+  "longitudinal-panel_stationary" = "Equality constraints on the lagged effects across intervals. Untick for interval-specific effects.",
+  "longitudinal-panel_estimator" = "MLR: robust (Huber-White) standard errors and scaled test. ML: normal theory.",
+  "longitudinal-panel_missing" = "FIML uses all available waves under MAR; listwise drops incomplete cases.",
+  "longitudinal-dsem_chains" = "At least 2, so convergence (R-hat) can be assessed.",
+  "longitudinal-dsem_iter" = "Per chain, including warm-up (half).",
   "longitudinal-net_prune" = "Removes links that are not clearly different from zero, so the picture shows only what is well supported.",
-  "longitudinal-dsem_preset" = "The more you let differ between people, the longer the series and the run you need.",
-  "longitudinal-dsem_run" = "A quick look shows whether the model runs. Report results only from a long run that has converged.",
+  "longitudinal-dsem_preset" = "Which within-level parameters vary across persons. More random effects need longer series and longer runs.",
+  "longitudinal-dsem_run" = "Report only results from a run that meets the convergence criteria.",
   # Buttons whose effect is not obvious from the label
   "cfa-carry_to_joint_btn" = "Builds the joint model from your factors, including anything you added or removed here.",
   "cfa-sync_cfa_syntax_btn" = "Rewrites the text from your scales. Anything you typed by hand is replaced.",

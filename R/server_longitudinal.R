@@ -236,7 +236,9 @@ server_longitudinal <- function(id, rv) {
   observeEvent(input$run_dsem_btn, {
     req(rv$df, rv$lon$vars)
     if (!requireNamespace("mlts", quietly = TRUE) || !is.null(job())) return()
-    spec <- dsem_job_spec(rv$df, rv$lon$id, rv$lon$time, rv$lon$vars, input$dsem_preset %||% "means", input$dsem_run %||% "quick")
+    run <- if (identical(input$dsem_run, "custom")) list(chains = max(2, as.integer(input$dsem_chains %||% 4)), iter = max(200, as.integer(input$dsem_iter %||% 4000)))
+           else input$dsem_run %||% "quick"
+    spec <- dsem_job_spec(rv$df, rv$lon$id, rv$lon$time, rv$lon$vars, input$dsem_preset %||% "means", run)
     log_file <- tempfile("sempathy-dsem-", fileext = ".log")
     runner <- run_dsem_job
     environment(runner) <- globalenv()   # the child process does not have SEMpathy loaded
@@ -289,6 +291,18 @@ server_longitudinal <- function(id, rv) {
   })
 
   output$dsem_findings_ui <- renderUI({ req(rv$dsem_result); finding_list(explain_dsem(rv$dsem_result)) })
+  output$dsem_apa_ui <- renderUI({
+    req(rv$dsem_result); req(dsem_convergence(rv$dsem_result)$ok)
+    e <- dsem_effects(rv$dsem_result)
+    lagged <- e[grepl("^(Autoregression|Cross-lag)", e$Effect), ]
+    apa_line(paste0("DSEM (", tolower(DSEM_PRESETS[[rv$dsem_result$preset]]$label), "; ", rv$dsem_result$chains, " chains \u00d7 ",
+      format(rv$dsem_result$iter, big.mark = ","), " iterations): ",
+      paste(sprintf("%s = %s, 95%% CrI %s", lagged$Effect, num(lagged$Estimate, 2), vapply(seq_len(nrow(lagged)), function(i) ci(lagged$Lower[i], lagged$Upper[i]), "")), collapse = "; "), "."))
+  })
+  output$dsem_code <- renderText({
+    req(rv$dsem_result)
+    paste(longitudinal_script(list(dsem_result = rv$dsem_result, lon = rv$lon)), collapse = "\n")
+  })
   output$dsem_table <- renderDT({
     req(rv$dsem_result)
     effects <- dsem_effects(rv$dsem_result)
