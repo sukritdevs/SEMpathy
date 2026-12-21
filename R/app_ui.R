@@ -59,7 +59,7 @@ golem_add_external_resources <- function() {
 app_ui <- function(request) {
   bslib::page_fluid(
     theme = app_theme,
-    title = "SEMpathy: structural equation modelling, explained",
+    title = "SEMpathy: structural equation modelling",
     lang = "en",
     golem_add_external_resources(),
     tags$a(href = "#sem-main", class = "sem-skip-link", "Skip to the page"),
@@ -87,9 +87,9 @@ app_ui <- function(request) {
           tags$button(type = "button", class = "sem-menu-toggle", onclick = "SEMpathy.toggleSidebar()",
             `aria-label` = "Open navigation", "\u2630"),
           uiOutput("context_bar"),
-          # For readers who know the method: hides the explanations, never the warnings.
-          tags$button(type = "button", id = "sem-guides-toggle", class = "btn btn-link btn-sm", `aria-pressed` = "true",
-            onclick = "SEMpathy.toggleGuides()", "Hide explanations")
+          # Plain-language notes for students; hides them, never the statistics or the warnings.
+          tags$button(type = "button", id = "sem-guides-toggle", class = "sem-switch", role = "switch", `aria-checked` = "true",
+            onclick = "SEMpathy.toggleGuides()", span(class = "sem-switch-track"), "Plain-language notes")
         ),
         tags$main(id = "sem-main", class = "sem-main-content", tabindex = "-1", workflow_pages_ui())
       )

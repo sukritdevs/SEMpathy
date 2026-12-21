@@ -1302,7 +1302,7 @@ get_within_factor_mi <- function(fit_obj, latent_vars, already_added = character
   }
   if (nrow(mi_f) == 0) return(NULL)
   data.frame(Parameter = paste0(mi_f$lhs, " ~~ ", mi_f$rhs), MI = round(mi_f$mi, 2),
-             EPC = round(mi_f$epc, 3), Factor = var_to_factor[mi_f$lhs],
+             EPC = round(mi_f$epc, 3), SEPC = round(mi_f$sepc.all %||% NA_real_, 3), Factor = var_to_factor[mi_f$lhs],
              stringsAsFactors = FALSE, row.names = NULL) |> head(15)
 }
 
@@ -1320,7 +1320,7 @@ get_structural_mi <- function(fit_obj, latent_names, already_added = character(0
   if (length(already_added) > 0) mi_f <- mi_f[!(pstr %in% already_added | rstr %in% already_added), ]
   if (nrow(mi_f) == 0) return(NULL)
   data.frame(Parameter = paste(mi_f$lhs, mi_f$op, mi_f$rhs), MI = round(mi_f$mi, 2),
-             EPC = round(mi_f$epc, 3), stringsAsFactors = FALSE, row.names = NULL) |> head(15)
+             EPC = round(mi_f$epc, 3), SEPC = round(mi_f$sepc.all %||% NA_real_, 3), stringsAsFactors = FALSE, row.names = NULL) |> head(15)
 }
 
 # ── modsem ────────────────────────────────────────────────────────────────────

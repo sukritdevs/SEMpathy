@@ -224,11 +224,11 @@ server_cfa <- function(id, rv) {
     tagList(
       div(class = paste("sem-advice", if (using) "is-applied"),
         div(
-          tags$strong(if (using) sprintf("You are using the recommended settings: %s with %s", advice$estimator, missing_name)
-                      else sprintf("For your data, try %s with %s", advice$estimator, missing_name)),
+          tags$strong(sprintf("Recommended: %s, %s%s", advice$estimator, missing_name, if (using) " (in use)" else "")),
           p(advice$reason, " ", cite(advice$refs)),
+          if (!is.null(advice$plain)) p(class = "sem-plain", advice$plain),
           if (!is.null(advice$alternative)) p(class = "hint", advice$alternative)),
-        if (!using) actionButton(session$ns("use_recommended_btn"), "Use these settings", class = "btn-outline-primary")),
+        if (!using) actionButton(session$ns("use_recommended_btn"), "Apply", class = "btn-outline-primary")),
       finding_list(list(settings_conflict(rv$estimator, rv$missing_choice, rv$df, rv$ordinal_cols, rv$latent_vars))))
   })
   observeEvent(input$use_recommended_btn, {

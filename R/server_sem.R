@@ -8,12 +8,12 @@ server_sem <- function(id, rv) {
 
   output$sem_path_pred_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput(session$ns("sem_pred"), "What does the affecting?", choices = names(rv$latent_vars), multiple = TRUE)
+    selectInput(session$ns("sem_pred"), "Predictors", choices = names(rv$latent_vars), multiple = TRUE)
   })
 
   output$sem_path_out_ui <- renderUI({
     req(rv$latent_vars)
-    selectInput(session$ns("sem_out"), "What is affected?", choices = rev(names(rv$latent_vars)))
+    selectInput(session$ns("sem_out"), "Outcome", choices = rev(names(rv$latent_vars)))
   })
 
   # The path in words, before it becomes syntax.

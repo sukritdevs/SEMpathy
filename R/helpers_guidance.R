@@ -215,17 +215,16 @@ recommend_settings <- function(df, ordinal_cols, latent_vars) {
   if (length(ordinal)) {
     many <- all(vapply(df[ordinal], function(x) length(unique(x[!is.na(x)])) >= 5, logical(1)))
     return(list(estimator = "WLSMV", missing = "pairwise",
-      reason = sprintf(paste("%d of your %d items have a few ordered answer options, like 1 to 5. WLSMV treats them as",
-                             "ordered categories instead of assuming equal gaps between the options."), length(ordinal), length(items)),
-      alternative = if (many) paste("They all have five or more options, so treating them as continuous with MLR is also defensible.",
-                                    "To do that, set their level to Continuous on the Data page first."),
-      refs = c("flora_curran", if (many) "rhemtulla")))
+      reason = sprintf("%d of %d indicators are ordinal: DWLS on polychoric correlations with a mean-and-variance adjusted test.", length(ordinal), length(items)),
+      plain = "Answers like 1 to 5 are treated as ordered categories instead of assuming equal gaps between the options.",
+      alternative = if (many) "All have five or more categories, so MLR treating them as continuous is also defensible (set them to Continuous on the Data page).",
+      refs = c("muthen_1984", "flora_curran", if (many) "rhemtulla")))
   }
   any_missing <- anyNA(df[items])
   list(estimator = "MLR", missing = if (any_missing) "fiml" else "listwise",
-    reason = paste("Your items are continuous. MLR keeps its standard errors honest when answers are not perfectly bell-shaped.",
-      if (any_missing) "Some answers are missing, and FIML uses everyone's available answers instead of dropping people."
-      else "Nothing is missing, so listwise deletion drops nobody."),
+    reason = paste("Continuous indicators: ML with Huber-White standard errors and a Yuan-Bentler scaled test.",
+      if (any_missing) "FIML under MAR for the missing values." else "No missing values, so listwise deletion loses no cases."),
+    plain = "Robust standard errors stay trustworthy when answers are not bell-shaped.",
     alternative = NULL, refs = if (any_missing) "enders" else "rosseel")
 }
 
@@ -300,78 +299,77 @@ explain_fit <- function(fi, n = NA) {
       "Do not interpret the estimates yet. Look for weak items and for factors that overlap. Change the model only for reasons you can defend."))
 }
 
-# Problems in a fitted measurement model that fit indices do not show.
+# Problems in a fitted measurement model that global fit does not show.
 explain_measurement <- function(fit, labels = NULL) {
   p <- safe_estimates(fit)
   lv <- lavaan::lavNames(fit, "lv")
   load <- p[p$op == "=~" & !is.na(p$std.all), ]
   if (!nrow(load)) return(list())
   item <- function(x) display_variable_labels(x, labels)
-  describe <- function(d) paste0(item(d$rhs), " (", sprintf("%.2f", d$std.all), ")", collapse = ", ")
+  describe <- function(d) paste0(item(d$rhs), " (", num0(d$std.all, 2), ")", collapse = ", ")
   out <- list()
 
   impossible <- load[abs(load$std.all) > 1, ]
   neg_var <- p[p$op == "~~" & p$lhs == p$rhs & !is.na(p$est) & p$est < 0, ]
-  if (nrow(impossible) || nrow(neg_var)) out$heywood <- finding("attention",
-    "Some estimates are impossible values",
-    paste(c(if (nrow(impossible)) sprintf("Standardised loading above 1: %s.", describe(impossible)),
+  if (nrow(impossible) || nrow(neg_var)) out$heywood <- finding("attention", "Improper solution (Heywood case)",
+    paste(c(if (nrow(impossible)) sprintf("|\u03bb_std| > 1: %s.", describe(impossible)),
             if (nrow(neg_var)) sprintf("Negative variance: %s.", paste(item(neg_var$lhs), collapse = ", "))), collapse = " "),
-    "Do not interpret this model. Common causes are a small sample, too few items per factor, or two items that are nearly the same.")
+    "Do not interpret. Typical causes: small N, two-indicator factors, near-redundant items.",
+    plain = "Some estimates are impossible values, so the model is not trustworthy as it stands.")
 
-  # All-negative loadings only mean the factor points the other way; a mix is the problem.
   mixed <- load[load$std.all < 0 & load$lhs %in% load$lhs[load$std.all > 0], ]
-  if (nrow(mixed)) out$negative <- finding("attention", "Some items point the opposite way to the rest of their scale",
-    paste0(describe(mixed), "."), "They are probably worded in reverse. Reverse-code them on the Scales page, then refit.")
+  if (nrow(mixed)) out$negative <- finding("attention", "Negative loadings within a positively keyed factor",
+    paste0(describe(mixed), "."), "Likely reverse-keyed items: recode them on the Scales page and refit.",
+    plain = "These items point the opposite way to the rest of their scale.")
 
   weak <- load[abs(load$std.all) < .40, ]
-  if (nrow(weak)) out$weak <- finding("attention",
-    if (nrow(weak) == 1) "1 item is weakly related to its factor" else sprintf("%d items are weakly related to their factors", nrow(weak)),
-    paste0(describe(weak), ". A loading below .40 means the item mostly measures something else."),
-    "Reread the item's wording. Drop it only if its content supports that and the factor keeps at least three items.")
-  else out$loadings <- finding("ok", "Every item is clearly related to its factor",
-    sprintf("Standardised loadings run from %.2f to %.2f.", min(abs(load$std.all)), max(abs(load$std.all))))
+  if (nrow(weak)) out$weak <- finding("attention", sprintf("Low standardised loadings (|\u03bb| < .40): %d", nrow(weak)),
+    paste0(describe(weak), "."),
+    "Check item content; remove only on substantive grounds and keep three or more indicators per factor.",
+    plain = "These items are only weakly related to their factor: they mostly measure something else.")
+  else out$loadings <- finding("ok", sprintf("Standardised loadings %s to %s", num0(min(abs(load$std.all)), 2), num0(max(abs(load$std.all)), 2)),
+    plain = "Every item is clearly related to its factor.")
 
   high <- p[p$op == "~~" & p$lhs != p$rhs & p$lhs %in% lv & p$rhs %in% lv & !is.na(p$std.all) & abs(p$std.all) >= .85, ]
-  if (nrow(high)) out$overlap <- finding("attention", "Some factors are almost the same thing",
-    paste0(paste0(high$lhs, " and ", high$rhs, " correlate ", sprintf("%.2f", high$std.all), collapse = "; "), "."),
-    "Ask whether they are really different constructs. The Dimensionality tab compares keeping them apart with merging them.",
-    "henseler")
+  if (nrow(high)) out$overlap <- finding("attention", "Factor correlations \u2265 .85 (discriminant validity)",
+    paste0(paste0("\u03c8(", high$lhs, ", ", high$rhs, ") = ", num0(high$std.all, 2), collapse = "; "), "."),
+    "See the HTMT ratios below, or compare a model with the factors merged (Dimensionality tab).", c("henseler", "fornell"),
+    plain = "These constructs are almost the same thing in your data.")
   out
 }
 
 explain_paths <- function(fit, max_paths = 8) {
-  p <- safe_estimates(fit)
+  p <- tryCatch(lavaan::parameterEstimates(fit, standardized = TRUE), error = function(e) safe_estimates(fit))
   p <- p[p$op == "~" & !is.na(p$std.all), ]
   if (!nrow(p)) return(list())
   p <- p[order(-abs(p$std.all)), ]
   out <- lapply(seq_len(min(nrow(p), max_paths)), function(i) {
     row <- p[i, ]
-    pv <- if (is.na(row$pvalue)) "p not available" else if (row$pvalue < .001) "p < .001" else sprintf("p = %.3f", row$pvalue)
-    arrow <- sprintf("%s \u2192 %s", row$rhs, row$lhs)
-    if (is.na(row$pvalue) || row$pvalue >= .05) return(finding("info",
-      sprintf("%s: no clear effect (\u03b2 = %.2f, %s)", arrow, row$std.all, pv),
-      "The data are compatible with no effect. That is not evidence that there is none: the sample may be too small to tell.", tag = "Unclear"))
-    up <- row$std.all > 0
-    finding("ok", sprintf("%s: %s (\u03b2 = %.2f, %s)", arrow,
-                          if (up) "higher goes with higher" else "higher goes with lower", row$std.all, pv),
-      sprintf("Someone one standard deviation higher on %s is predicted to be %.2f SD %s on %s%s.",
-              row$rhs, abs(row$std.all), if (up) "higher" else "lower", row$lhs,
-              if (sum(p$lhs == row$lhs) > 1) ", comparing people who are alike on its other predictors" else ""), tag = "Clear")
+    sig <- !is.na(row$pvalue) && row$pvalue < .05
+    others <- sum(p$lhs == row$lhs) > 1
+    finding(if (sig) "ok" else "info",
+      sprintf("%s \u2192 %s: \u03b2 = %s, %s", row$rhs, row$lhs, num0(row$std.all, 2), pval(row$pvalue)),
+      sprintf("b = %s, SE = %s%s", num(row$est, 3), num(row$se, 3),
+              if (!is.null(row$ci.lower) && !is.na(row$ci.lower)) paste0(", 95% CI ", ci(row$ci.lower, row$ci.upper, 3)) else ""),
+      plain = if (sig) sprintf("Someone one standard deviation higher on %s is predicted to be %s SD %s on %s%s.", row$rhs,
+                               num0(abs(row$std.all), 2), if (row$std.all > 0) "higher" else "lower", row$lhs,
+                               if (others) ", holding its other predictors constant" else "")
+              else "Not distinguishable from zero in this sample. That is not evidence of no effect.",
+      tag = if (sig) "Sig." else "n.s.")
   })
-  if (nrow(p) > max_paths) out <- c(out, list(finding("info",
-    sprintf("The %d weakest paths are in the table only", nrow(p) - max_paths))))
+  if (nrow(p) > max_paths) out <- c(out, list(finding("info", sprintf("%d further paths in the table", nrow(p) - max_paths))))
   loose <- unconnected_factors(fit)
-  if (length(loose)) out <- c(out, list(finding("attention",
-    sprintf("%s %s not connected to anything", paste(loose, collapse = " and "), if (length(loose) == 1) "is" else "are"),
-    "The model then assumes it has no link of its own with the outcomes, which can distort the other paths.",
-    "Add a path or a correlation for it, or leave its scale out of the measurement model.")))
+  if (length(loose)) out <- c(out, list(finding("attention", sprintf("Factor without structural paths: %s", paste(loose, collapse = ", ")),
+    "It enters only through its covariances with exogenous factors, which constrains its relation to the outcomes to run through the predictors.",
+    "Add a path or covariance, or drop it from the measurement model.",
+    plain = "This construct is in the model but connected to nothing, which can distort the other paths.")))
   r2 <- tryCatch(lavaan::lavInspect(fit, "rsquare"), error = function(e) NULL)
   r2 <- r2[intersect(names(r2), unique(p$lhs))]
-  if (length(r2)) out <- c(out, list(finding("info", "How much is explained",
-    paste0("Share of variation accounted for by its predictors: ",
-           paste(sprintf("%s %.0f%%", names(r2), 100 * r2), collapse = ", "), "."))))
-  c(out, list(finding("info", "The arrows are your hypothesis, not a result",
-    "If everyone was measured once, the data cannot tell you which way an effect runs.", refs = "maxwell")))
+  if (length(r2)) out <- c(out, list(finding("info", paste0("R\u00b2: ", paste(sprintf("%s = %s", names(r2), num0(r2, 2)), collapse = ", ")),
+    plain = "The share of each outcome's variation that its predictors account for.")))
+  c(out, list(finding("info", "Directionality is assumed, not tested",
+    "With cross-sectional data the direction of each path is a specification choice.", refs = "maxwell",
+    plain = "If everyone was measured once, the data cannot tell you which way an effect runs.")))
 }
 
 # Factors that take part in no regression, although others are predicted.
@@ -385,7 +383,7 @@ unconnected_factors <- function(fit) {
   setdiff(lv, c(p$lhs[p$op == "~"], p$rhs[p$op == "~"], higher$lhs, higher$rhs, p$lhs[linked], p$rhs[linked]))
 }
 
-# "ind1", "ind2_1" and "ind_serial3" in words, from the chains they were built from.
+# "ind1", "ind2_1" and "ind_serial3" as the chains they were built from.
 effect_name <- function(effect, med_paths) {
   number <- as.integer(regmatches(effect, regexpr("[0-9]+", effect)))
   if (!length(number) || number > length(med_paths)) return(effect)
@@ -397,7 +395,7 @@ effect_name <- function(effect, med_paths) {
     parallel = {
       j <- suppressWarnings(as.integer(sub(".*_", "", effect)))
       if (grepl("^ind[0-9]+_[0-9]+$", effect) && j <= length(chain$ms)) arrow(chain$x, chain$ms[j], chain$y)
-      else sprintf("%s (all mediators together)", arrow(chain$x, chain$y))
+      else sprintf("%s (total indirect)", arrow(chain$x, chain$y))
     }, effect)
 }
 
@@ -428,24 +426,25 @@ explain_mediation <- function(result, med_paths = list()) {
     "Data from one occasion can show a pattern consistent with mediation. They cannot show that it happened.", refs = "maxwell")))
 }
 
-# The headline of a latent moderation: is there an interaction, and how big is it?
+# The interaction term of a latent moderation.
 explain_interaction <- function(result) {
   params <- tryCatch(extract_modsem_params(result$fit), error = function(e) NULL)
   if (is.null(params)) return(list())
   row <- params[params$lhs == result$y & params$op == "~" & params$rhs %in% interaction_terms(result$x, result$z), ]
-  if (!nrow(row)) return(list(finding("attention", "The interaction could not be found in the results",
-    "Open the full output below to look for it.")))
+  if (!nrow(row)) return(list(finding("attention", "Interaction term not found in the estimates",
+    "See the full modsem output.")))
   row <- row[1, ]
-  std <- if (!is.null(row$std.all) && !is.na(row$std.all)) sprintf(" (standardised %.2f)", row$std.all) else ""
-  pv <- row$pvalue %||% NA
-  p_text <- if (is.na(pv)) "p not available" else if (pv < .001) "p < .001" else sprintf("p = %.3f", pv)
-  clear <- !is.na(pv) && pv < .05
-  list(finding(if (clear) "ok" else "info",
-    sprintf("%s %s the effect of %s on %s", result$z, if (clear) "changes" else "does not clearly change", result$x, result$y),
-    sprintf("Interaction estimate %.3f%s, %s.", row$est, std, p_text),
-    if (clear) "Use the simple slopes below to say how the effect differs." else
-      "The data are compatible with one effect for everyone. That is not evidence of no moderation: interactions need large samples.",
-    refs = "klein", tag = if (clear) "Clear" else "Unclear"))
+  sig <- !is.na(row$pvalue %||% NA) && row$pvalue < .05
+  std_tab <- tryCatch(modsem::standardized_estimates(result$fit), error = function(e) NULL)
+  std_est <- if (is.data.frame(std_tab)) std_tab$est[std_tab$lhs == result$y & std_tab$op == "~" & std_tab$rhs %in% interaction_terms(result$x, result$z)] else numeric(0)
+  std <- if (length(std_est)) paste0(", standardised ", num0(std_est[1], 2)) else ""
+  list(finding(if (sig) "ok" else "info",
+    sprintf("%s \u00d7 %s \u2192 %s: %s = %s%s, %s", result$x, result$z, result$y, "\u03b3", num(row$est, 3), std, pval(row$pvalue %||% NA)),
+    if (!is.null(row$se) && !is.na(row$se)) sprintf("SE = %s, method %s", num(row$se, 3), toupper(result$method %||% "")),
+    if (sig) "Probe with simple slopes and the Johnson-Neyman interval." else NULL, refs = "klein",
+    plain = if (sig) sprintf("%s changes the effect of %s on %s.", result$z, result$x, result$y)
+            else "There is no clear sign that the effect depends on the moderator; interactions need large samples.",
+    tag = if (sig) "Sig." else "n.s."))
 }
 
 explain_slopes <- function(slopes) {

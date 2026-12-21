@@ -175,7 +175,25 @@ table.dataTable tbody td { font-variant-numeric: tabular-nums; }
 .sem-guide-body { font-size: 13.5px; padding-top: 8px; }
 .sem-guide-body > :last-child { margin-bottom: 2px; }
 .sem-guide-refs, .sem-finding-refs { color: var(--sem-muted); font-size: 13px; }
-.hide-guides .sem-guide { display: none; }
+.hide-guides .sem-guide, .hide-guides .sem-plain, .hide-guides .sem-plain-block, .hide-guides .sem-try { display: none !important; }
+.sem-plain { color: var(--sem-muted); font-size: 13px; font-style: italic; }
+p.sem-plain::before { content: ""; }
+.sem-switch { align-items: center; background: none; border: 0; color: var(--sem-ink); display: inline-flex; font-size: 13px; gap: 8px; padding: 4px 0; }
+.sem-switch-track { background: var(--sem-line-strong); border-radius: 99px; display: inline-block; height: 18px; position: relative; transition: background .15s; width: 32px; }
+.sem-switch-track::after { background: #fff; border-radius: 50%; content: ""; height: 14px; left: 2px; position: absolute; top: 2px; transition: transform .15s; width: 14px; }
+.sem-switch[aria-checked="true"] .sem-switch-track { background: var(--sem-brand); }
+.sem-switch[aria-checked="true"] .sem-switch-track::after { transform: translateX(14px); }
+.sem-apa { align-items: baseline; background: var(--sem-canvas); border: 1px solid var(--sem-line); border-radius: 4px; display: flex; gap: 10px; margin: 10px 0; padding: 8px 12px; }
+.sem-apa code { color: var(--sem-ink); flex: 1; font-family: var(--sem-font-mono); font-size: 12.5px; white-space: normal; }
+.sem-apa-label { color: var(--sem-muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.sem-methods-part { border-bottom: 1px solid var(--sem-line); font-size: 13px !important; font-family: var(--sem-font-body) !important; letter-spacing: .08em; margin: 22px 0 4px !important; padding-bottom: 4px; text-transform: uppercase; }
+.sem-methods-card h3 { font-family: var(--sem-font-display); font-size: 16px; margin: 16px 0 4px; }
+.sem-methods-card p { max-width: 80ch; }
+.sem-reference-list { font-size: 13.5px; list-style: none; padding: 0; }
+.sem-reference-list li { margin-bottom: 8px; padding-left: 2em; text-indent: -2em; }
+.sem-apa-ref a { overflow-wrap: anywhere; }
+.sem-param-table td, .sem-param-table th { font-variant-numeric: tabular-nums; }
+.sem-fit-headline { font-weight: 600; }
 
 .sem-findings { margin: 14px 0; }
 .sem-findings ul { list-style: none; margin: 0; padding: 0; }
@@ -317,7 +335,7 @@ table.dataTable tbody td { font-variant-numeric: tabular-nums; }
 .sem-term dt { font-size: 15px; font-weight: 600; }
 .sem-term dd { margin: 0; }
 .sem-term p { margin: 2px 0; }
-.sem-term-formal { color: var(--sem-muted); }
+.sem-term-formal { color: var(--sem-ink); }
 .sem-learn-path { padding-left: 20px; }
 .sem-learn-path p, .sem-reading { color: var(--sem-muted); font-size: 13.5px; }
 .sem-reading { padding-left: 18px; }
