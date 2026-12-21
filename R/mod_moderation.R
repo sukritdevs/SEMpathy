@@ -14,8 +14,8 @@ MODSEM_METHOD_CHOICES <- list(
 moderationUI <- function(id) {
   ns <- NS(id)
   tagList(
-    step_intro("STEP 5 · MODERATION (OPTIONAL)", "When is the effect stronger or weaker?",
-      "Moderation asks whether the effect of X on Y depends on Z. Skip this step if none of your hypotheses say so."),
+    step_intro("STEP 5 · MODERATION (OPTIONAL)", "Latent moderation",
+      "Latent interactions with modsem (LMS, QML and product-indicator methods), simple slopes and Johnson-Neyman intervals."),
     uiOutput(ns("mod_stale_ui")),
     tabsetPanel(type = "pills", id = ns("mod_mode_tabs"),
 
@@ -82,7 +82,7 @@ moderationUI <- function(id) {
         div(class = "sem-rail-layout is-left",
           tags$aside(class = "sem-rail",
             div(class = "sem-card",
-              h2("Choose the paths"),
+              h2("Paths"),
               radioButtons(ns("mp_mode"), "Where the paths come from",
                 choices = c("My mediation chains" = "mediation", "Pick them here" = "manual"), selected = "mediation"),
               conditionalPanel(sprintf("input['%s'] == 'manual'", ns("mp_mode")),
@@ -96,7 +96,7 @@ moderationUI <- function(id) {
               uiOutput(ns("multipath_paths_preview_ui"))),
             when_flag("has_multipath",
               div(class = "sem-card",
-                h2("Does W change each effect?"),
+                h2("Moderated paths"),
                 DTOutput(ns("multipath_table")),
                 p(class = "hint", "The more paths you test, the likelier it is that one is significant by chance. Say how many you tested.")),
               uiOutput(ns("multipath_slopes_panel_ui")))

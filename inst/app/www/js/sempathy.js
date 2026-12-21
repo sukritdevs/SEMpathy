@@ -24,17 +24,23 @@
     openProjects: function () { send("open_projects_modal", Date.now()); },
     quickSave: function () { send("quick_save", Date.now()); },
     toggleSidebar: function () { sidebar()?.classList.toggle("is-open"); },
-    toggleGuides: function () { setGuides(document.body.classList.contains("hide-guides")); }
+    toggleGuides: function () { setGuides(document.body.classList.contains("hide-guides")); },
+    copyFrom: function (id) {
+      var el = document.getElementById(id);
+      if (el && navigator.clipboard) navigator.clipboard.writeText(el.innerText);
+    },
+    copy: function (button) {
+      var text = button.getAttribute("data-copy") || "";
+      var done = function () { button.textContent = "Copied"; setTimeout(function () { button.textContent = "Copy"; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    }
   };
 
   function setGuides(show) {
     document.body.classList.toggle("hide-guides", !show);
     store("sempathy_guides", show ? "on" : "off");
     var button = document.getElementById("sem-guides-toggle");
-    if (button) {
-      button.textContent = show ? "Hide explanations" : "Show explanations";
-      button.setAttribute("aria-pressed", String(show));
-    }
+    if (button) button.setAttribute("aria-checked", String(show));
   }
 
   function clientId() {

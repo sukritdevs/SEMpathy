@@ -4,8 +4,8 @@ NULL
 semUI <- function(id) {
   ns <- NS(id)
   tagList(
-    step_intro("STEP 4 · STRUCTURAL MODEL", "How do your constructs affect each other?",
-      "Turn each hypothesis into an arrow, then see how strong it is and how sure you can be."),
+    step_intro("STEP 4 · STRUCTURAL MODEL", "Structural equation model",
+      "Regressions among latent variables, indirect effects, nested model comparison and multi-group invariance."),
     uiOutput(ns("sem_stale_ui")),
     tabsetPanel(id = ns("sem_subtabs"), type = "pills",
 
@@ -121,7 +121,7 @@ semUI <- function(id) {
         unless_flag("has_sem", empty_state("Fit a structural model first", "Then you can test whether it holds in each group.", motif = FALSE)),
         when_flag("has_sem",
           div(class = "sem-card sem-invariance-card",
-            h2("Do the paths hold in every group?"),
+            h2("Multi-group invariance"),
             div(class = "sem-inline-form",
               selectInput(ns("sem_inv_group_var"), "Column with the groups", choices = character(0)),
               radioButtons(ns("sem_inv_type"), "Model to test",

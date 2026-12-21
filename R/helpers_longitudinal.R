@@ -247,16 +247,19 @@ DSEM_PRESETS <- list(
   full = list(label = "Everything", fix_dynamics = FALSE, fix_inno_vars = FALSE,
               text = "Also lets people differ in how much they fluctuate. Slowest; needs long series to converge.")
 )
-DSEM_RUNS <- list(quick = list(label = "Quick look", chains = 2, iter = 1000),
-                  report = list(label = "For your report", chains = 4, iter = 4000))
+DSEM_RUNS <- list(quick = list(label = "2 chains \u00d7 1,000", chains = 2, iter = 1000),
+                  report = list(label = "4 chains \u00d7 4,000", chains = 4, iter = 4000))
 
 # Everything the background job needs, as plain values.
+# `run` is a key of DSEM_RUNS, or list(chains, iter) for a custom length.
 dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick") {
-  stopifnot(preset %in% names(DSEM_PRESETS), run %in% names(DSEM_RUNS), length(vars) >= 1)
+  stopifnot(preset %in% names(DSEM_PRESETS), length(vars) >= 1)
+  length_of_run <- if (is.list(run)) run else DSEM_RUNS[[run]]
+  stopifnot(!is.null(length_of_run), length_of_run$chains >= 2, length_of_run$iter >= 200)
   data <- df[, c(id, time, vars)]
   names(data)[1:2] <- c("id", "time")
   data <- data[order(data$id, data$time), ]
-  c(list(data = data, vars = vars, preset = preset), DSEM_RUNS[[run]][c("chains", "iter")])
+  c(list(data = data, vars = vars, preset = preset), length_of_run[c("chains", "iter")])
 }
 
 # Runs in a separate R process (callr), so the app stays usable and the run can be cancelled.
