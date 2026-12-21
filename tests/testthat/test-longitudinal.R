@@ -32,7 +32,7 @@ test_that("a questionnaire answered on a 1 to 5 scale is not mistaken for diary 
 
 test_that("Data readiness points longitudinal data to the right page", {
   out <- data_readiness(load_example("diary")$df)
-  expect_match(out$longitudinal$title, "diary data")
+  expect_match(out$longitudinal$title, "Intensive longitudinal")
   expect_equal(next_step(list(df = panel(), latent_vars = list(), specs = list(), decision_log = list()))$page, "tab_longitudinal")
 })
 
@@ -114,13 +114,13 @@ test_that("mlts parameter names become plain effects, in the right direction", {
 
 test_that("explain_dsem() refuses to read an unconverged run", {
   ok <- explain_dsem(fake_dsem())
-  expect_match(ok[[1]]$title, "converged")
-  expect_true(any(grepl("Spill-over rumination", vapply(ok, `[[`, "", "title"))))
+  expect_match(ok[[1]]$title, "Converged")
+  expect_true(any(grepl("Cross-lag rumination", vapply(ok, `[[`, "", "title"))))
   bad <- explain_dsem(fake_dsem(rhat = 1.05, ess = 40, divergent = 3))
   expect_equal(bad[[1]]$status, "attention")
   expect_match(bad[[1]]$detail, "3 divergent")
   # Before convergence no effect is tagged clear or unclear.
-  expect_false(any(vapply(bad, function(f) identical(f$tag, "Clear") || identical(f$tag, "Unclear"), NA)))
+  expect_false(any(vapply(bad, function(f) !is.null(f$tag), NA)))
   expect_match(bad[[length(bad)]]$title, "provisional")
 })
 
@@ -154,7 +154,7 @@ test_that("the latent network matches the CFA when nothing is pruned, and prunes
   pruned <- latent_network(fit, d, scales, unlist(scales))
   expect_match(pruned$method, "pruned")
   expect_equal(pruned$matrix["Support", "Stress"], 0)          # their link runs through wellbeing
-  expect_match(paste(vapply(explain_latent_network(pruned), `[[`, "", "title"), collapse = " "), "no link")
+  expect_match(paste(vapply(explain_latent_network(pruned), `[[`, "", "title"), collapse = " "), "Pruned to zero")
 })
 
 # ── The page itself ───────────────────────────────────────────────────────────

@@ -24,7 +24,7 @@ test_that("a student can go from practice data to a fitted structural model with
   expect_match(text_of(app, "#scales-reliability_results_ui"), "Wellbeing")
 
   go(app, "tab_cfa")
-  expect_match(text_of(app, "#cfa-settings_advice_ui"), "recommended settings")
+  expect_match(text_of(app, "#cfa-settings_advice_ui"), "Recommended: WLSMV")
   app$run_js("document.querySelector('a[data-value=\"cfa_joint\"]').click()")
   click(app, "cfa-fit_joint_btn")
   expect_match(text_of(app, "#cfa-joint_fit_ui"), "Good fit")
@@ -33,12 +33,12 @@ test_that("a student can go from practice data to a fitted structural model with
   go(app, "tab_sem")
   app$set_inputs(`sem-sem_paths` = "Efficacy ~ Support\nWellbeing ~ Support + Efficacy + Stress")
   click(app, "sem-fit_sem_btn")
-  expect_match(text_of(app, "#sem-sem_findings_ui"), "Support \u2192 Efficacy")
+  expect_match(text_of(app, "#sem-sem_findings_ui"), "Support \u2192 Efficacy: \u03b2")
   expect_equal(errors_on_screen(app), "")
 
   go(app, "tab_home")
   app$run_js("document.querySelector('.sem-answer-key').open = true")
-  expect_match(text_of(app, ".sem-answer-key"), "Planted")
+  expect_match(text_of(app, ".sem-answer-key"), "Population")
   go(app, "tab_trail")
   expect_match(text_of(app, "#trail-decision_list_ui"), "Structural model")
   for (page in c("tab_data", "tab_moderation", "tab_export", "tab_learn")) {

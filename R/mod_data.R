@@ -4,14 +4,14 @@ NULL
 dataUI <- function(id) {
   ns <- NS(id)
   tagList(
-    step_intro("STEP 1 · DATA", "Bring in your data",
-      "One row per person, one column per question. SEMpathy checks the file and tells you what needs attention."),
+    step_intro("STEP 1 · DATA", "Data",
+      "Import, screening and measurement levels."),
     # Open until there is data, then folded away (sempathy.js reads data-open-unless).
     tags$details(class = "sem-load", open = NA, `data-open-unless` = "has_data",
       tags$summary("Load a different dataset"),
       div(class = "sem-two-doors",
       div(class = "sem-card",
-        h2("Use your own file"),
+        h2("Import a data file"),
         fileInput(ns("file_upload"), "CSV or Excel file", accept = c(".csv", ".xlsx", ".xls"), width = "100%"),
         tags$details(class = "sem-inline-details",
           tags$summary("Continue from a saved session file"),
@@ -20,20 +20,20 @@ dataUI <- function(id) {
           checkboxInput(ns("restore_include_data"), "Use the data stored in the file", TRUE))
       ),
       div(class = "sem-card",
-        h2("Or practise first"),
-        p(class = "hint", "Simulated data with a known answer, so you can check your own work at the end."),
+        h2("Example datasets"),
+        p(class = "hint", "Simulated with known population values: for teaching, or for checking the pipeline."),
         div(class = "sem-example-list", lapply(names(EXAMPLES), function(key) example_button(key)))
       )
     )),
     when_flag("has_data",
       div(class = "sem-card",
-        h2("Is this data ready?"),
+        h2("Data screening"),
         uiOutput(ns("data_summary_ui")),
         uiOutput(ns("data_readiness_ui"))),
       div(class = "sem-card data-dictionary-card",
         div(class = "sem-card-heading",
-          div(h2("Check how each column was read"),
-            p(class = "hint", "The level decides which statistics are used later. Click rows to select them (Shift-click for a range), then set their level. Double-click a label to make it readable.")),
+          div(h2("Variables and measurement levels"),
+            p(class = "hint", "Ordinal and binary variables are passed to lavaan as ordered. Select rows (Shift-click for a range) to set levels; double-click a label to rename it.")),
           div(class = "ordinal-actions",
             selectInput(ns("bulk_level_choice"), "Set level to",
                         choices = c("Continuous" = "continuous", "Binary" = "binary",
@@ -53,7 +53,7 @@ dataUI <- function(id) {
           refs = "rhemtulla")
       ),
       tags$details(class = "sem-card data-preview-card",
-        tags$summary("Look at the first 50 rows"),
+        tags$summary("Preview (first 50 rows)"),
         DTOutput(ns("data_preview")))
     )
   )

@@ -4,8 +4,8 @@ NULL
 scalesUI <- function(id) {
   ns <- NS(id)
   tagList(
-    step_intro("STEP 2 · SCALES", "Which questions belong together?",
-      "A scale is a set of questions that measure one thing. Check the groups SEMpathy found, confirm them, then see how consistent they are."),
+    step_intro("STEP 2 · SCALES", "Scales and reliability",
+      "Indicator sets, reverse keying, internal consistency, composite scores and descriptives."),
     tabsetPanel(id = ns("scales_tabs"), type = "pills",
 
       tabPanel("Scales and reliability", value = "tab_scales_main",
@@ -13,11 +13,11 @@ scalesUI <- function(id) {
           div(class = "sem-rail-main",
             uiOutput(ns("reverse_coding_ui")),
             div(class = "sem-card scale-config-card",
-              h2("Scales found in your data"),
-              p(class = "hint", "Columns that share a name, such as SUP1 to SUP4, are grouped. Open a scale to rename it or remove items."),
+              h2("Indicator sets"),
+              p(class = "hint", "Grouped by column-name prefix (SUP1 to SUP4). Open a set to rename it or drop indicators."),
               uiOutput(ns("lv_accordion_ui")),
               tags$details(class = "sem-inline-details",
-                tags$summary("Add a scale that was not found"),
+                tags$summary("Define a scale manually"),
                 p(class = "hint", "Use this when the questions of a scale do not share a name."),
                 textInput(ns("custom_lv_name"), "Name of the scale", placeholder = "e.g. Depression"),
                 uiOutput(ns("custom_lv_items_ui")),
@@ -33,17 +33,18 @@ scalesUI <- function(id) {
               actionButton(ns("confirm_scales_btn"), "Confirm scales", class = "btn-primary btn-block")),
             when_flag("has_scales",
               div(class = "sem-card",
-                h2("Check reliability"),
+                h2("Reliability"),
                 radioButtons(ns("reliability_type"), "Coefficient",
-                  choices = c("Both" = "both", "Omega" = "omega", "Alpha" = "alpha"), selected = "both", inline = TRUE),
+                  choices = c("\u03b1 and \u03c9" = "both", "\u03c9" = "omega", "\u03b1" = "alpha"), selected = "both", inline = TRUE),
                 actionButton(ns("calc_reliability_btn"), "Calculate reliability", class = "btn-outline-primary btn-block"),
                 tags$hr(),
                 p(class = "hint", "Optional, for other software or simple analyses:"),
-                actionButton(ns("goto_totals_btn"), "Compute scale scores", class = "btn-link"))),
-            guide("What makes a good scale?",
-              p("Its questions ask about one thing, in different words. Three is the practical minimum, because with fewer the model cannot be tested on its own."),
-              p("Reliability near .70 is often called acceptable, but a very high value can also mean the questions are near copies of each other."),
-              refs = "mcneish")
+                actionButton(ns("goto_totals_btn"), "Compute composite scores", class = "btn-link"))),
+            guide("Indicators and reliability",
+              p("At least three indicators per factor keep a single-factor model over-identified. \u03b1 assumes equal loadings ",
+                cite("cronbach", "mcneish", end = ";"), " \u03c9 does not ", cite("raykov_1997", "hayes_coutts", end = "."),
+                " Very high values can signal redundant item content rather than better measurement."),
+              p(class = "sem-plain", "A good scale asks about one thing in different words."))
           )
         )
       ),

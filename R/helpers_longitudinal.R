@@ -173,48 +173,44 @@ panel_stability <- function(fit, series) {
 }
 
 explain_panel <- function(res) {
-  if (!is_lav(res$riclpm)) return(list(finding("attention", "The RI-CLPM could not be fitted",
-    res$riclpm$error %||% "", "Check that each measure has values at every wave, and that the waves are in order.")))
+  if (!is_lav(res$riclpm)) return(list(finding("attention", "RI-CLPM could not be estimated", res$riclpm$error %||% "",
+    "Check that every wave is present and ordered.")))
+  if (!isTRUE(lavaan::lavInspect(res$riclpm, "converged"))) return(list(finding("attention", "RI-CLPM did not converge",
+    action = "Try fewer measures or time-varying lagged effects.")))
   out <- list()
-  converged <- isTRUE(lavaan::lavInspect(res$riclpm, "converged"))
-  if (!converged) return(list(finding("attention", "The RI-CLPM did not settle on an answer",
-    "Nothing from it can be interpreted.", "Try fewer measures, or allow different effects at each wave.")))
   stable <- panel_stability(res$riclpm, res$series)
-  if (length(stable) && !anyNA(stable)) out$stable <- finding("info", "Part of each measure is a stable difference between people",
-    paste0(paste(sprintf("%s: %.0f%%", names(stable), 100 * stable), collapse = "; "),
-           " of the variance at the first wave. The classic CLPM mixes this stable part into its cross-lagged effects."),
-    refs = "hamaker_riclpm")
+  if (length(stable) && !anyNA(stable)) out$stable <- finding("info",
+    paste0("Between-person (random-intercept) share of variance at wave 1: ",
+           paste(sprintf("%s %.0f%%", names(stable), 100 * stable), collapse = ", ")),
+    "The CLPM confounds this stable component with the lagged effects.", refs = "hamaker_riclpm",
+    plain = "Part of each measure is a stable difference between people rather than change over time.")
   ri <- panel_effects(res$riclpm, res$series)
   cl <- panel_effects(res$clpm, res$series)
-  for (i in which(ri$Kind == "Spill-over")) {
+  for (i in which(ri$Kind == "Cross-lagged")) {
     row <- ri[i, ]
     other <- if (!is.null(cl)) cl[cl$From == row$From & cl$To == row$To, ] else NULL
-    clear <- !is.na(row$p) && row$p < .05
-    clpm_clear <- !is.null(other) && nrow(other) && !is.na(other$p) && other$p < .05
-    clpm_note <- if (is.null(other) || !nrow(other)) ""
-      else if (clpm_clear && !clear) sprintf(paste(" The classic CLPM would have reported an effect here (\u03b2 = %.2f, p %s).",
-                                                   "It came from stable differences between people, not from change within them."),
-                                             other$Beta, if (other$p < .001) "< .001" else sprintf("= %.3f", other$p))
-      else sprintf(" The classic CLPM says %.2f.", other$Beta)
-    out[[paste(row$From, row$To)]] <- finding(if (clear) "ok" else "info",
-      sprintf("%s \u2192 %s: %s (\u03b2 = %.2f%s)", row$From, row$To,
-              if (clear) "a within-person effect" else "no clear within-person effect", row$Beta,
-              if (is.na(row$p)) "" else if (row$p < .001) ", p < .001" else sprintf(", p = %.3f", row$p)),
-      paste0(if (clear) paste0("When someone is higher than usual on ", row$From, ", they tend to be ", if (row$Beta > 0) "higher" else "lower",
-                               " than usual on ", row$To, " at the next wave.")
-             else paste0("Being higher than usual on ", row$From, " does not clearly change ", row$To, " at the next wave."),
-             clpm_note),
-      tag = if (clear) "Clear" else "Unclear")
+    sig <- !is.na(row$p) && row$p < .05
+    clpm_sig <- !is.null(other) && nrow(other) && !is.na(other$p) && other$p < .05
+    out[[paste(row$From, row$To)]] <- finding(if (sig) "ok" else "info",
+      sprintf("Within-person cross-lagged %s → %s: β = %s, %s", row$From, row$To, num0(row$Beta, 2), pval(row$p)),
+      if (!is.null(other) && nrow(other)) sprintf("CLPM estimate: β = %s, %s.%s", num0(other$Beta, 2), pval(other$p),
+        if (clpm_sig && !sig) " The CLPM effect reflects stable between-person differences." else "") else NULL,
+      plain = paste0(if (sig) sprintf("When someone is higher than usual on %s, they tend to be %s than usual on %s at the next wave.",
+                                      row$From, if (row$Beta > 0) "higher" else "lower", row$To)
+                     else sprintf("Being higher than usual on %s does not clearly change %s at the next wave.", row$From, row$To),
+                     if (clpm_sig && !sig) " The classic CLPM would have reported an effect here." else ""),
+      tag = if (sig) "Sig." else "n.s.")
   }
   if (!is.null(res$comparison)) {
-    pval <- utils::tail(res$comparison[["Pr(>Chisq)"]], 1)
-    if (!is.na(pval)) out$compare <- finding(if (pval < .05) "ok" else "info",
-      if (pval < .05) "Separating stable differences fits clearly better" else "The two models fit about equally well",
-      sprintf("Chi-square difference test, p %s. The test is conservative here, because variances cannot be negative.",
-              if (pval < .001) "< .001" else sprintf("= %.3f", pval)))
+    cmp <- res$comparison
+    d <- utils::tail(cmp[["Chisq diff"]], 1); ddf <- utils::tail(cmp[["Df diff"]], 1); pv <- utils::tail(cmp[["Pr(>Chisq)"]], 1)
+    if (!is.na(pv)) out$compare <- finding(if (pv < .05) "ok" else "info",
+      sprintf("RI-CLPM vs CLPM: Δχ²(%d) = %s, %s", as.integer(ddf), num(d), pval(pv)),
+      "Scaled difference test; conservative because the random-intercept variances lie on the boundary under H0.", refs = "satorra_bentler",
+      plain = if (pv < .05) "Separating stable differences between people fits clearly better." else "The two models fit about equally well.")
   }
-  c(out, list(finding("info", "Waves are not hours",
-    sprintf("These effects describe change over the interval between your waves. A different interval can give different effects."))))
+  c(out, list(finding("info", "Effects are specific to the measurement interval",
+    plain = "These effects describe change over the time between your waves; a different interval can give different effects.")))
 }
 
 # ── Panel data: networks (psychonetrics) ──────────────────────────────────────
@@ -321,36 +317,33 @@ dsem_convergence <- function(result) {
 
 explain_dsem <- function(result) {
   conv <- dsem_convergence(result)
-  out <- list(if (conv$ok) finding("ok", "The sampler converged",
-      sprintf("Largest Rhat %.3f, smallest effective sample size %.0f, no divergent transitions.", conv$rhat, conv$ess))
-    else finding("attention", "The sampler has not converged: do not report these numbers yet",
-      sprintf("Largest Rhat %.3f (should be below 1.01); smallest effective sample size %.0f (should be at least %d)%s.",
-              conv$rhat, conv$ess, 100 * result$chains,
-              if (isTRUE(result$divergent > 0)) sprintf("; %d divergent transitions", result$divergent) else ""),
-      if (result$preset == "means") "Run it longer: choose \u201cFor your report\u201d."
-      else "Let fewer things differ between people (\u201cUsual levels only\u201d), or run it longer."))
-  # Unconverged chains disagree, so no effect is called clear or unclear: the numbers stay
-  # in the table, marked provisional, and nothing here invites reading them.
-  if (!conv$ok) return(c(out, list(finding("info", "The estimates in the table are provisional",
-    "They may change a lot once the sampler has converged."))))
+  diag_text <- sprintf("max R\u0302 = %s, min bulk ESS = %s, %s divergent transitions (%d chains \u00d7 %s iterations).",
+    num(conv$rhat, 3), format(round(conv$ess)), format(result$divergent %||% NA), result$chains, format(result$iter, big.mark = ","))
+  out <- list(if (conv$ok) finding("ok", "Converged", diag_text, plain = "The sampler did its job, so the estimates can be read.")
+    else finding("attention", "Not converged: do not interpret", paste0(diag_text, " Required: R\u0302 < 1.01, ESS \u2265 100 per chain, no divergences."),
+      if (result$preset == "means") "Increase the number of iterations." else "Reduce the random effects (random intercepts only) or increase the number of iterations.",
+      c("vehtari_rhat", "gelman_rubin"),
+      plain = "The chains disagree, so the numbers may still change a lot."))
+  if (!conv$ok) return(c(out, list(finding("info", "Estimates in the table are provisional"))))
   effects <- dsem_effects(result)
-  lagged <- effects[grepl("^(Carry|Spill)", effects$Effect), ]
+  lagged <- effects[grepl("^(Autoregression|Cross-lag)", effects$Effect), ]
   for (i in seq_len(nrow(lagged))) {
     row <- lagged[i, ]
-    clear <- row$Lower > 0 || row$Upper < 0
-    carry <- startsWith(row$Effect, "Carry")
-    out[[row$Effect]] <- finding(if (clear) "ok" else "info",
-      sprintf("%s: %.2f, 95%% interval %.2f to %.2f", row$Effect, row$Estimate, row$Lower, row$Upper),
-      if (carry) "How much of today's deviation from a person's usual level is still there at the next measurement."
-      else "How a deviation in the first measure predicts a deviation in the second at the next measurement, in the same person.",
-      tag = if (clear) "Clear" else "Unclear")
+    excludes <- row$Lower > 0 || row$Upper < 0
+    auto <- startsWith(row$Effect, "Autoregression")
+    out[[row$Effect]] <- finding(if (excludes) "ok" else "info",
+      sprintf("%s (%s): %s, 95%% CrI %s", row$Effect, row$Param, num(row$Estimate, 3), ci(row$Lower, row$Upper, 3)),
+      sprintf("Posterior SD = %s", num(row$SD, 3)),
+      plain = if (auto) "How much of a deviation from a person's usual level is still there at the next measurement (inertia)."
+              else "How a deviation in one measure predicts a deviation in the other at the next measurement, within the same person.",
+      tag = if (excludes) "CrI \u2260 0" else "CrI \u220b 0")
   }
-  spread <- effects[grepl("^People differ in carry", effects$Effect), ]
-  if (nrow(spread)) out$spread <- finding("info", "People differ in how long things linger",
-    paste0(paste(sprintf("%s: SD %.2f", sub("People differ in carry-over of ", "", spread$Effect), spread$Estimate), collapse = "; "), "."))
-  c(out, list(finding("info", "Within a person, not across people",
-    "DSEM separates each person's usual level from their ups and downs, without the bias of simply subtracting their observed mean.",
-    refs = "asparouhov_dsem")))
+  spread <- effects[grepl("^SD of autoregression", effects$Effect), ]
+  if (nrow(spread)) out$spread <- finding("info",
+    paste0("Between-person SD of autoregression: ", paste(sprintf("%s %s", sub("SD of autoregression ", "", spread$Effect), num(spread$Estimate, 3)), collapse = ", ")),
+    plain = "People differ in how long their states linger.")
+  c(out, list(finding("info", "Within-level parameters with latent person-mean centring", refs = c("asparouhov_dsem", "hamaker_grasman"),
+    plain = "DSEM separates each person's usual level from their ups and downs without the bias of subtracting the observed mean.")))
 }
 
 # Checks for diary data before anything is fitted.
@@ -423,7 +416,7 @@ latent_network <- function(cfa_fit, df, latent_vars, ordinal_cols = character(0)
     lv <- intersect(names(latent_vars), rownames(psi))
     psi <- psi[lv, lv, drop = FALSE]
     pcor <- -stats::cov2cor(solve(psi)); diag(pcor) <- 0
-    list(matrix = pcor, method = "From the fitted CFA (all links kept)", note = note)
+    list(matrix = pcor, method = "Saturated: \u2212standardised inverse of the CFA's latent correlation matrix", note = note)
   }
   items <- unlist(latent_vars, use.names = FALSE)
   simple <- length(lavaan::lavNames(cfa_fit, "lv")) == length(latent_vars) && !anyDuplicated(items) &&
@@ -443,21 +436,19 @@ latent_network <- function(cfa_fit, df, latent_vars, ordinal_cols = character(0)
   if (is.null(fitted)) return(saturated("The pruned network could not be estimated, so all links are shown."))
   omega <- psychonetrics::getmatrix(fitted, "omega_zeta")
   dimnames(omega) <- list(names(latent_vars), names(latent_vars))
-  list(matrix = omega, method = "Latent network model (psychonetrics), links pruned at p < .01", note = NULL)
+  list(matrix = omega, method = sprintf("Latent network model (psychonetrics, %s), edges pruned at \u03b1 = .01", if (length(ordered)) "DWLS" else "FIML"), note = NULL)
 }
 
 explain_latent_network <- function(net) {
   m <- net$matrix
   pairs <- which(upper.tri(m), arr.ind = TRUE)
   zero <- pairs[abs(m[pairs]) < .005, , drop = FALSE]
-  cor_note <- finding("info", "Each line holds the other constructs constant",
-    "A correlation shows that two constructs go together. A line here shows that they go together even after the other constructs are taken into account.",
-    refs = "epskamp_panel")
+  cor_note <- finding("info", "Edges are partial correlations among latent variables",
+    plain = "A line shows that two constructs go together even after the other constructs are taken into account.", refs = "epskamp_lnm")
   out <- list(cor_note)
   if (nrow(zero)) out <- c(out, list(finding("ok",
-    sprintf("%d pair%s no link of %s own", nrow(zero), if (nrow(zero) == 1) " has" else "s have", if (nrow(zero) == 1) "its" else "their"),
-    paste0(paste(sprintf("%s and %s", rownames(m)[zero[, 1]], colnames(m)[zero[, 2]]), collapse = "; "),
-           ": their correlation runs through the other constructs."))))
+    paste0("Pruned to zero: ", paste(sprintf("%s\u2013%s", rownames(m)[zero[, 1]], colnames(m)[zero[, 2]]), collapse = ", ")),
+    plain = "These pairs have no link of their own: their correlation runs through the other constructs.")))
   if (!is.null(net$note)) out <- c(out, list(finding("info", net$note)))
   out
 }

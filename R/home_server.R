@@ -54,25 +54,25 @@ home_welcome_ui <- function() {
         '<path d="M78 60 40 30M74 73H40M78 86 40 117"/><ellipse class="latent" cx="104" cy="73" rx="30" ry="24"/>',
         '<path d="M134 73h54M181 67l8 6-8 6"/><ellipse class="latent" cx="219" cy="73" rx="30" ry="24"/></g>',
         '<text x="104" y="78" text-anchor="middle">support</text><text x="219" y="78" text-anchor="middle">wellbeing</text><text x="161" y="64" text-anchor="middle">.50</text></svg>')),
-      h1("Test your theory, and understand the result"),
+      h1("Structural equation modelling, from data to report"),
       p(class = "sem-hero-copy",
-        "SEMpathy takes you from questionnaire answers to a structural equation model, and explains each step in plain language. No code needed."),
+        "CFA, SEM, mediation, latent moderation, invariance and longitudinal models (RI-CLPM, DSEM), built on lavaan, modsem, psychonetrics and mlts, with a replication script for every analysis. Plain-language notes can be switched on or off."),
       div(class = "sem-hero-actions",
-        tags$button(type = "button", class = "btn btn-primary btn-lg", onclick = "SEMpathy.loadExample('campus')", "Learn with practice data"),
-        go_button("tab_data", "Use my own data", "btn-outline-primary btn-lg"),
+        go_button("tab_data", "Import data", "btn-primary btn-lg"),
+        tags$button(type = "button", class = "btn btn-outline-primary btn-lg", onclick = "SEMpathy.loadExample('campus')", "Open an example"),
         tags$button(type = "button", class = "btn btn-link btn-lg", onclick = "SEMpathy.openProjects()", "Open a project"))),
     uiOutput("home_recent_ui"),
     div(class = "sem-card",
-      h2("Practice datasets"),
-      p(class = "hint", "Simulated, so the right answer is known. Work through one, then check yourself against it."),
+      h2("Example datasets"),
+      p(class = "hint", "Simulated with known population values, so estimates can be checked against the truth."),
       div(class = "sem-example-grid", lapply(names(EXAMPLES), example_button))),
     div(class = "sem-card",
-      h2("What you will do"),
+      h2("Workflow"),
       tags$ol(class = "sem-journey", lapply(c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_export"), function(page)
         tags$li(tags$strong(NAV_PAGES[[page]]$label), span(NAV_PAGES[[page]]$description)))),
       p(class = "hint", "Measured the same people more than once? ", go_button("tab_longitudinal", "Change over time", "btn-link btn-sm"),
         " handles panel and diary data."),
-      p(class = "hint", "New to these words? ", go_button("tab_learn", "Start with the glossary", "btn-link btn-sm")))
+      p(class = "hint sem-plain", "New to SEM? ", go_button("tab_learn", "Start with the glossary", "btn-link btn-sm")))
   )
 }
 
@@ -87,7 +87,7 @@ home_progress_ui <- function(rv) {
       div(span(class = "sem-eyebrow", "NEXT STEP"), h1(nxt$title), p(nxt$why)),
       go_button(nxt$page, nxt$cta, "btn-primary btn-lg")),
     div(class = "sem-card",
-      h2("Where things stand"),
+      h2("Progress"),
       div(class = "sem-steps", lapply(pages, function(page) {
         entry <- NAV_PAGES[[page]]
         state <- nav_state(rv, page)
@@ -98,10 +98,10 @@ home_progress_ui <- function(rv) {
           span(class = "sem-step-state", span(class = paste("sem-status-dot", state)), words[[state]]))
       }))),
     if (!is.null(key)) tags$details(class = "sem-card sem-answer-key",
-      tags$summary("Check yourself: what was planted in this practice data"),
-      p(class = "hint", "Have a go before you look. Your estimates will not match exactly, because a sample never does. Within about .10 is close."),
+      tags$summary("Population values of this example"),
+      p(class = "hint", "Estimates differ from population values by sampling error; within about .10 is typical here."),
       tags$table(class = "table",
-        tags$thead(tags$tr(tags$th("Effect"), tags$th("Planted"), tags$th("Yours"), tags$th("Found on"))),
+        tags$thead(tags$tr(tags$th("Parameter"), tags$th("Population"), tags$th("Estimate"), tags$th("Page"))),
         tags$tbody(lapply(seq_len(nrow(key)), function(i) tags$tr(
           tags$td(key$Effect[i]), tags$td(sprintf("%.2f", key$Planted[i])),
           tags$td(if (is.na(key$Yours[i])) "Not estimated yet" else sprintf("%.2f", key$Yours[i])),

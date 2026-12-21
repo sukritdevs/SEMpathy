@@ -154,12 +154,12 @@ test_that("explain_fit() reads each index and says what to do", {
   out <- explain_fit(good, n = 500)
   expect_equal(out$status, "GOOD")
   expect_length(out$points, 4)
-  expect_match(out$points[4], "unimportant")
+  expect_match(out$points[4], "trivial")
   poor <- modifyList(good, list(cfi = .85, rmsea = .11))
-  expect_match(explain_fit(poor)$action, "Do not interpret")
+  expect_match(explain_fit(poor)$action, "Locate the misspecification")
   # Few degrees of freedom: RMSEA is imprecise, and the reader is told so.
   expect_true(any(grepl("imprecise", explain_fit(modifyList(good, list(df = 2, rmsea = .10)))$points)))
-  expect_match(explain_fit(list(converged = FALSE))$headline, "did not settle")
+  expect_match(explain_fit(list(converged = FALSE))$headline, "did not converge")
 })
 
 test_that("explain_measurement() finds a weak item, a reversed item and overlapping factors", {

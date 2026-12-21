@@ -15,12 +15,55 @@ NULL
 }
 .and_list <- function(x) if (length(x) <= 1) x else paste(paste(utils::head(x, -1), collapse = ", "), "and", utils::tail(x, 1))
 
+.pkg_version <- function(pkg) if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else NA_character_
+
 methods_sections <- function(rv) {
   out <- list()
   add <- function(heading, ...) out[[length(out) + 1]] <<- list(heading = heading, sentences = c(...))
+  used <- function(pkg) !is.na(.pkg_version(pkg))
   flags <- app_flags(rv)
+
+  # Software
+  pkgs <- c(sprintf("lavaan %s {rosseel}", .pkg_version("lavaan")),
+            if (flags$has_reliability || flags$has_cfa) sprintf("semTools %s", .pkg_version("semTools")),
+            if (flags$has_modsem || flags$has_multipath) sprintf("modsem %s", .pkg_version("modsem")),
+            if (!is.null(rv$panel_net) || !is.null(rv$latent_network)) sprintf("psychonetrics %s", .pkg_version("psychonetrics")),
+            if (!is.null(rv$dsem_result)) sprintf("mlts %s", .pkg_version("mlts")))
   add("Software", sprintf("Analyses were conducted in R %s.%s with %s, through the SEMpathy interface.", R.version$major, R.version$minor,
                           .and_list(pkgs[!is.na(pkgs)])))
+
+  # Sample and missing data
+  if (flags$has_data) {
+    n_people <- if (identical(rv$lon$shape, "diary")) length(unique(rv$df[[rv$lon$id]])) else nrow(rv$df)
+    items <- intersect(unlist(rv$latent_vars, use.names = FALSE), names(rv$df))
+    scope <- if (length(items)) rv$df[items] else rv$df
+    miss <- 100 * mean(is.na(scope))
+    add("Sample and missing data",
+      if (identical(rv$lon$shape, "diary")) sprintf("The data comprised %s observations from %d participants (median %s occasions per participant).",
+          format(nrow(rv$df), big.mark = ","), n_people, format(stats::median(table(rv$df[[rv$lon$id]]))))
+      else sprintf("The analytic sample comprised N = %s participants.", format(n_people, big.mark = ",")),
+      sprintf("Of all values, %.1f%% were missing.", miss))
+  }
+
+  # Measurement
+  if (flags$has_cfa) {
+    est <- rv$estimator %||% "WLSMV"; miss <- rv$missing_choice %||% "pairwise"
+    estimation <- switch(est,
+      WLSMV = "with the WLSMV estimator {muthen_1984; flora_curran}, treating the indicators as ordered categorical: diagonally weighted least squares on polychoric correlations with a mean- and variance-adjusted test statistic",
+      ULSMV = "with the ULSMV estimator, treating the indicators as ordered categorical {muthen_1984}",
+      MLR = "by maximum likelihood with robust (Huber-White) standard errors and a scaled test statistic (MLR)",
+      ML = "by maximum likelihood")
+    missing_text <- switch(miss, fiml = "Missing data were handled with full-information maximum likelihood under the missing-at-random assumption {enders}.",
+                           listwise = "Cases with missing values were excluded listwise.", pairwise = "Missing data were handled with pairwise deletion.")
+    fi <- get_fit_indices(rv$cfa_fit)
+    add("Measurement model",
+      sprintf("A confirmatory factor analysis with %s correlated factors was estimated %s.", .count_word(length(rv$latent_vars)), estimation),
+      missing_text,
+      "Model fit was evaluated with the chi-square test, CFI, TLI, RMSEA with its 90% confidence interval and SRMR, using conventional guidelines {hu_bentler} while treating cutoffs as heuristics {marsh; mcneish_dfi}.",
+      paste0("The measurement model fit as follows: ", apa_fit(fi), "."),
+      if (flags$has_reliability) "Internal consistency was estimated with coefficient omega {raykov_1997} alongside coefficient alpha {cronbach}; alpha assumes tau-equivalence {mcneish}.",
+      if (!is.null(rv$latent_network)) "Unique associations among the latent variables were examined with a latent network model, pruning edges at alpha = .01 {epskamp_lnm}.")
+  }
 
   # Respecification, with the recorded rationale
   changes <- Filter(function(e) isTRUE(e$needs_reason), active_decisions(rv))
@@ -46,6 +89,26 @@ methods_sections <- function(rv) {
   if (flags$has_modsem) add("Latent moderation",
     sprintf("The latent interaction was estimated with the %s method {klein} using modsem; conditional effects were probed with simple slopes and the Johnson-Neyman technique {bauer_curran; preacher_probing}.",
             toupper(rv$modsem_result$method %||% "qml")))
+
+  # Invariance
+  if (!is.null(rv$invariance_result)) add("Measurement invariance",
+    sprintf("Measurement invariance across levels of %s was tested in the sequence configural, metric, scalar and strict {meredith; putnick}%s.",
+            display_variable_labels(rv$invariance_result$group_var %||% "group", rv$variable_labels),
+            if (isTRUE(rv$invariance_result$categorical)) ", with identification constraints for ordered-categorical indicators {wu_estabrook; svetina}" else ""),
+    "A level was retained when CFI decreased by no more than .01 {cheung} and RMSEA increased by no more than .015 {chen}.",
+    if (any(vapply(rv$invariance_result$inv_level_decisions %||% list(), function(d) identical(d$status, "rejected"), NA)))
+      "Where a level was rejected, non-invariant parameters were located with univariate score tests of the equality constraints, Holm-adjusted for multiple testing {byrne_partial}.")
+
+  # Longitudinal
+  if (!is.null(rv$panel_result$series)) {
+    res <- rv$panel_result
+    add("Panel model",
+      sprintf("Reciprocal relations among %s over %s waves were examined with a random-intercept cross-lagged panel model {hamaker_riclpm} specified following {@mulder_hamaker}, with %s lagged effects, estimated by %s with %s.",
+              paste(names(res$series), collapse = " and "), .count_word(res$waves), if (isTRUE(res$stationary)) "time-invariant" else "time-varying",
+              res$estimator, if (identical(res$missing, "fiml")) "full-information maximum likelihood {enders}" else "listwise deletion"),
+      paste0("RI-CLPM fit: ", apa_fit(get_fit_indices(res$riclpm)), "."),
+      "It was compared with the traditional cross-lagged panel model using the scaled chi-square difference test {satorra_bentler}.")
+  }
   if (!is.null(rv$panel_net)) add("Panel network",
     sprintf("Temporal, contemporaneous and between-person networks were estimated with the panel graphical vector-autoregressive model {epskamp_panel} by full-information maximum likelihood%s.",
             if (isTRUE(rv$panel_net$pruned)) ", pruning edges at alpha = .01" else ""))

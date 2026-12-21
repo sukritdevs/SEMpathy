@@ -156,22 +156,22 @@ data_readiness <- function(df, ordinal_cols = character(0), latent_vars = list()
   scope <- if (length(items)) items else names(df)
   out <- list()
 
-  out$size <- if (n < 100) finding("attention", sprintf("%d people is a small sample for SEM", n),
-      "Estimates will be unstable, and complex models may not converge.",
-      "Keep the model simple (few factors, few paths) and report the sample size as a limitation.", "wolf")
-    else if (n < 200) finding("info", sprintf("%d people is workable for a small model", n),
-      "How many you need depends on the model: simulations have found requirements from 30 to 460 cases.", refs = "wolf")
-    else finding("ok", sprintf("%s people", format(n, big.mark = ",")),
-      "A reasonable size for many models. Weak loadings or many factors call for more.", refs = "wolf")
+  out$size <- if (n < 100) finding("attention", sprintf("N = %d", n),
+      "Small for SEM: expect unstable estimates and convergence problems.",
+      "Keep the model parsimonious and report N as a limitation.", "wolf",
+      plain = "That is a small sample for SEM.")
+    else if (n < 200) finding("info", sprintf("N = %d", n),
+      "Adequate for small models; simulation-based requirements range from 30 to 460.", refs = "wolf")
+    else finding("ok", sprintf("N = %s", format(n, big.mark = ",")), refs = "wolf")
 
   miss <- vapply(df[scope], function(x) mean(is.na(x)), numeric(1))
   total <- mean(miss)
-  out$missing <- if (total == 0) finding("ok", "No missing answers") else {
+  out$missing <- if (total == 0) finding("ok", "No missing values") else {
     worst <- names(miss)[which.max(miss)]
     finding(if (max(miss) > .20 || total > .05) "attention" else "info",
-      sprintf("%s of answers are missing", if (total < .001) "Under 0.1%" else sprintf("%.1f%%", 100 * total)),
-      sprintf("The question skipped most is \u201c%s\u201d (%.0f%%).", shown(worst), 100 * max(miss)),
-      if (max(miss) > .20) "Find out why that question was skipped so often before you rely on it.", "enders")
+      sprintf("Missing data: %s of values", if (total < .001) "< 0.1%" else sprintf("%.1f%%", 100 * total)),
+      sprintf("Highest for %s (%.0f%%).", shown(worst), 100 * max(miss)),
+      if (max(miss) > .20) "Investigate the missingness mechanism for that variable." , "enders")
   }
 
   constant <- names(df)[vapply(df, function(x) length(unique(x[!is.na(x)])) <= 1, logical(1))]
@@ -195,9 +195,9 @@ data_readiness <- function(df, ordinal_cols = character(0), latent_vars = list()
   # dataset makes an exact copy suspicious.
   hint <- longitudinal_hint(df)
   if (!is.null(hint)) out$longitudinal <- finding("info",
-    if (hint == "diary") "This looks like diary data: many measurements per person" else "This looks like panel data: the same measures at several waves",
-    "Change over time has the models for it. The Scales and CFA pages treat every column as a separate question.",
-    "Open Change over time in the menu.")
+    if (hint == "diary") "Intensive longitudinal structure (long format, repeated occasions per person)" else "Panel structure (repeated measures in wide format)",
+    "Use Longitudinal models; the Scales and CFA pages treat every column as a separate indicator.",
+    plain = if (hint == "diary") "This looks like diary data: many measurements per person." else "This looks like panel data: the same measures at several waves.")
   copies <- if (ncol(df) >= 8 && is.null(hint)) sum(duplicated(df)) else 0
   if (copies > 0) out$duplicates <- finding("attention",
     sprintf("%d row%s an exact copy of another", copies, plural(copies, " is", "s are")),
@@ -250,53 +250,42 @@ settings_conflict <- function(estimator, missing, df, ordinal_cols, latent_vars)
 }
 
 # ── Reading the results ───────────────────────────────────────────────────────
+# Each reader leads with the statistic as it would be reported (title, detail) and keeps a
+# plain-language reading for students in `plain`, which the Plain-language switch hides.
 
-# Plain-language reading of the fit indices: a headline, what backs it up, what to do.
+# Fit verdict against the conventional cutoffs, with what to do.
 explain_fit <- function(fi, n = NA) {
   status <- evaluate_fit(fi)
-  num <- function(x) sprintf("%.3f", x)
   known <- function(x) !is.null(x) && !is.na(x)
   if (status == "NOT CONVERGED") return(list(status = status,
-    headline = "The model did not settle on an answer.",
-    points = "Nothing from this run can be interpreted.",
-    action = "Try a simpler model: fit each factor alone, and look for items that barely correlate with the rest."))
+    headline = "The estimator did not converge.",
+    plain = "The model did not settle on an answer, so nothing from this run can be interpreted.",
+    points = character(0),
+    action = "Simplify the model or check for near-zero item correlations; inspect each factor alone."))
   if (status == "SATURATED") return(list(status = status,
-    headline = "This model's fit cannot be tested.",
-    points = paste("It estimates as many numbers as the data provide (0 degrees of freedom), so it fits perfectly whatever the data look like.",
-                   "One factor with three items is always like this."),
-    action = "Read the loadings, but do not report this as good fit. The joint model has more information, so fit can be tested there."))
+    headline = "Just-identified model (df = 0): fit is perfect by construction and cannot be evaluated.",
+    plain = "One factor with three items always fits perfectly, so its fit tells you nothing.",
+    points = character(0),
+    action = "Interpret the loadings; evaluate fit in the joint model, where the factor is over-identified."))
   points <- character(0)
-  if (known(fi$cfi)) points <- c(points, sprintf(
-    "CFI %s: compared with a model where nothing is related, yours is %s.", num(fi$cfi),
-    if (fi$cfi >= FIT_THRESHOLDS$cfi_good) "a large improvement (.95 or more is the usual target)"
-    else if (fi$cfi >= FIT_THRESHOLDS$cfi_acceptable) "a fair improvement (.90 to .95)" else "not enough of an improvement (below .90)"))
-  if (known(fi$rmsea)) points <- c(points, sprintf(
-    "RMSEA %s: the misfit per degree of freedom is %s.", num(fi$rmsea),
-    if (fi$rmsea <= FIT_THRESHOLDS$rmsea_good) "small (.06 or less)"
-    else if (fi$rmsea <= FIT_THRESHOLDS$rmsea_acceptable) "moderate (.06 to .08)" else "large (above .08)"))
-  if (known(fi$srmr) && identical(fi$srmr_label %||% "SRMR", "SRMR")) points <- c(points, sprintf(
-    "SRMR %s: the correlations your model predicts are off by about this much on average, which is %s.", num(fi$srmr),
-    if (fi$srmr <= FIT_THRESHOLDS$srmr_good) "small (.08 or less)"
-    else if (fi$srmr <= FIT_THRESHOLDS$srmr_acceptable) "borderline (.08 to .10)" else "large (above .10)"))
+  if (known(fi$cfi)) points <- c(points, sprintf("CFI %s: improvement over the independence model; .95 or above is the usual target, .90 the lower bound.", num0(fi$cfi)))
+  if (known(fi$rmsea)) points <- c(points, sprintf("RMSEA %s: misfit per degree of freedom; .06 or below is good, above .08 poor.", num0(fi$rmsea)))
+  if (known(fi$srmr) && identical(fi$srmr_label %||% "SRMR", "SRMR")) points <- c(points, sprintf("SRMR %s: average standardised residual correlation; .08 or below is the usual target.", num0(fi$srmr)))
   if (known(fi$pvalue) && fi$pvalue < .05) points <- c(points, paste(
-    "The chi-square test is significant, so the fit is not exact.",
-    if (isTRUE(n >= 200)) "With a sample this size, that happens for small, unimportant differences too."
-    else "Report it alongside the indices above."))
-  if (known(fi$df) && fi$df <= 5 && known(fi$rmsea) && known(fi$cfi) &&
-      fi$rmsea > FIT_THRESHOLDS$rmsea_acceptable && fi$cfi >= FIT_THRESHOLDS$cfi_good)
-    points <- c(points, sprintf(
-      "RMSEA disagrees with CFI here. With only %d degrees of freedom RMSEA is very imprecise, so look at its interval before worrying.",
-      as.integer(fi$df)))
+    "The chi-square test rejects exact fit.", if (isTRUE(n >= 200)) "At this N it is sensitive to trivial misspecification." else ""))
+  if (known(fi$df) && fi$df <= 5 && known(fi$rmsea) && known(fi$cfi) && fi$rmsea > FIT_THRESHOLDS$rmsea_acceptable && fi$cfi >= FIT_THRESHOLDS$cfi_good)
+    points <- c(points, sprintf("RMSEA and CFI disagree; with df = %d RMSEA is imprecise, so read its interval.", as.integer(fi$df)))
   list(status = status,
-    headline = switch(status,
-      GOOD = "The model reproduces your data well.",
-      ACCEPTABLE = "The model is a reasonable approximation of your data.",
-      "The model misses important patterns in your data."),
+    headline = switch(status, GOOD = "Meets conventional cutoffs (Hu & Bentler, 1999).",
+                      ACCEPTABLE = "Acceptable by the more lenient cutoffs.", "Below conventional cutoffs."),
+    plain = switch(status, GOOD = "The model reproduces your data well.",
+                   ACCEPTABLE = "The model is a reasonable approximation of your data.",
+                   "The model misses important patterns in your data."),
     points = points,
     action = switch(status,
-      GOOD = "Good fit does not prove the model is right, because other models could fit equally well. Go on to the estimates.",
-      ACCEPTABLE = "Read the estimates, and say which indices fell short when you report it.",
-      "Do not interpret the estimates yet. Look for weak items and for factors that overlap. Change the model only for reasons you can defend."))
+      GOOD = "Cutoffs are heuristics: good fit does not rule out equivalent or better models.",
+      ACCEPTABLE = "Report which indices fall short.",
+      "Locate the misspecification (loadings, residual correlations, factor correlations) before interpreting estimates; modify only on substantive grounds."))
 }
 
 # Problems in a fitted measurement model that global fit does not show.
@@ -403,27 +392,29 @@ explain_mediation <- function(result, med_paths = list()) {
   tbl <- result$table
   if (is.null(tbl) || !nrow(tbl)) return(list())
   ind <- tbl[grepl("^(ind|total_ind)", tbl$Effect), ]
+  kind <- if (isTRUE(result$use_bootstrap)) "bootstrap" else "delta-method"
   out <- lapply(seq_len(nrow(ind)), function(i) {
     name <- effect_name(ind$Effect[i], med_paths)
-    ci <- suppressWarnings(as.numeric(strsplit(gsub("\\[|\\]", "", ind$`95% CI`[i]), ",")[[1]]))
-    if (length(ci) != 2 || anyNA(ci)) return(finding("attention", sprintf("%s: no confidence interval", name),
-      "The interval could not be computed, so this effect cannot be judged."))
-    clear <- ci[1] > 0 || ci[2] < 0
-    finding(if (clear) "ok" else "info",
-      sprintf("%s: %s", name, if (clear) "there is evidence of an indirect effect" else "an indirect effect is not established"),
-      sprintf("Estimate %.3f, 95%% interval %s. The interval %s zero.", ind$Estimate[i], ind$`95% CI`[i],
-              if (clear) "leaves out" else "includes"), tag = if (clear) "Clear" else "Unclear")
+    bounds <- suppressWarnings(as.numeric(strsplit(gsub("\\[|\\]", "", ind$`95% CI`[i]), ",")[[1]]))
+    if (length(bounds) != 2 || anyNA(bounds)) return(finding("attention", sprintf("Indirect effect %s: no confidence interval", name),
+      plain = "The interval could not be computed, so this effect cannot be judged."))
+    excludes <- bounds[1] > 0 || bounds[2] < 0
+    finding(if (excludes) "ok" else "info",
+      sprintf("Indirect effect %s: ab = %s, 95%% %s CI %s", name, num(ind$Estimate[i], 3), kind, ci(bounds[1], bounds[2], 3)),
+      plain = sprintf("The interval %s zero, so there %s evidence of an indirect effect.",
+                      if (excludes) "leaves out" else "includes", if (excludes) "is" else "is no clear"),
+      tag = if (excludes) "CI \u2260 0" else "CI \u220b 0")
   })
-  if (length(result$left_out)) out <- c(out, list(finding("info",
-    sprintf("%s %s not in this model", paste(result$left_out, collapse = " and "), if (length(result$left_out) == 1) "is" else "are"),
-    "Only the constructs in your chains are. The numbers can differ from the Paths tab, where other predictors are taken into account.")))
   if (isTRUE(result$use_bootstrap) && isTRUE(result$n_bootstrap < 1000)) out <- c(out, list(finding("attention",
-    sprintf("%d bootstrap samples is a quick look, not a final result", as.integer(result$n_bootstrap)),
-    "The ends of the interval will move if you run it again.", "Run 5,000 samples for the version you report.", "preacher")))
-  if (isFALSE(result$use_bootstrap)) out <- c(out, list(finding("info", "These intervals assume a symmetric distribution",
-    "Indirect effects are usually skewed. Bootstrap intervals do not need that assumption.", refs = "preacher")))
-  c(out, list(finding("info", "Mediation is a claim about order in time",
-    "Data from one occasion can show a pattern consistent with mediation. They cannot show that it happened.", refs = "maxwell")))
+    sprintf("B = %d bootstrap resamples", as.integer(result$n_bootstrap)),
+    "Interval limits are unstable at this B.", "Use B \u2265 5,000 for reported results.", "preacher",
+    plain = "This is a quick look; the ends of the interval will move if you run it again.")))
+  if (isFALSE(result$use_bootstrap)) out <- c(out, list(finding("info", "Delta-method (symmetric) intervals",
+    "Sampling distributions of ab are typically skewed; percentile or BCa bootstrap intervals are preferred.", refs = "preacher")))
+  if (length(result$left_out)) out <- c(out, list(finding("info", sprintf("Measurement model reduced to the chain's factors (%s omitted)", paste(result$left_out, collapse = ", ")),
+    plain = "Only the constructs in your chains are in this model, so numbers can differ from the Paths tab.")))
+  c(out, list(finding("info", "Cross-sectional mediation", "Indirect effects estimated from one occasion can be biased for longitudinal processes.",
+    refs = "maxwell", plain = "Data from one occasion can show a pattern consistent with mediation, not that it happened.")))
 }
 
 # The interaction term of a latent moderation.

@@ -136,25 +136,25 @@ fit_row_ui <- function(fi, label = "", n = NA) {
   interval <- if (!is.null(fi$rmsea_lower) && !is.na(fi$rmsea_lower))
     sprintf("90%% CI %.3f to %.3f; ", fi$rmsea_lower, fi$rmsea_upper) else ""
   badge <- c(GOOD = "Good fit", ACCEPTABLE = "Acceptable fit", POOR = "Poor fit",
-             SATURATED = "Cannot be tested", `NOT CONVERGED` = "No solution")[[reading$status]]
+             SATURATED = "Saturated (df = 0)", `NOT CONVERGED` = "Not converged")[[reading$status]]
   div(class = "sem-fit-summary",
     div(class = "sem-fit-summary-head",
       span(class = paste("sem-fit-badge", gsub(" ", "-", tolower(reading$status))), badge),
-      tags$strong(class = "sem-fit-headline", reading$headline),
+      span(class = "sem-fit-headline", reading$headline),
       if (nzchar(label)) span(class = "sem-fit-label", label)),
+    p(class = "sem-plain", reading$plain),
     div(class = "sem-fit-metrics",
       metric("CFI", num(fi$cfi), "aim for .95 or more", level(fi$cfi, th$cfi_good, th$cfi_acceptable)),
       metric("TLI", num(fi$tli), "aim for .95 or more", level(fi$tli, th$cfi_good, th$cfi_acceptable)),
       metric("RMSEA", num(fi$rmsea), paste0(interval, "aim for .06 or less"), level(fi$rmsea, th$rmsea_good, th$rmsea_acceptable, FALSE)),
       metric(fi$srmr_label %||% "SRMR", num(fi$srmr), "aim for .08 or less", level(fi$srmr, th$srmr_good, th$srmr_acceptable, FALSE))),
-    if (!is.null(fi$chisq) && !is.na(fi$chisq)) p(class = "sem-fit-detail",
-      sprintf("\u03c7\u00b2(%.0f) = %.2f, p %s", fi$df, fi$chisq,
-              if (is.null(fi$pvalue) || is.na(fi$pvalue)) "not available" else if (fi$pvalue < .001) "< .001" else sprintf("= %.3f", fi$pvalue))),
-    p(class = "sem-fit-action", tags$b("What to do: "), reading$action),
-    guide("What these numbers mean",
+    apa_line(apa_fit(fi)),
+    p(class = "sem-fit-action", reading$action),
+    guide("What these indices mean",
       tags$ul(lapply(reading$points, tags$li)),
-      p("The targets are rules of thumb, not pass marks."),
-      refs = c("hu_bentler", "marsh"))
+      p("The cutoffs come from simulations of particular models ", cite("hu_bentler", end = ""), " and do not generalise to every model ",
+        cite("marsh", end = ";"), " model-specific dynamic cutoffs are an alternative ", cite("mcneish_dfi", end = "."),
+        " RMSEA is unreliable when df is small ", cite("kenny_rmsea", end = ".")))
   )
 }
 
@@ -220,9 +220,9 @@ NAV_PAGES <- list(
     is_done = function(rv) !is.null(rv$modsem_result) || !is.null(rv$multipath_result)
   ),
   tab_longitudinal = list(
-    group = "OVER TIME", label = "Change over time", icon = "\u21bb",
+    group = "LONGITUDINAL", label = "Longitudinal models", icon = "\u21bb",
     description = "Panel data (RI-CLPM, panel networks) and diary data (DSEM)",
-    context_title = "Change over time", optional = TRUE,
+    context_title = "Longitudinal models", optional = TRUE,
     is_done = function(rv) !is.null(rv$panel_result) || !is.null(rv$panel_net) || !is.null(rv$dsem_result)
   ),
   tab_export = list(

@@ -122,14 +122,15 @@ server_longitudinal <- function(id, rv) {
   observeEvent(input$fit_panel_btn, {
     req(rv$df, rv$lon$series)
     withProgress(message = "Fitting the RI-CLPM and the CLPM", value = .3, {
-      res <- fit_panel_models(rv$df, rv$lon$series, stationary = isTRUE(input$panel_stationary))
+      res <- fit_panel_models(rv$df, rv$lon$series, stationary = isTRUE(input$panel_stationary),
+                              estimator = input$panel_estimator %||% "MLR", missing = input$panel_missing %||% "fiml")
     })
     if (!is_lav(res$riclpm)) {
       showNotification(paste("The RI-CLPM could not be fitted:", res$riclpm$error), type = "error", duration = 20); return()
     }
     rv$panel_result <- res
-    log_decision(rv, "Over time", "Panel model", sprintf("RI-CLPM next to CLPM, %s effects over time, MLR with FIML",
-                                                          if (isTRUE(input$panel_stationary)) "the same" else "separate"))
+    log_decision(rv, "Over time", "Panel model", sprintf("RI-CLPM and CLPM, %s lagged effects, %s with %s",
+      if (isTRUE(input$panel_stationary)) "time-invariant" else "time-varying", res$estimator, toupper(res$missing)))
   })
 
   output$panel_findings_ui <- renderUI({ req(rv$panel_result); finding_list(explain_panel(rv$panel_result)) })
