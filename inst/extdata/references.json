@@ -1,0 +1,986 @@
+{
+  "rosseel": {
+    "doi": "10.18637/jss.v048.i02",
+    "year": 2012,
+    "authors": [
+      {
+        "family": "Rosseel",
+        "given": "Yves"
+      }
+    ],
+    "title": "lavaan\n                    : An\n                    R\n                    Package for Structural Equation Modeling",
+    "journal": "Journal of Statistical Software",
+    "volume": "48",
+    "issue": "2",
+    "pages": ""
+  },
+  "appelbaum": {
+    "doi": "10.1037/amp0000191",
+    "year": 2018,
+    "authors": [
+      {
+        "family": "Appelbaum",
+        "given": "Mark"
+      },
+      {
+        "family": "Cooper",
+        "given": "Harris"
+      },
+      {
+        "family": "Kline",
+        "given": "Rex B."
+      },
+      {
+        "family": "Mayo-Wilson",
+        "given": "Evan"
+      },
+      {
+        "family": "Nezu",
+        "given": "Arthur M."
+      },
+      {
+        "family": "Rao",
+        "given": "Stephen M."
+      }
+    ],
+    "title": "Journal article reporting standards for quantitative research in psychology: The APA Publications and Communications Board task force report.",
+    "journal": "American Psychologist",
+    "volume": "73",
+    "issue": "1",
+    "pages": "3-25"
+  },
+  "hu_bentler": {
+    "doi": "10.1080/10705519909540118",
+    "year": 1999,
+    "authors": [
+      {
+        "family": "Hu",
+        "given": "Li‐tze"
+      },
+      {
+        "family": "Bentler",
+        "given": "Peter M."
+      }
+    ],
+    "title": "Cutoff criteria for fit indexes in covariance structure analysis: Conventional criteria versus new alternatives",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "6",
+    "issue": "1",
+    "pages": "1-55"
+  },
+  "marsh": {
+    "doi": "10.1207/s15328007sem1103_2",
+    "year": 2004,
+    "authors": [
+      {
+        "family": "Marsh",
+        "given": "Herbert W."
+      },
+      {
+        "family": "Hau",
+        "given": "Kit-Tai"
+      },
+      {
+        "family": "Wen",
+        "given": "Zhonglin"
+      }
+    ],
+    "title": "In Search of Golden Rules: Comment on Hypothesis-Testing Approaches to Setting Cutoff Values for Fit Indexes and Dangers in Overgeneralizing Hu and Bentler's (1999) Findings",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "11",
+    "issue": "3",
+    "pages": "320-341"
+  },
+  "maccallum": {
+    "doi": "10.1037/0033-2909.111.3.490",
+    "year": 1992,
+    "authors": [
+      {
+        "family": "MacCallum",
+        "given": "Robert C."
+      },
+      {
+        "family": "Roznowski",
+        "given": "Mary"
+      },
+      {
+        "family": "Necowitz",
+        "given": "Lawrence B."
+      }
+    ],
+    "title": "Model modifications in covariance structure analysis: The problem of capitalization on chance.",
+    "journal": "Psychological Bulletin",
+    "volume": "111",
+    "issue": "3",
+    "pages": "490-504"
+  },
+  "wolf": {
+    "doi": "10.1177/0013164413495237",
+    "year": 2013,
+    "authors": [
+      {
+        "family": "Wolf",
+        "given": "Erika J."
+      },
+      {
+        "family": "Harrington",
+        "given": "Kelly M."
+      },
+      {
+        "family": "Clark",
+        "given": "Shaunna L."
+      },
+      {
+        "family": "Miller",
+        "given": "Mark W."
+      }
+    ],
+    "title": "Sample Size Requirements for Structural Equation Models",
+    "journal": "Educational and Psychological Measurement",
+    "volume": "73",
+    "issue": "6",
+    "pages": "913-934"
+  },
+  "flora_curran": {
+    "doi": "10.1037/1082-989x.9.4.466",
+    "year": 2004,
+    "authors": [
+      {
+        "family": "Flora",
+        "given": "David B."
+      },
+      {
+        "family": "Curran",
+        "given": "Patrick J."
+      }
+    ],
+    "title": "An Empirical Evaluation of Alternative Methods of Estimation for Confirmatory Factor Analysis With Ordinal Data.",
+    "journal": "Psychological Methods",
+    "volume": "9",
+    "issue": "4",
+    "pages": "466-491"
+  },
+  "rhemtulla": {
+    "doi": "10.1037/a0029315",
+    "year": 2012,
+    "authors": [
+      {
+        "family": "Rhemtulla",
+        "given": "Mijke"
+      },
+      {
+        "family": "Brosseau-Liard",
+        "given": "Patricia É."
+      },
+      {
+        "family": "Savalei",
+        "given": "Victoria"
+      }
+    ],
+    "title": "When can categorical variables be treated as continuous? A comparison of robust continuous and categorical SEM estimation methods under suboptimal conditions.",
+    "journal": "Psychological Methods",
+    "volume": "17",
+    "issue": "3",
+    "pages": "354-373"
+  },
+  "enders": {
+    "doi": "10.1207/s15328007sem0803_5",
+    "year": 2001,
+    "authors": [
+      {
+        "family": "Enders",
+        "given": "Craig"
+      },
+      {
+        "family": "Bandalos",
+        "given": "Deborah"
+      }
+    ],
+    "title": "The Relative Performance of Full Information Maximum Likelihood Estimation for Missing Data in Structural Equation Models",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "8",
+    "issue": "3",
+    "pages": "430-457"
+  },
+  "mcneish": {
+    "doi": "10.1037/met0000144",
+    "year": 2018,
+    "authors": [
+      {
+        "family": "McNeish",
+        "given": "Daniel"
+      }
+    ],
+    "title": "Thanks coefficient alpha, we’ll take it from here.",
+    "journal": "Psychological Methods",
+    "volume": "23",
+    "issue": "3",
+    "pages": "412-433"
+  },
+  "cronbach": {
+    "doi": "10.1007/bf02310555",
+    "year": 1951,
+    "authors": [
+      {
+        "family": "Cronbach",
+        "given": "Lee J."
+      }
+    ],
+    "title": "Coefficient Alpha and the Internal Structure of Tests",
+    "journal": "Psychometrika",
+    "volume": "16",
+    "issue": "3",
+    "pages": "297-334"
+  },
+  "fornell": {
+    "doi": "10.1177/002224378101800104",
+    "year": 1981,
+    "authors": [
+      {
+        "family": "Fornell",
+        "given": "Claes"
+      },
+      {
+        "family": "Larcker",
+        "given": "David F."
+      }
+    ],
+    "title": "Evaluating Structural Equation Models with Unobservable Variables and Measurement Error",
+    "journal": "Journal of Marketing Research",
+    "volume": "18",
+    "issue": "1",
+    "pages": "39-50"
+  },
+  "henseler": {
+    "doi": "10.1007/s11747-014-0403-8",
+    "year": 2015,
+    "authors": [
+      {
+        "family": "Henseler",
+        "given": "Jörg"
+      },
+      {
+        "family": "Ringle",
+        "given": "Christian M."
+      },
+      {
+        "family": "Sarstedt",
+        "given": "Marko"
+      }
+    ],
+    "title": "A new criterion for assessing discriminant validity in variance-based structural equation modeling",
+    "journal": "Journal of the Academy of Marketing Science",
+    "volume": "43",
+    "issue": "1",
+    "pages": "115-135"
+  },
+  "rodriguez": {
+    "doi": "10.1037/met0000045",
+    "year": 2016,
+    "authors": [
+      {
+        "family": "Rodriguez",
+        "given": "Anthony"
+      },
+      {
+        "family": "Reise",
+        "given": "Steven P."
+      },
+      {
+        "family": "Haviland",
+        "given": "Mark G."
+      }
+    ],
+    "title": "Evaluating bifactor models: Calculating and interpreting statistical indices.",
+    "journal": "Psychological Methods",
+    "volume": "21",
+    "issue": "2",
+    "pages": "137-150"
+  },
+  "cheung": {
+    "doi": "10.1207/s15328007sem0902_5",
+    "year": 2002,
+    "authors": [
+      {
+        "family": "Cheung",
+        "given": "Gordon W."
+      },
+      {
+        "family": "Rensvold",
+        "given": "Roger B."
+      }
+    ],
+    "title": "Evaluating Goodness-of-Fit Indexes for Testing Measurement Invariance",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "9",
+    "issue": "2",
+    "pages": "233-255"
+  },
+  "chen": {
+    "doi": "10.1080/10705510701301834",
+    "year": 2007,
+    "authors": [
+      {
+        "family": "Chen",
+        "given": "Fang Fang"
+      }
+    ],
+    "title": "Sensitivity of Goodness of Fit Indexes to Lack of Measurement Invariance",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "14",
+    "issue": "3",
+    "pages": "464-504"
+  },
+  "svetina": {
+    "doi": "10.1080/10705511.2019.1602776",
+    "year": 2020,
+    "authors": [
+      {
+        "family": "Svetina",
+        "given": "Dubravka"
+      },
+      {
+        "family": "Rutkowski",
+        "given": "Leslie"
+      },
+      {
+        "family": "Rutkowski",
+        "given": "David"
+      }
+    ],
+    "title": "Multiple-Group Invariance with Categorical Outcomes Using Updated Guidelines: An Illustration Using M\n                    plus\n                    and the lavaan/semTools Packages",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "27",
+    "issue": "1",
+    "pages": "111-130"
+  },
+  "preacher": {
+    "doi": "10.3758/brm.40.3.879",
+    "year": 2008,
+    "authors": [
+      {
+        "family": "Preacher",
+        "given": "Kristopher J."
+      },
+      {
+        "family": "Hayes",
+        "given": "Andrew F."
+      }
+    ],
+    "title": "Asymptotic and resampling strategies for assessing and comparing indirect effects in multiple mediator models",
+    "journal": "Behavior Research Methods",
+    "volume": "40",
+    "issue": "3",
+    "pages": "879-891"
+  },
+  "maxwell": {
+    "doi": "10.1037/1082-989x.12.1.23",
+    "year": 2007,
+    "authors": [
+      {
+        "family": "Maxwell",
+        "given": "Scott E."
+      },
+      {
+        "family": "Cole",
+        "given": "David A."
+      }
+    ],
+    "title": "Bias in cross-sectional analyses of longitudinal mediation.",
+    "journal": "Psychological Methods",
+    "volume": "12",
+    "issue": "1",
+    "pages": "23-44"
+  },
+  "hamaker_riclpm": {
+    "doi": "10.1037/a0038889",
+    "year": 2015,
+    "authors": [
+      {
+        "family": "Hamaker",
+        "given": "Ellen L."
+      },
+      {
+        "family": "Kuiper",
+        "given": "Rebecca M."
+      },
+      {
+        "family": "Grasman",
+        "given": "Raoul P. P. P."
+      }
+    ],
+    "title": "A critique of the cross-lagged panel model.",
+    "journal": "Psychological Methods",
+    "volume": "20",
+    "issue": "1",
+    "pages": "102-116"
+  },
+  "mulder_hamaker": {
+    "doi": "10.1080/10705511.2020.1784738",
+    "year": 2021,
+    "authors": [
+      {
+        "family": "Mulder",
+        "given": "Jeroen D."
+      },
+      {
+        "family": "Hamaker",
+        "given": "Ellen L."
+      }
+    ],
+    "title": "Three Extensions of the Random Intercept Cross-Lagged Panel Model",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "28",
+    "issue": "4",
+    "pages": "638-648"
+  },
+  "asparouhov_dsem": {
+    "doi": "10.1080/10705511.2017.1406803",
+    "year": 2018,
+    "authors": [
+      {
+        "family": "Asparouhov",
+        "given": "Tihomir"
+      },
+      {
+        "family": "Hamaker",
+        "given": "Ellen L."
+      },
+      {
+        "family": "Muthén",
+        "given": "Bengt"
+      }
+    ],
+    "title": "Dynamic Structural Equation Models",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "25",
+    "issue": "3",
+    "pages": "359-388"
+  },
+  "epskamp_panel": {
+    "doi": "10.1007/s11336-020-09697-3",
+    "year": 2020,
+    "authors": [
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      }
+    ],
+    "title": "Psychometric Network Models from Time-Series and Panel Data",
+    "journal": "Psychometrika",
+    "volume": "85",
+    "issue": "1",
+    "pages": "206-231"
+  },
+  "kenny_rmsea": {
+    "doi": "10.1177/0049124114543236",
+    "year": 2015,
+    "authors": [
+      {
+        "family": "Kenny",
+        "given": "David A."
+      },
+      {
+        "family": "Kaniskan",
+        "given": "Burcu"
+      },
+      {
+        "family": "McCoach",
+        "given": "D. Betsy"
+      }
+    ],
+    "title": "The Performance of RMSEA in Models With Small Degrees of Freedom",
+    "journal": "Sociological Methods & Research",
+    "volume": "44",
+    "issue": "3",
+    "pages": "486-507"
+  },
+  "mcneish_dfi": {
+    "doi": "10.1037/met0000425",
+    "year": 2023,
+    "authors": [
+      {
+        "family": "McNeish",
+        "given": "Daniel"
+      },
+      {
+        "family": "Wolf",
+        "given": "Melissa G."
+      }
+    ],
+    "title": "Dynamic fit index cutoffs for confirmatory factor analysis models.",
+    "journal": "Psychological Methods",
+    "volume": "28",
+    "issue": "1",
+    "pages": "61-88"
+  },
+  "satorra_bentler": {
+    "doi": "10.1007/bf02296192",
+    "year": 2001,
+    "authors": [
+      {
+        "family": "Satorra",
+        "given": "Albert"
+      },
+      {
+        "family": "Bentler",
+        "given": "Peter M."
+      }
+    ],
+    "title": "A Scaled Difference Chi-Square Test Statistic for Moment Structure Analysis",
+    "journal": "Psychometrika",
+    "volume": "66",
+    "issue": "4",
+    "pages": "507-514"
+  },
+  "muthen_1984": {
+    "doi": "10.1007/bf02294210",
+    "year": 1984,
+    "authors": [
+      {
+        "family": "Muthén",
+        "given": "Bengt"
+      }
+    ],
+    "title": "A General Structural Equation Model with Dichotomous, Ordered Categorical, and Continuous Latent Variable Indicators",
+    "journal": "Psychometrika",
+    "volume": "49",
+    "issue": "1",
+    "pages": "115-132"
+  },
+  "li_2016": {
+    "doi": "10.3758/s13428-015-0619-7",
+    "year": 2016,
+    "authors": [
+      {
+        "family": "Li",
+        "given": "Cheng-Hsien"
+      }
+    ],
+    "title": "Confirmatory factor analysis with ordinal data: Comparing robust maximum likelihood and diagonally weighted least squares",
+    "journal": "Behavior Research Methods",
+    "volume": "48",
+    "issue": "3",
+    "pages": "936-949"
+  },
+  "raykov_1997": {
+    "doi": "10.1177/01466216970212006",
+    "year": 1997,
+    "authors": [
+      {
+        "family": "Raykov",
+        "given": "Tenko"
+      }
+    ],
+    "title": "Estimation of Composite Reliability for Congeneric Measures",
+    "journal": "Applied Psychological Measurement",
+    "volume": "21",
+    "issue": "2",
+    "pages": "173-184"
+  },
+  "hayes_coutts": {
+    "doi": "10.1080/19312458.2020.1718629",
+    "year": 2020,
+    "authors": [
+      {
+        "family": "Hayes",
+        "given": "Andrew F."
+      },
+      {
+        "family": "Coutts",
+        "given": "Jacob J."
+      }
+    ],
+    "title": "Use Omega Rather than Cronbach’s Alpha for Estimating Reliability. But…",
+    "journal": "Communication Methods and Measures",
+    "volume": "14",
+    "issue": "1",
+    "pages": "1-24"
+  },
+  "meredith": {
+    "doi": "10.1007/bf02294825",
+    "year": 1993,
+    "authors": [
+      {
+        "family": "Meredith",
+        "given": "William"
+      }
+    ],
+    "title": "Measurement Invariance, Factor Analysis and Factorial Invariance",
+    "journal": "Psychometrika",
+    "volume": "58",
+    "issue": "4",
+    "pages": "525-543"
+  },
+  "byrne_partial": {
+    "doi": "10.1037/0033-2909.105.3.456",
+    "year": 1989,
+    "authors": [
+      {
+        "family": "Byrne",
+        "given": "Barbara M."
+      },
+      {
+        "family": "Shavelson",
+        "given": "Richard J."
+      },
+      {
+        "family": "Muthén",
+        "given": "Bengt"
+      }
+    ],
+    "title": "Testing for the equivalence of factor covariance and mean structures: The issue of partial measurement invariance.",
+    "journal": "Psychological Bulletin",
+    "volume": "105",
+    "issue": "3",
+    "pages": "456-466"
+  },
+  "putnick": {
+    "doi": "10.1016/j.dr.2016.06.004",
+    "year": 2016,
+    "authors": [
+      {
+        "family": "Putnick",
+        "given": "Diane L."
+      },
+      {
+        "family": "Bornstein",
+        "given": "Marc H."
+      }
+    ],
+    "title": "Measurement invariance conventions and reporting: The state of the art and future directions for psychological research",
+    "journal": "Developmental Review",
+    "volume": "41",
+    "issue": "",
+    "pages": "71-90"
+  },
+  "wu_estabrook": {
+    "doi": "10.1007/s11336-016-9506-0",
+    "year": 2016,
+    "authors": [
+      {
+        "family": "Wu",
+        "given": "Hao"
+      },
+      {
+        "family": "Estabrook",
+        "given": "Ryne"
+      }
+    ],
+    "title": "Identification of Confirmatory Factor Analysis Models of Different Levels of Invariance for Ordered Categorical Outcomes",
+    "journal": "Psychometrika",
+    "volume": "81",
+    "issue": "4",
+    "pages": "1014-1045"
+  },
+  "shrout_bolger": {
+    "doi": "10.1037/1082-989x.7.4.422",
+    "year": 2002,
+    "authors": [
+      {
+        "family": "Shrout",
+        "given": "Patrick E."
+      },
+      {
+        "family": "Bolger",
+        "given": "Niall"
+      }
+    ],
+    "title": "Mediation in experimental and nonexperimental studies: New procedures and recommendations.",
+    "journal": "Psychological Methods",
+    "volume": "7",
+    "issue": "4",
+    "pages": "422-445"
+  },
+  "hayes_modmed": {
+    "doi": "10.1080/00273171.2014.962683",
+    "year": 2015,
+    "authors": [
+      {
+        "family": "Hayes",
+        "given": "Andrew F."
+      }
+    ],
+    "title": "An Index and Test of Linear Moderated Mediation",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "50",
+    "issue": "1",
+    "pages": "1-22"
+  },
+  "bauer_curran": {
+    "doi": "10.1207/s15327906mbr4003_5",
+    "year": 2005,
+    "authors": [
+      {
+        "family": "Bauer",
+        "given": "Daniel J."
+      },
+      {
+        "family": "Curran",
+        "given": "Patrick J."
+      }
+    ],
+    "title": "Probing Interactions in Fixed and Multilevel Regression: Inferential and Graphical Techniques",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "40",
+    "issue": "3",
+    "pages": "373-400"
+  },
+  "preacher_probing": {
+    "doi": "10.3102/10769986031004437",
+    "year": 2006,
+    "authors": [
+      {
+        "family": "Preacher",
+        "given": "Kristopher J."
+      },
+      {
+        "family": "Curran",
+        "given": "Patrick J."
+      },
+      {
+        "family": "Bauer",
+        "given": "Daniel J."
+      }
+    ],
+    "title": "Computational Tools for Probing Interactions in Multiple Linear Regression, Multilevel Modeling, and Latent Curve Analysis",
+    "journal": "Journal of Educational and Behavioral Statistics",
+    "volume": "31",
+    "issue": "4",
+    "pages": "437-448"
+  },
+  "epskamp_lnm": {
+    "doi": "10.1007/s11336-017-9557-x",
+    "year": 2017,
+    "authors": [
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Rhemtulla",
+        "given": "Mijke"
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      }
+    ],
+    "title": "Generalized Network Psychometrics: Combining Network and Latent Variable Models",
+    "journal": "Psychometrika",
+    "volume": "82",
+    "issue": "4",
+    "pages": "904-927"
+  },
+  "usami": {
+    "doi": "10.1037/met0000210",
+    "year": 2019,
+    "authors": [
+      {
+        "family": "Usami",
+        "given": "Satoshi"
+      },
+      {
+        "family": "Murayama",
+        "given": "Kou"
+      },
+      {
+        "family": "Hamaker",
+        "given": "Ellen L."
+      }
+    ],
+    "title": "A unified framework of longitudinal models to examine reciprocal relations.",
+    "journal": "Psychological Methods",
+    "volume": "24",
+    "issue": "5",
+    "pages": "637-657"
+  },
+  "asparouhov_ild": {
+    "doi": "10.1080/10705511.2019.1626733",
+    "year": 2020,
+    "authors": [
+      {
+        "family": "Asparouhov",
+        "given": "Tihomir"
+      },
+      {
+        "family": "Muthén",
+        "given": "Bengt"
+      }
+    ],
+    "title": "Comparison of Models for the Analysis of Intensive Longitudinal Data",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "27",
+    "issue": "2",
+    "pages": "275-297"
+  },
+  "hamaker_grasman": {
+    "doi": "10.3389/fpsyg.2014.01492",
+    "year": 2015,
+    "authors": [
+      {
+        "family": "Hamaker",
+        "given": "Ellen L."
+      },
+      {
+        "family": "Grasman",
+        "given": "Raoul P. P. P."
+      }
+    ],
+    "title": "To center or not to center? Investigating inertia with a multilevel autoregressive model",
+    "journal": "Frontiers in Psychology",
+    "volume": "5",
+    "issue": "",
+    "pages": ""
+  },
+  "wang_maxwell": {
+    "doi": "10.1037/met0000030",
+    "year": 2015,
+    "authors": [
+      {
+        "family": "Wang",
+        "given": "Lijuan (Peggy)"
+      },
+      {
+        "family": "Maxwell",
+        "given": "Scott E."
+      }
+    ],
+    "title": "On disaggregating between-person and within-person effects with longitudinal data using multilevel models.",
+    "journal": "Psychological Methods",
+    "volume": "20",
+    "issue": "1",
+    "pages": "63-83"
+  },
+  "schuurman": {
+    "doi": "10.1037/met0000062",
+    "year": 2016,
+    "authors": [
+      {
+        "family": "Schuurman",
+        "given": "Noémi K."
+      },
+      {
+        "family": "Ferrer",
+        "given": "Emilio"
+      },
+      {
+        "family": "de Boer-Sonnenschein",
+        "given": "Mieke"
+      },
+      {
+        "family": "Hamaker",
+        "given": "Ellen L."
+      }
+    ],
+    "title": "How to compare cross-lagged associations in a multilevel autoregressive model.",
+    "journal": "Psychological Methods",
+    "volume": "21",
+    "issue": "2",
+    "pages": "206-221"
+  },
+  "ludtke_2008": {
+    "doi": "10.1037/a0012869",
+    "year": 2008,
+    "authors": [
+      {
+        "family": "Lüdtke",
+        "given": "Oliver"
+      },
+      {
+        "family": "Marsh",
+        "given": "Herbert W."
+      },
+      {
+        "family": "Robitzsch",
+        "given": "Alexander"
+      },
+      {
+        "family": "Trautwein",
+        "given": "Ulrich"
+      },
+      {
+        "family": "Asparouhov",
+        "given": "Tihomir"
+      },
+      {
+        "family": "Muthén",
+        "given": "Bengt"
+      }
+    ],
+    "title": "The multilevel latent covariate model: A new, more reliable approach to group-level effects in contextual studies.",
+    "journal": "Psychological Methods",
+    "volume": "13",
+    "issue": "3",
+    "pages": "203-229"
+  },
+  "gelman_rubin": {
+    "doi": "10.1214/ss/1177011136",
+    "year": 1992,
+    "authors": [
+      {
+        "family": "Gelman",
+        "given": "Andrew"
+      },
+      {
+        "family": "Rubin",
+        "given": "Donald B."
+      }
+    ],
+    "title": "Inference from Iterative Simulation Using Multiple Sequences",
+    "journal": "Statistical Science",
+    "volume": "7",
+    "issue": "4",
+    "pages": "457-472"
+  },
+  "vehtari_rhat": {
+    "doi": "10.1214/20-ba1221",
+    "year": 2021,
+    "authors": [
+      {
+        "family": "Vehtari",
+        "given": "Aki"
+      },
+      {
+        "family": "Gelman",
+        "given": "Andrew"
+      },
+      {
+        "family": "Simpson",
+        "given": "Daniel"
+      },
+      {
+        "family": "Carpenter",
+        "given": "Bob"
+      },
+      {
+        "family": "Bürkner",
+        "given": "Paul-Christian"
+      }
+    ],
+    "title": "Rank-Normalization, Folding, and Localization: An Improved Rˆ for Assessing Convergence of MCMC (with Discussion)",
+    "journal": "Bayesian Analysis",
+    "volume": "16",
+    "issue": "2",
+    "pages": "667-718"
+  },
+  "klein": {
+    "doi": "10.1007/bf02296338",
+    "year": 2000,
+    "authors": [
+      {
+        "family": "Klein",
+        "given": "Andreas"
+      },
+      {
+        "family": "Moosbrugger",
+        "given": "Helfried"
+      }
+    ],
+    "title": "Maximum Likelihood Estimation of Latent Interaction Effects with the LMS Method",
+    "journal": "Psychometrika",
+    "volume": "65",
+    "issue": "4",
+    "pages": "457-474"
+  }
+}
