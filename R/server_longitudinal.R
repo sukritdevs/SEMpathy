@@ -233,12 +233,60 @@ server_longitudinal <- function(id, rv) {
       tags$dt("Person"), tags$dd(rv$lon$id), tags$dt("Order"), tags$dd(rv$lon$time))
   })
 
+  # ── Which parameters vary across persons ──
+  # The presets are shortcuts; the checkboxes below are what is estimated. Choosing a preset
+  # sets the boxes, and editing the boxes switches the preset to the one they match (or Custom).
+  dsem_choices <- function(params) {
+    v <- rv$lon$vars
+    list(names = lapply(params, function(p) HTML(sprintf('<span class="sem-sym">%s</span> %s', dsem_symbol(p),
+                   htmltools::htmlEscape(dsem_effects(list(summary = data.frame(Param = p), vars = v))$Effect)))),
+         values = params)
+  }
+  output$dsem_structure_ui <- renderUI({
+    req(length(rv$lon$vars) >= 1)
+    q <- length(rv$lon$vars); names <- dsem_param_names(q)
+    start <- dsem_structure(q, isolate(input$dsem_preset) %||% "means")
+    lagged <- dsem_choices(names$phi); volatility <- dsem_choices(names$lnsigma)
+    tagList(
+      p(class = "hint", HTML("Person means \u03bc are always random: that is the within/between split that makes the model a DSEM. Everything else can be the same for everyone (fixed) or differ between persons (random).")),
+      checkboxGroupInput(session$ns("dsem_random_phi"), "Random lagged effects (\u03c6)", choiceNames = lagged$names, choiceValues = lagged$values,
+                         selected = intersect(start$random, names$phi)),
+      checkboxGroupInput(session$ns("dsem_random_ln"), "Random innovation variances", choiceNames = volatility$names, choiceValues = volatility$values,
+                         selected = intersect(start$random, names$lnsigma)),
+      if (q > 1) tagList(
+        checkboxGroupInput(session$ns("dsem_zero"), "Omit cross-lagged effects (fix to 0)", choiceNames = dsem_choices(names$cross)$names, choiceValues = names$cross),
+        checkboxInput(session$ns("dsem_independent"), HTML("Uncorrelated innovations, r(\u03b6<sub>k</sub>, \u03b6<sub>l</sub>) = 0"), FALSE)),
+      uiOutput(session$ns("dsem_structure_summary")))
+  })
+  dsem_structure_now <- reactive({
+    req(length(rv$lon$vars) >= 1)
+    dsem_structure_clean(length(rv$lon$vars), c(input$dsem_random_phi, input$dsem_random_ln), input$dsem_zero, input$dsem_independent)
+  })
+  output$dsem_structure_summary <- renderUI({
+    s <- dsem_structure_now(); q <- length(rv$lon$vars)
+    p(class = "hint", sprintf("%d random effects per person (%d means + %d other), %d between-person correlations.",
+      q + length(s$random), q, length(s$random), choose(q + length(s$random), 2)),
+      if (length(s$random) > q) " Many random effects need long series (T \u2248 50+) and long runs.")
+  })
+  observeEvent(input$dsem_preset, {
+    req(input$dsem_preset != "custom", length(rv$lon$vars) >= 1)
+    q <- length(rv$lon$vars); names <- dsem_param_names(q); s <- dsem_structure(q, input$dsem_preset)
+    updateCheckboxGroupInput(session, "dsem_random_phi", selected = as.character(intersect(s$random, names$phi)))
+    updateCheckboxGroupInput(session, "dsem_random_ln", selected = as.character(intersect(s$random, names$lnsigma)))
+    if (q > 1) { updateCheckboxGroupInput(session, "dsem_zero", selected = character(0)); updateCheckboxInput(session, "dsem_independent", value = FALSE) }
+  }, ignoreInit = TRUE)
+  observeEvent(dsem_structure_now(), {
+    matched <- dsem_preset_of(length(rv$lon$vars), dsem_structure_now())
+    if (!identical(matched, input$dsem_preset)) updateRadioButtons(session, "dsem_preset", selected = matched)
+  }, ignoreInit = TRUE)
+
   observeEvent(input$run_dsem_btn, {
     req(rv$df, rv$lon$vars)
     if (!requireNamespace("mlts", quietly = TRUE) || !is.null(job())) return()
     run <- if (identical(input$dsem_run, "custom")) list(chains = max(2, as.integer(input$dsem_chains %||% 4)), iter = max(200, as.integer(input$dsem_iter %||% 4000)))
            else input$dsem_run %||% "quick"
-    spec <- dsem_job_spec(rv$df, rv$lon$id, rv$lon$time, rv$lon$vars, input$dsem_preset %||% "means", run)
+    structure <- tryCatch(dsem_structure_now(), error = function(e) NULL)
+    spec <- dsem_job_spec(rv$df, rv$lon$id, rv$lon$time, rv$lon$vars, input$dsem_preset %||% "means", run, structure)
     log_file <- tempfile("sempathy-dsem-", fileext = ".log")
     runner <- run_dsem_job
     environment(runner) <- globalenv()   # the child process does not have SEMpathy loaded
@@ -271,7 +319,7 @@ server_longitudinal <- function(id, rv) {
     }
     rv$dsem_result <- result
     log_decision(rv, "Over time", "DSEM", sprintf("%s; %s, %d chains of %d iterations", paste(result$vars, collapse = ", "),
-      tolower(DSEM_PRESETS[[result$preset]]$label), result$chains, result$iter))
+      dsem_structure_label(result), result$chains, result$iter))
   })
 
   output$dsem_progress_ui <- renderUI({
@@ -295,23 +343,59 @@ server_longitudinal <- function(id, rv) {
     req(rv$dsem_result); req(dsem_convergence(rv$dsem_result)$ok)
     e <- dsem_effects(rv$dsem_result)
     lagged <- e[grepl("^(Autoregression|Cross-lag)", e$Effect), ]
-    apa_line(paste0("DSEM (", tolower(DSEM_PRESETS[[rv$dsem_result$preset]]$label), "; ", rv$dsem_result$chains, " chains \u00d7 ",
+    apa_line(paste0("DSEM (", dsem_structure_label(rv$dsem_result), "; ", rv$dsem_result$chains, " chains \u00d7 ",
       format(rv$dsem_result$iter, big.mark = ","), " iterations): ",
-      paste(sprintf("%s = %s, 95%% CrI %s", lagged$Effect, num(lagged$Estimate, 2), vapply(seq_len(nrow(lagged)), function(i) ci(lagged$Lower[i], lagged$Upper[i]), "")), collapse = "; "), "."))
+      paste(sprintf("%s (%s) = %s, 95%% CrI %s", vapply(lagged$Param, dsem_symbol, "", html = FALSE), tolower(lagged$Effect), num(lagged$Estimate, 2), vapply(seq_len(nrow(lagged)), function(i) ci(lagged$Lower[i], lagged$Upper[i]), "")), collapse = "; "), "."))
   })
   output$dsem_code <- renderText({
     req(rv$dsem_result)
     paste(longitudinal_script(list(dsem_result = rv$dsem_result, lon = rv$lon)), collapse = "\n")
   })
+  dsem_dt <- function(effects, provisional) {
+    defs <- vapply(effects$Type, function(t) gsub("<[^>]+>", "", DSEM_PARAMETER_TYPES[[t]]$def), "")
+    table <- data.frame(
+      Parameter = sprintf('<span class="sem-sym" title="%s">%s</span><br><code class="sem-mlts-name">%s</code>',
+                          htmltools::htmlEscape(defs, attribute = TRUE), effects$Symbol, htmltools::htmlEscape(effects$Param)),
+      Description = htmltools::htmlEscape(effects$Effect),
+      Level = vapply(effects$Type, function(t) DSEM_PARAMETER_TYPES[[t]]$level, ""),
+      Mean = round(effects$Estimate, 3), SD = round(effects$SD, 3),
+      `95% CrI` = vapply(seq_len(nrow(effects)), function(i) ci(effects$Lower[i], effects$Upper[i], 3), ""),
+      Rhat = round(effects$Rhat, 3), `Bulk ESS` = round(effects$ESS), `Tail ESS` = round(effects$TailESS),
+      check.names = FALSE, stringsAsFactors = FALSE)
+    names(table)[names(table) == "Rhat"] <- "R\u0302"
+    if (provisional) names(table)[names(table) == "Mean"] <- "Mean (provisional)"
+    datatable(table, escape = FALSE, options = list(dom = "t", ordering = FALSE, pageLength = 100), rownames = FALSE,
+              class = "display compact sem-param-table")
+  }
   output$dsem_table <- renderDT({
     req(rv$dsem_result)
-    effects <- dsem_effects(rv$dsem_result)
-    effects[c("Estimate", "SD", "Lower", "Upper", "Rhat")] <- lapply(effects[c("Estimate", "SD", "Lower", "Upper", "Rhat")], round, 3)
-    effects[c("ESS", "TailESS")] <- lapply(effects[c("ESS", "TailESS")], round)
-    names(effects) <- c("Description", "Parameter", if (dsem_convergence(rv$dsem_result)$ok) "Mean" else "Mean (provisional)",
-                        "SD", "2.5%", "97.5%", "R\u0302", "Bulk ESS", "Tail ESS")
-    effects <- effects[c(2, 1, 3:9)]
-    datatable(effects, options = list(dom = "t", ordering = FALSE, pageLength = 50), rownames = FALSE, class = "display compact sem-param-table")
+    dsem_dt(dsem_effects(rv$dsem_result), !dsem_convergence(rv$dsem_result)$ok)
+  })
+  output$dsem_cor_table <- renderDT({
+    req(rv$dsem_result)
+    cors <- dsem_effects(rv$dsem_result, correlations = TRUE)
+    validate(need(!is.null(cors), "Only one random effect per person, so there are no correlations between them."))
+    dsem_dt(cors, !dsem_convergence(rv$dsem_result)$ok)
+  })
+  output$dsem_key_ui <- renderUI({
+    req(rv$dsem_result)
+    r <- rv$dsem_result
+    v <- r$vars
+    present <- unique(dsem_effects(r)$Type)
+    if (!is.null(dsem_effects(r, correlations = TRUE))) present <- c(present, "r_re")
+    structure <- r$structure %||% dsem_structure(length(v), r$preset %||% "means")
+    tagList(
+      div(class = "sem-equations",
+        p(HTML(sprintf("<strong>Within</strong> (person <em>i</em>, occasion <em>t</em>): y<sub><em>it</em></sub> = \u03bc<sub><em>i</em></sub> + w<sub><em>it</em></sub>, &nbsp; w<sub><em>it</em></sub> = \u03a6<sub><em>i</em></sub> w<sub><em>i</em>,<em>t</em>\u22121</sub> + \u03b6<sub><em>it</em></sub>, &nbsp; \u03b6<sub><em>it</em></sub> ~ N(0, \u03a3<sub>\u03b6%s</sub>)",
+          if (any(grepl("^ln", structure$random))) ",<em>i</em>" else ""))),
+        p(HTML("<strong>Between</strong>: the person-specific parameters (\u03bc<sub><em>i</em></sub> and any random \u03c6 or ln \u03c3<sup>2</sup>) are multivariate normal around the fixed effects, with SDs \u03c3<sub>\u00b7</sub> and correlations \u03c1(\u00b7, \u00b7)."))),
+      p(class = "hint", HTML(paste0("Subscripts: ", paste(sprintf("%d = %s", seq_along(v), htmltools::htmlEscape(v)), collapse = ", "),
+        ". In \u03c6<sub><em>kl</em></sub>, <em>k</em> is the outcome at <em>t</em> and <em>l</em> the predictor at <em>t</em>\u22121."))),
+      tags$dl(class = "sem-param-key",
+        lapply(DSEM_PARAMETER_TYPES[intersect(names(DSEM_PARAMETER_TYPES), present)], function(t) tagList(
+          tags$dt(HTML(sprintf('<span class="sem-sym">%s</span> %s <span class="sem-level">%s</span>', t$symbol, t$kind, t$level))),
+          tags$dd(HTML(t$def), p(class = "sem-plain", t$plain))))),
+      p(class = "hint", "Notation follows ", cite_narrative("asparouhov_dsem"), " and ", cite_narrative("hamaker_grasman"), "."))
   })
   output$download_dsem <- downloadHandler(
     filename = function() paste0("sempathy_dsem_", format(Sys.Date(), "%Y%m%d"), ".csv"),

@@ -21,4 +21,23 @@ test_that("a student can take panel data through the RI-CLPM, then switch to dia
   expect_match(text_of(app, ".sem-context-line"), "80 people, 3,600 rows")
   click(app, "longitudinal-confirm_lon_btn")
   expect_true(visible(app, "#longitudinal-run_dsem_btn"))
+
+  # Parameter-level choices and presets stay in step, in both directions.
+  app$run_js("document.querySelector('a[data-value=\"lon_dsem\"]').click(); document.querySelector('.sem-dsem-structure').open = true")
+  wait_for(app, "input[name='longitudinal-dsem_random_phi'][value='phi(1)_11']")
+  checked <- function() js(app, "[...document.querySelectorAll('.sem-dsem-structure input:checked')].map(i => i.value).join(',')")
+  preset <- function() js(app, "document.querySelector('input[name=\"longitudinal-dsem_preset\"]:checked').value")
+  set_preset <- function(value) {
+    app$run_js(sprintf("document.querySelector('input[name=\"longitudinal-dsem_preset\"][value=\"%s\"]').click()", value))
+    app$wait_for_idle(); Sys.sleep(.5); app$wait_for_idle()
+  }
+  expect_equal(checked(), "")
+  set_preset("dynamics")
+  expect_equal(checked(), "phi(1)_11,phi(1)_12,phi(1)_21,phi(1)_22")
+  app$run_js("document.querySelector('input[name=\"longitudinal-dsem_zero\"][value=\"phi(1)_21\"]').click()")
+  app$wait_for_idle(); Sys.sleep(.5); app$wait_for_idle()
+  expect_equal(preset(), "custom")
+  set_preset("means")                                   # back to the default clears every box
+  expect_equal(checked(), "")
+  expect_equal(preset(), "means")
 })

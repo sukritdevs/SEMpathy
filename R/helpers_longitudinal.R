@@ -382,26 +382,27 @@ DSEM_RUNS <- list(quick = list(label = "2 chains \u00d7 1,000", chains = 2, iter
 
 # Everything the background job needs, as plain values.
 # `run` is a key of DSEM_RUNS, or list(chains, iter) for a custom length.
-dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick") {
+dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick", structure = NULL) {
   stopifnot(preset %in% names(DSEM_PRESETS), length(vars) >= 1)
+  structure <- structure %||% dsem_structure(length(vars), if (preset == "custom") "means" else preset)
   length_of_run <- if (is.list(run)) run else DSEM_RUNS[[run]]
   stopifnot(!is.null(length_of_run), length_of_run$chains >= 2, length_of_run$iter >= 200)
   data <- df[, c(id, time, vars)]
   names(data)[1:2] <- c("id", "time")
   data <- data[order(data$id, data$time), ]
-  c(list(data = data, vars = vars, preset = preset), length_of_run[c("chains", "iter")])
+  c(list(data = data, vars = vars, preset = dsem_preset_of(length(vars), structure), structure = structure,
+         model_args = dsem_model_args(length(vars), structure)), length_of_run[c("chains", "iter")])
 }
 
 # Runs in a separate R process (callr), so the app stays usable and the run can be cancelled.
 run_dsem_job <- function(spec) {
-  preset <- list(means = c(TRUE, TRUE), dynamics = c(FALSE, TRUE), full = c(FALSE, FALSE))[[spec$preset]]
-  model <- mlts::mlts_model(q = length(spec$vars), fix_dynamics = preset[1], fix_inno_vars = preset[2])
+  model <- do.call(mlts::mlts_model, Filter(Negate(is.null), spec$model_args))
   fit <- mlts::mlts_fit(model = model, data = spec$data, id = "id", ts = spec$vars, time = "time",
                         iter = spec$iter, chains = spec$chains, cores = min(spec$chains, max(1, parallel::detectCores() - 1)),
                         refresh = max(1, spec$iter %/% 20), seed = 2026, print_message = FALSE, print_warning = FALSE)
   divergent <- tryCatch(sum(rstan::get_divergent_iterations(fit$stanfit)), error = function(e) NA_integer_)
   # The Stan object is large and only needed for diagnostics already taken.
-  list(summary = fit$pop.pars.summary, divergent = divergent, vars = spec$vars, preset = spec$preset,
+  list(summary = fit$pop.pars.summary, divergent = divergent, vars = spec$vars, preset = spec$preset, structure = spec$structure,
        chains = spec$chains, iter = spec$iter, people = length(unique(spec$data$id)), rows = nrow(spec$data))
 }
 
@@ -416,29 +417,36 @@ dsem_progress <- function(lines, chains, iter) {
 
 # mlts writes phi(1)_ij for the effect of variable j at t-1 on variable i at t (checked against
 # simulated data in tests/testthat/test-longitudinal.R). Plain names for every parameter type.
-dsem_effects <- function(result) {
+dsem_effects <- function(result, correlations = FALSE) {
   s <- result$summary
   v <- result$vars
   index <- function(param) as.integer(strsplit(sub(".*_", "", param), "")[[1]])
-  rows <- lapply(seq_len(nrow(s)), function(i) {
-    param <- s$Param[i]; type <- s$Type[i]
-    label <- if (grepl("^phi\\(1\\)_", param)) {
-      ij <- index(param)
-      if (ij[1] == ij[2]) sprintf("Autoregression %s", v[ij[1]]) else sprintf("Cross-lag %s \u2192 %s", v[ij[2]], v[ij[1]])
-    } else if (grepl("^sigma_phi\\(1\\)_", param)) {
-      ij <- index(param)
-      if (ij[1] == ij[2]) sprintf("SD of autoregression %s", v[ij[1]]) else sprintf("SD of cross-lag %s \u2192 %s", v[ij[2]], v[ij[1]])
-    } else if (grepl("^mu_", param)) sprintf("Mean %s", v[index(param)[1]])
-    else if (grepl("^sigma_mu_", param)) sprintf("SD of person means %s", v[index(param)[1]])
-    else if (grepl("^ln\\.sigma2_", param)) sprintf("Log innovation variance %s", v[index(param)[1]])
-    else if (grepl("^sigma_ln\\.sigma2_", param)) sprintf("SD of log innovation variance %s", v[index(param)[1]])
-    else if (grepl("^r\\.zeta_", param)) sprintf("Innovation correlation %s", paste(v[index(param)], collapse = ", "))
-    else NA_character_
-    if (is.na(label) || type == "Random effect correlation") return(NULL)
-    data.frame(Effect = label, Param = param, Estimate = s$mean[i], SD = (s$sd %||% rep(NA_real_, nrow(s)))[i], Lower = s$`2.5%`[i], Upper = s$`97.5%`[i],
-               Rhat = s$Rhat[i], ESS = s$Bulk_ESS[i], TailESS = (s$Tail_ESS %||% rep(NA_real_, nrow(s)))[i], stringsAsFactors = FALSE)
-  })
-  do.call(rbind, rows)
+  name_of <- function(param) {
+    type <- dsem_param_type(param)
+    if (is.na(type)) return(NA_character_)
+    inner <- sub("^sigma_", "", param)
+    switch(type,
+      mu = sprintf("Mean %s", v[index(param)[1]]),
+      sigma_mu = sprintf("SD of person means %s", v[index(param)[1]]),
+      phi_auto = sprintf("Autoregression %s", v[index(param)[1]]),
+      phi_cross = { ij <- index(param); sprintf("Cross-lag %s \u2192 %s", v[ij[2]], v[ij[1]]) },
+      sigma_phi = { ij <- index(inner); if (ij[1] == ij[2]) sprintf("SD of autoregression %s", v[ij[1]]) else sprintf("SD of cross-lag %s \u2192 %s", v[ij[2]], v[ij[1]]) },
+      sigma = sprintf("Innovation SD %s", v[index(param)[1]]),
+      lnsigma = sprintf("Log innovation variance %s", v[index(param)[1]]),
+      sigma_lnsigma = sprintf("SD of log innovation variance %s", v[index(inner)[1]]),
+      r_zeta = sprintf("Innovation correlation %s", paste(v[index(param)], collapse = ", ")),
+      r_re = "Random-effect correlation")
+  }
+  col <- function(name) if (is.null(s[[name]])) rep(NA_real_, nrow(s)) else s[[name]]
+  type <- vapply(s$Param, dsem_param_type, "")
+  keep <- !is.na(type) & (correlations == (type == "r_re"))
+  if (!any(keep)) return(NULL)
+  out <- data.frame(Effect = vapply(s$Param[keep], name_of, ""), Param = s$Param[keep],
+    Symbol = vapply(s$Param[keep], dsem_symbol, ""), Type = unname(type[keep]),
+    Estimate = col("mean")[keep], SD = col("sd")[keep], Lower = col("2.5%")[keep], Upper = col("97.5%")[keep],
+    Rhat = col("Rhat")[keep], ESS = col("Bulk_ESS")[keep], TailESS = col("Tail_ESS")[keep], stringsAsFactors = FALSE)
+  rownames(out) <- NULL
+  out
 }
 
 dsem_convergence <- function(result) {
@@ -454,7 +462,7 @@ explain_dsem <- function(result) {
     num(conv$rhat, 3), format(round(conv$ess)), format(result$divergent %||% NA), result$chains, format(result$iter, big.mark = ","))
   out <- list(if (conv$ok) finding("ok", "Converged", diag_text, plain = "The sampler did its job, so the estimates can be read.")
     else finding("attention", "Not converged: do not interpret", paste0(diag_text, " Required: R\u0302 < 1.01, ESS \u2265 100 per chain, no divergences."),
-      if (result$preset == "means") "Increase the number of iterations." else "Reduce the random effects (random intercepts only) or increase the number of iterations.",
+      if (!length((result$structure %||% dsem_structure(length(result$vars), result$preset %||% "means"))$random)) "Increase the number of iterations." else "Reduce the random effects (random intercepts only) or increase the number of iterations.",
       c("vehtari_rhat", "gelman_rubin"),
       plain = "The chains disagree, so the numbers may still change a lot."))
   if (!conv$ok) return(c(out, list(finding("info", "Estimates in the table are provisional"))))
@@ -465,16 +473,18 @@ explain_dsem <- function(result) {
     excludes <- row$Lower > 0 || row$Upper < 0
     auto <- startsWith(row$Effect, "Autoregression")
     out[[row$Effect]] <- finding(if (excludes) "ok" else "info",
-      sprintf("%s (%s): %s, 95%% CrI %s", row$Effect, row$Param, num(row$Estimate, 3), ci(row$Lower, row$Upper, 3)),
+      sprintf("%s = %s, 95%% CrI %s (%s)", dsem_symbol(row$Param, html = FALSE), num(row$Estimate, 3), ci(row$Lower, row$Upper, 3),
+              sub("^Autoregression", "autoregression", sub("^Cross-lag", "cross-lag", row$Effect))),
       sprintf("Posterior SD = %s", num(row$SD, 3)),
       plain = if (auto) "How much of a deviation from a person's usual level is still there at the next measurement (inertia)."
               else "How a deviation in one measure predicts a deviation in the other at the next measurement, within the same person.",
       tag = if (excludes) "CrI \u2260 0" else "CrI \u220b 0")
   }
-  spread <- effects[grepl("^SD of autoregression", effects$Effect), ]
+  spread <- effects[effects$Type == "sigma_phi", ]
   if (nrow(spread)) out$spread <- finding("info",
-    paste0("Between-person SD of autoregression: ", paste(sprintf("%s %s", sub("SD of autoregression ", "", spread$Effect), num(spread$Estimate, 3)), collapse = ", ")),
-    plain = "People differ in how long their states linger.")
+    paste0("Between-person SDs of the random lagged effects: ", paste(sprintf("%s = %s", vapply(spread$Param, dsem_symbol, "", html = FALSE), num(spread$Estimate, 3)), collapse = ", ")),
+    "With a fixed effect φ and SD σ, about 95% of persons' effects lie within φ ± 1.96σ, assuming normally distributed random effects.",
+    plain = "People differ in how long their states linger or spill over.")
   c(out, list(finding("info", "Within-level parameters with latent person-mean centring", refs = c("asparouhov_dsem", "hamaker_grasman"),
     plain = "DSEM separates each person's usual level from their ups and downs without the bias of subtracting the observed mean.")))
 }
@@ -526,9 +536,11 @@ longitudinal_script <- function(rv) {
   }
   if (!is.null(rv$dsem_result)) {
     r <- rv$dsem_result
-    fixed <- list(means = c("TRUE", "TRUE"), dynamics = c("FALSE", "TRUE"), full = c("FALSE", "FALSE"))[[r$preset]]
+    args <- Filter(Negate(is.null), dsem_model_args(length(r$vars), r$structure %||% dsem_structure(length(r$vars), r$preset %||% "means")))
     out <- c(out, "# ── Change over time: dynamic SEM (Asparouhov, Hamaker & Muthen, 2018) with the mlts package ──",
-      sprintf("dsem_model <- mlts::mlts_model(q = %d, fix_dynamics = %s, fix_inno_vars = %s)", length(r$vars), fixed[1], fixed[2]),
+      "# ranef_zero: parameters fixed to be the same for every person; fixef_zero: effects omitted",
+      sprintf("dsem_model <- mlts::mlts_model(%s)", paste(sprintf("%s = %s", names(args), vapply(args, function(a)
+        if (is.character(a)) if (length(a) == 1) sprintf('"%s"', a) else sprintf("c(%s)", paste0('"', a, '"', collapse = ", ")) else format(a), "")), collapse = ", ")),
       sprintf("dsem <- mlts::mlts_fit(model = dsem_model, data = df, id = \"%s\", ts = c(%s), time = \"%s\", iter = %d, chains = %d, seed = 2026)",
               rv$lon$id %||% "id", paste0('"', r$vars, '"', collapse = ", "), rv$lon$time %||% "time", r$iter, r$chains),
       "summary(dsem)", "")

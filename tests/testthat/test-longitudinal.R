@@ -115,7 +115,7 @@ test_that("mlts parameter names become plain effects, in the right direction", {
 test_that("explain_dsem() refuses to read an unconverged run", {
   ok <- explain_dsem(fake_dsem())
   expect_match(ok[[1]]$title, "Converged")
-  expect_true(any(grepl("Cross-lag rumination", vapply(ok, `[[`, "", "title"))))
+  expect_true(any(startsWith(vapply(ok, `[[`, "", "title"), "\u03c6\u2081\u2082 = 0.200, 95% CrI [0.150, 0.250] (cross-lag rumination")))
   bad <- explain_dsem(fake_dsem(rhat = 1.05, ess = 40, divergent = 3))
   expect_equal(bad[[1]]$status, "attention")
   expect_match(bad[[1]]$detail, "3 divergent")
@@ -183,3 +183,55 @@ test_that("diary settings are checked before they are accepted", {
   })
 })
 
+
+test_that("DSEM parameters are written in conventional notation, each with a definition", {
+  expect_equal(dsem_symbol("phi(1)_12"), "\u03c6<sub>12</sub>")
+  expect_equal(dsem_symbol("mu_2", html = FALSE), "\u03bc\u2082")
+  expect_equal(dsem_symbol("sigma_mu_1"), "\u03c3<sub>\u03bc<sub>1</sub></sub>")
+  expect_equal(dsem_symbol("sigma_1"), "\u03c3<sub>\u03b61</sub>")
+  expect_equal(dsem_symbol("r.zeta_12", html = FALSE), "r(\u03b6\u2081, \u03b6\u2082)")
+  expect_equal(dsem_symbol("r_mu_1.phi(1)_11", html = FALSE), "\u03c1(\u03bc\u2081, \u03c6\u2081\u2081)")
+  # Every parameter name mlts can return has a type, and every type a definition.
+  params <- c("mu_1", "phi(1)_11", "phi(1)_12", "sigma_1", "ln.sigma2_1", "r.zeta_12", "sigma_mu_1",
+              "sigma_phi(1)_12", "sigma_ln.sigma2_1", "r_mu_1.mu_2")
+  types <- vapply(params, dsem_param_type, "")
+  expect_false(anyNA(types))
+  expect_true(all(types %in% names(DSEM_PARAMETER_TYPES)))
+  expect_true(all(vapply(DSEM_PARAMETER_TYPES, function(t) nzchar(t$def) && nzchar(t$plain) && t$level %in% c("Within", "Between"), NA)))
+  # Fixed innovation SDs (mlts: sigma_k) are reported, not dropped.
+  fake <- fake_dsem()
+  fake$summary <- rbind(fake$summary, transform(fake$summary[1, ], Param = "sigma_1", Type = "Fixed effect"))
+  e <- dsem_effects(fake)
+  expect_equal(e$Effect[e$Param == "sigma_1"], "Innovation SD mood")
+  expect_equal(dsem_effects(fake, correlations = TRUE)$Param, "r_mu_1.mu_2")
+})
+
+test_that("the user's parameter-level choices become the matching mlts model", {
+  skip_if_not_installed("mlts")
+  q <- 2
+  # Presets give exactly the model the mlts shortcuts give.
+  for (k in c("means", "dynamics", "full")) {
+    args <- Filter(Negate(is.null), dsem_model_args(q, dsem_structure(q, k)))
+    ours <- suppressMessages(do.call(mlts::mlts_model, args))
+    ref <- suppressMessages(mlts::mlts_model(q = q, fix_dynamics = k == "means", fix_inno_vars = k != "full"))
+    expect_identical(ours[c("Param", "isRandom")], ref[c("Param", "isRandom")], info = k)
+    expect_equal(dsem_preset_of(q, dsem_structure(q, k)), k)
+  }
+  # An empty choice is character(0): Shiny would read NULL as "leave the boxes as they are".
+  expect_identical(dsem_structure(q, "means")$random, character(0))
+  # Custom: random autoregressions only, mood -> rumination omitted, innovations uncorrelated.
+  s <- dsem_structure_clean(q, random = c("phi(1)_11", "phi(1)_22", "phi(1)_21"), zero = "phi(1)_21", independent = TRUE)
+  expect_equal(s$random, c("phi(1)_11", "phi(1)_22"))                 # an omitted effect cannot be random
+  expect_equal(dsem_preset_of(q, s), "custom")
+  m <- suppressMessages(do.call(mlts::mlts_model, Filter(Negate(is.null), dsem_model_args(q, s))))
+  expect_false("phi(1)_21" %in% m$Param)
+  expect_false(any(grepl("^r\\.zeta", m$Param)))
+  expect_equal(m$isRandom[match(c("phi(1)_11", "phi(1)_12", "phi(1)_22"), m$Param)], c(1, 0, 1))
+  expect_equal(dsem_structure_label(list(vars = c("mood", "rumination"), structure = s)),
+               "random \u03bc, \u03c6\u2081\u2081, \u03c6\u2082\u2082; \u03c6\u2082\u2081 = 0; uncorrelated innovations")
+  spec <- dsem_job_spec(data.frame(p = 1, t = 1, a = 1, b = 1), "p", "t", c("a", "b"), "custom", "quick", s)
+  expect_equal(spec$preset, "custom")
+  expect_equal(spec$model_args$fixef_zero, "phi(1)_21")
+  expect_match(paste(longitudinal_script(list(dsem_result = list(vars = c("a", "b"), structure = s, iter = 1000, chains = 2),
+                                              lon = list(id = "p", time = "t"))), collapse = "\n"), 'fixef_zero = "phi(1)_21"', fixed = TRUE)
+})

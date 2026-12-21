@@ -54,7 +54,10 @@ TOOLTIPS <- c(
   "longitudinal-dsem_chains" = "At least 2, so convergence (R-hat) can be assessed.",
   "longitudinal-dsem_iter" = "Per chain, including warm-up (half).",
   "longitudinal-net_prune" = "Removes links that are not clearly different from zero, so the picture shows only what is well supported.",
-  "longitudinal-dsem_preset" = "Which within-level parameters vary across persons. More random effects need longer series and longer runs.",
+  "longitudinal-dsem_preset" = "Which within-level parameters vary across persons. Shortcuts for the parameter-by-parameter choices below. More random effects need longer series and longer runs.",
+  "longitudinal-dsem_random_phi" = "Ticked: the lagged effect differs between persons (estimates its mean and between-person SD). Unticked: one value for everyone.",
+  "longitudinal-dsem_random_ln" = "Ticked: persons differ in the size of their unpredictable changes (volatility), modelled as a random log variance.",
+  "longitudinal-dsem_zero" = "Omit a cross-lagged effect you have reason to exclude. It is then neither estimated nor random.",
   "longitudinal-dsem_run" = "Report only results from a run that meets the convergence criteria.",
   # Buttons whose effect is not obvious from the label
   "cfa-carry_to_joint_btn" = "Builds the joint model from your factors, including anything you added or removed here.",
