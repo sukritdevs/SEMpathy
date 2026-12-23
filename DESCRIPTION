@@ -1,6 +1,6 @@
 Package: SEMpathy
 Title: SEMpathy: Structural Equation Modeling Workspace
-Version: 4.0.0
+Version: 4.1.0
 Authors@R: person("SEMpathy", "Team", role = c("aut", "cre"), email = "sukritb04@gmail.com")
 Description: A guided local Shiny application for scale preparation, confirmatory
     factor analysis, structural equation modeling, mediation, moderation, and
