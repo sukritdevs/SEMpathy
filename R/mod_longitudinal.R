@@ -147,7 +147,7 @@ longitudinalUI <- function(id) {
               tags$details(class = "sem-inline-details",
                 tags$summary("Person-level variables and floor effects"),
                 uiOutput(ns("dsem_person_ui"))),
-              p(class = "hint", "Half of each chain is warm-up. Priors: mlts defaults."),
+              p(class = "hint", "Half of each chain is warm-up. Priors: mlts defaults, except that a grand mean far from 0 gets a prior centred on the data."),
               actionButton(ns("run_dsem_btn"), "Run DSEM", class = "btn-primary btn-block")),
             guide("DSEM estimation and diagnostics",
               p("Person means are latent, so the within-person lagged effects are free of the bias that observed person-mean centring introduces in short series ",

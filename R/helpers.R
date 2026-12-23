@@ -2278,8 +2278,7 @@ generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
 
 apa_p <- function(p) {
   if (is.na(p)) return("—")
-  if (p < .001) return("< .001")
-  num0(p, 3)   # 1.000 when p rounds to 1
+  apaw_p(p)
 }
 
 apa_format_table <- function(df) {
@@ -3670,26 +3669,9 @@ generate_apa_report <- function(rv, out_path) {
   }
   # APA 7: statistical symbols in Latin letters are italic (N, M, SD, SE, p, t, F, r, b, z, df);
   # Greek letters and abbreviations (CFI, RMSEA, CI) are not.
-  stat_runs <- function(txt, size = 12, italic = FALSE) {
-    re <- "(?<![[:alpha:]\\p{L}])(N|n|M|SD|SE|p|t|F|r|b|B|z|df)(?=\\s?(=|<|>|\u2264|\u2265|\\())"
-    hits <- gregexpr(re, txt, perl = TRUE)[[1]]
-    plain <- officer::fp_text(font.size = size, font.family = BODY_FONT, italic = italic)
-    ital <- officer::fp_text(font.size = size, font.family = BODY_FONT, italic = TRUE)
-    if (hits[1] == -1) return(list(officer::ftext(txt, plain)))
-    runs <- list(); pos <- 1
-    for (k in seq_along(hits)) {
-      start <- hits[k]; len <- attr(hits, "match.length")[k]
-      if (start > pos) runs <- c(runs, list(officer::ftext(substr(txt, pos, start - 1), plain)))
-      runs <- c(runs, list(officer::ftext(substr(txt, start, start + len - 1), ital)))
-      pos <- start + len
-    }
-    if (pos <= nchar(txt)) runs <- c(runs, list(officer::ftext(substring(txt, pos), plain)))
-    runs
-  }
+  stat_runs <- function(txt, size = 12, italic = FALSE) apaw_stat_runs(txt, size = size, font = BODY_FONT, italic = italic)
   # Body paragraphs: double-spaced, first line indented 0.5 in (36 pt).
-  body_text <- function(doc, txt)
-    officer::body_add_fpar(doc, do.call(officer::fpar, c(stat_runs(txt),
-      list(fp_p = officer::fp_par(line_spacing = 2, first_line = 36)))))
+  body_text <- function(doc, txt) apaw_body_par(doc, txt, size = 12, font = BODY_FONT)
   bold_par <- function(doc, txt)
     officer::body_add_fpar(doc, officer::fpar(
       officer::ftext(txt, officer::fp_text(bold = TRUE, font.size = 12, font.family = BODY_FONT)),
@@ -3708,28 +3690,8 @@ generate_apa_report <- function(rv, out_path) {
   # set to the same value for a real hanging indent). 36pt = 0.5in = 720 twips.
   # APA 7: the journal name and volume (articles) or the book title (books, edited volumes)
   # are italic. Split the formatted reference into runs at those places.
-  ref_runs <- function(txt) {
-    plain <- officer::fp_text(font.size = 12, font.family = BODY_FONT)
-    ital <- officer::fp_text(font.size = 12, font.family = BODY_FONT, italic = TRUE)
-    pieces <- function(...) { x <- c(...); lapply(seq_along(x), function(i) officer::ftext(x[i], if (names(x)[i] == "i") ital else plain)) }
-    head <- regmatches(txt, regexec("^(.*?\\([0-9]{4}[a-z]?\\)\\. )(.*)$", txt, perl = TRUE))[[1]]
-    if (length(head) != 3) return(list(officer::ftext(txt, plain)))
-    rest <- head[3]
-    chap <- regmatches(rest, regexec("^(.*?In .*?\\(Eds?\\.\\), )(.*?)( \\(pp\\..*)$", rest, perl = TRUE))[[1]]
-    if (length(chap) == 4) return(pieces(p = head[2], p = chap[2], i = chap[3], p = chap[4]))
-    art <- regmatches(rest, regexec("^(.*?[.?!] )([^.]+?)(, )([0-9]+)(.*)$", rest, perl = TRUE))[[1]]
-    if (length(art) == 6) return(pieces(p = head[2], p = art[2], i = art[3], p = art[4], i = art[5], p = art[6]))
-    online <- regmatches(rest, regexec("^(.*?[.?!] )([^.]+?)(\\. https://.*)$", rest, perl = TRUE))[[1]]
-    if (length(online) == 4) return(pieces(p = head[2], p = online[2], i = online[3], p = online[4]))
-    soft <- regmatches(rest, regexec("^(.*?)( \\(Version [^)]*\\) \\[Computer software\\]\\..*)$", rest, perl = TRUE))[[1]]
-    if (length(soft) == 3) return(pieces(p = head[2], i = soft[2], p = soft[3]))
-    book <- regmatches(rest, regexec("^([^.]+?)( \\([0-9]+[a-z]{2} ed\\.\\))?(\\. .*)$", rest, perl = TRUE))[[1]]
-    if (length(book) == 4) return(pieces(p = head[2], i = book[2], p = book[3], p = book[4]))
-    list(officer::ftext(txt, plain))
-  }
-  ref_par <- function(doc, txt)
-    officer::body_add_fpar(doc, do.call(officer::fpar, c(ref_runs(txt),
-      list(fp_p = officer::fp_par(line_spacing = 2, hanging = 36, padding.left = 36)))))
+  ref_runs <- function(txt) apaw_text_reference_runs(txt, size = 12, font = BODY_FONT)
+  ref_par <- function(doc, txt) apaw_reference_par(doc, ref_runs(txt))
 
   refs_used <- character(0)
   cite <- function(key) refs_used <<- unique(c(refs_used, key))
@@ -3838,10 +3800,7 @@ generate_apa_report <- function(rv, out_path) {
   doc <- officer::body_set_default_section(doc, officer::prop_section(
     # APA 7: page number in the header, flush right, on every page.
     page_margins = officer::page_mar(top = 1, bottom = 1, left = 1, right = 1),
-    header_default = officer::block_list(officer::fpar(
-      officer::run_word_field(field = "PAGE"),
-      fp_p = officer::fp_par(text.align = "right")
-    ))
+    header_default = apaw_page_number_header()
   ))
   # The paper's title, bold and centred, then the text; the bracketed draft note is meant to be
   # deleted (a title page, abstract and Introduction are the author's to write).
@@ -4222,22 +4181,4 @@ generate_apa_report <- function(rv, out_path) {
 # officer's template gives its Heading 1-3 styles outline numbering (Word shows "1", "1.1" before
 # each heading). APA headings are not numbered, so the numbering is taken out of every heading
 # style in the saved file; the styles themselves stay, for Word's navigation pane.
-docx_unnumber_headings <- function(path) {
-  dir <- tempfile("docx-")
-  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
-  utils::unzip(path, exdir = dir)
-  styles_path <- file.path(dir, "word", "styles.xml")
-  if (!file.exists(styles_path)) return(invisible(path))
-  xml <- paste(readLines(styles_path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  styles <- gregexpr("<w:style [^>]*>.*?</w:style>", xml, perl = TRUE)
-  blocks <- regmatches(xml, styles)[[1]]
-  heading <- grepl("w:type=\"paragraph\"", blocks) & grepl("<w:outlineLvl |<w:name w:val=\"heading [1-9]\"", blocks)
-  blocks[heading] <- gsub("<w:numPr>.*?</w:numPr>", "", blocks[heading], perl = TRUE)
-  regmatches(xml, styles) <- list(blocks)
-  writeLines(enc2utf8(xml), styles_path, useBytes = TRUE)
-  files <- list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
-  files <- c(intersect("[Content_Types].xml", files), setdiff(files, "[Content_Types].xml"))
-  unlink(path)
-  zip::zip(path, files = files, root = dir, mode = "mirror")
-  invisible(path)
-}
+docx_unnumber_headings <- function(path) apaw_unnumber_headings(path)

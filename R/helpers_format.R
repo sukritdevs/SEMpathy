@@ -6,18 +6,8 @@ NULL
 # unbounded ones (estimates, SEs, z, chi-square) with it.
 
 # 0.0456 -> ".046"; -0.5 -> "-.500"
-num0 <- function(x, digits = 3) {
-  if (length(x) != 1) return(vapply(x, num0, "", digits = digits))
-  if (is.null(x) || is.na(x)) return("\u2014")
-  s <- formatC(round(x, digits) + 0, format = "f", digits = digits)   # + 0 turns -0 into 0
-  s <- sub("^(-?)0\\.", "\\1.", s)
-  sub("^-", "\u2212", s)
-}
-num <- function(x, digits = 2) {
-  if (length(x) != 1) return(vapply(x, num, "", digits = digits))
-  if (is.null(x) || is.na(x)) return("\u2014")
-  sub("^-", "\u2212", formatC(round(x, digits) + 0, format = "f", digits = digits, big.mark = ","))
-}
+num0 <- function(x, digits = 3) apaw_num0(x, digits)   # R/apa_engine.R
+num <- function(x, digits = 2) apaw_num(x, digits)
 # "p < .001", "p = .042"
 pval <- function(p) {
   if (is.null(p) || is.na(p)) return("p not available")

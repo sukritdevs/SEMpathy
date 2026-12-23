@@ -175,72 +175,19 @@ reference_records <- local({
 })
 
 # "Hu, L., & Bentler, P. M." from Crossref author records, APA style (up to 20 authors).
-.apa_authors <- function(authors) {
-  one <- function(a) {
-    given <- trimws(gsub("\\([^)]*\\)", "", a$given %||% ""))   # "Lijuan (Peggy)" -> "Lijuan"
-    initials <- paste0(substr(strsplit(gsub("-", " ", given), "\\s+")[[1]], 1, 1), ".", collapse = " ")
-    if (!nzchar(a$given %||% "")) a$family else paste0(a$family, ", ", initials)
-  }
-  names <- vapply(authors, one, "")
-  if (length(names) == 1) return(names)
-  if (length(names) > 20) names <- c(names[1:19], "\u2026", utils::tail(names, 1))
-  paste0(paste(utils::head(names, -1), collapse = ", "), ", & ", utils::tail(names, 1))
-}
+.apa_authors <- function(authors) apaw_author_list(authors)
 
 # APA reference titles are in sentence case; Crossref often stores them in title case.
 # Lower-cases every word except the first, the first after a colon, question mark or dash,
 # acronyms and names written with inner capitals (SEM, WLSMV, McDonald), and proper nouns.
-.TITLE_PROPER <- c("Bayesian", "Monte", "Carlo", "Markov", "Gibbs", "Likert", "Mplus", "Stan", "Hu", "Bentler's",
-                   "Bentler", "Cronbach's", "McDonald's", "R", "Pearson", "Fisher", "Johnson-Neyman", "Neyman", "Wald",
-                   "COGITO", "APA", "Publications", "Communications", "Board", "LMS", "QML", "CFA", "SEM", "VAR", "Ising", "Gaussian", "Wishart", "Satorra-Bentler")
-.TITLE_LOWER <- c("lavaan", "modsem", "semTools", "lavaan/semTools", "mlts", "psychonetrics", "qgraph", "bootnet")
-.sentence_case <- function(title) {
-  title <- gsub("\\bM [Pp]lus\\b", "Mplus", title)
-  words <- strsplit(title, " ", fixed = TRUE)[[1]]
-  proper <- function(core) {
-    core <- gsub("\u2019", "'", core)
-    core %in% .TITLE_PROPER || core %in% .TITLE_LOWER ||
-      grepl("[[:upper:]]", substring(core, 2)) || grepl("[0-9]", core) ||
-      grepl("^[B-HJ-Z][^a-z]*$", core)   # a capital letter alone or with a symbol (R, R-hat); not the article "A"
-  }
-  one <- function(part, first) {
-    core <- gsub("^[^[:alnum:]]+|[^[:alnum:]'\u2019]+$", "", part)
-    if (nzchar(core) && core %in% .TITLE_LOWER) return(part)
-    if (first) return(paste0(toupper(substr(part, 1, 1)), substring(part, 2)))
-    if (nzchar(core) && proper(core)) part else tolower(part)
-  }
-  cap_next <- TRUE
-  out <- character(length(words))
-  for (i in seq_along(words)) {
-    w <- words[i]
-    if (w %in% .TITLE_PROPER || gsub("\u2019", "'", gsub("[[:punct:]]+$", "", w)) %in% .TITLE_PROPER) { out[i] <- w }
-    else {
-      parts <- strsplit(w, "-", fixed = TRUE)[[1]]
-      out[i] <- paste(vapply(seq_along(parts), function(j) one(parts[j], cap_next && j == 1), ""), collapse = "-")
-    }
-    cap_next <- grepl("[:?.!\u2014]$", w) || w %in% c("\u2014", "-", "\u2013")
-  }
-  paste(out, collapse = " ")
-}
+.sentence_case <- function(title) apaw_sentence_case(title)   # R/apa_engine.R, shared with Cleome
 
 # How to cite SEMpathy, as one line of plain text (reports, scripts, the reading list).
 sempathy_citation <- function() apa_reference_text(reference_records()[["sempathy"]], REFS$sempathy$doi)
 
 # A full APA reference as plain text (for exports).
 # `doi`: the DOI as registered in REFS, which keeps its capitalisation (Crossref returns lower case).
-apa_reference_text <- function(r, doi = r$doi) {
-  if (is.null(r)) return("")
-  # Software (APA 7, Section 10.10): Author. (Year). Title (Version x) [Computer software]. DOI
-  if (identical(r$type, "software"))
-    return(sprintf("%s (%s). %s (Version %s) [Computer software]. https://doi.org/%s", .apa_authors(r$authors), r$year,
-                   r$title, r$version %||% "", doi))
-  vol <- if (nzchar(r$volume %||% "")) paste0(", ", r$volume, if (nzchar(r$issue %||% "")) paste0("(", r$issue, ")") else "") else ""
-  pages <- if (nzchar(r$pages %||% "")) paste0(", ", gsub("-", "\u2013", r$pages)) else ""
-  title <- gsub(" :", ":", gsub("\\s+", " ", gsub("<[^>]+>", "", r$title)))
-  title <- .sentence_case(title)
-  sprintf("%s (%s). %s. %s%s%s. https://doi.org/%s", .apa_authors(r$authors), r$year, sub("\\.$", "", title),
-          r$journal, vol, pages, doi)
-}
+apa_reference_text <- function(r, doi = r$doi) apaw_reference_text(r, doi)
 
 # The same as HTML, journal and volume in italics, DOI as a link.
 apa_reference <- function(key) {

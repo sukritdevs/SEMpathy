@@ -300,9 +300,9 @@ server_longitudinal <- function(id, rv) {
     if (!length(cols)) return(p(class = "hint", "No column holds one value per person (a variable measured once), so there is nothing to add here."))
     tagList(
       selectizeInput(session$ns("dsem_covariates"), "Predict the random effects from", choices = cols, multiple = TRUE,
-                     selected = isolate(input$dsem_covariates)),
+                     selected = isolate(input$dsem_covariates), options = list(placeholder = paste("e.g.", cols[1]))),
       selectizeInput(session$ns("dsem_outcomes"), "Predict an outcome from the random effects", choices = cols, multiple = TRUE,
-                     selected = isolate(input$dsem_outcomes)),
+                     selected = isolate(input$dsem_outcomes), options = list(placeholder = "None")),
       p(class = "hint", "With every parameter random, outcomes are part of the model. Otherwise mlts 2.0.1 cannot sample them, so they are estimated in a second step from plausible values of the person parameters."),
       checkboxInput(session$ns("dsem_censor"), "Floor effect: treat the lowest score as censored", FALSE))
   })
