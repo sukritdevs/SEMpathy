@@ -60,6 +60,7 @@ Collate:
     'globals.R'
     'helpers.R'
     'helpers_decision_log.R'
+    'helpers_efa.R'
     'helpers_examples.R'
     'helpers_format.R'
     'helpers_longitudinal.R'

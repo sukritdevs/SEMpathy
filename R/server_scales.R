@@ -930,5 +930,106 @@ server_scales <- function(id, rv) {
     render_dir_cor_table(rv$spearman_result, input$cor_dir_mode %||% "auto")
   })
 
+  # ── Exploratory factor analysis ──────────────────────────────────────────────
+  output$efa_items_ui <- renderUI({
+    req(rv$df)
+    num <- names(rv$df)[vapply(rv$df, is.numeric, logical(1))]
+    selectizeInput(session$ns("efa_items"), "Items", choices = variable_choice_map(num, rv$variable_labels), multiple = TRUE,
+                   selected = isolate(input$efa_items) %||% efa_default_items(rv$df, rv$latent_vars), width = "100%")
+  })
+
+  observeEvent(input$run_efa_btn, {
+    req(rv$df)
+    items <- input$efa_items %||% character(0)
+    if (length(items) < 3) { showNotification("Choose at least three items.", type = "warning"); return() }
+    split <- efa_split(nrow(rv$df), isTRUE(input$efa_half))
+    d <- rv$df[split$efa, items, drop = FALSE]
+    ord <- intersect(items, rv$ordinal_cols %||% character(0))
+    res <- tryCatch(withProgress(message = "Running the EFA", value = .3, {
+      k <- efa_n_factors(d, items, ord)
+      nf <- if (identical(input$efa_nfactors, "auto")) k$suggested else as.integer(input$efa_nfactors)
+      nf <- max(1L, min(nf, length(items) - 1L))
+      list(fit = run_efa(d, items, nf, ord, input$efa_rotation %||% "oblimin", input$efa_fm %||% "minres"), k = k)
+    }), error = function(e) { showNotification(paste("The EFA could not be run:", conditionMessage(e)), type = "error", duration = 20); NULL })
+    req(res)
+    rv$efa_result <- c(res, list(split = split, half = isTRUE(input$efa_half), n_total = nrow(rv$df)))
+    log_decision(rv, "Scales", "Exploratory factor analysis",
+      sprintf("%d items, %d factor%s (%s), %s rotation, %s%s", length(items), res$fit$nfactors, if (res$fit$nfactors == 1) "" else "s",
+              if (identical(input$efa_nfactors, "auto")) "parallel analysis" else "chosen", res$fit$rotation, res$fit$fm,
+              if (isTRUE(input$efa_half)) sprintf("; random half of %d rows", nrow(rv$df)) else ""))
+  })
+
+  output$efa_findings_ui <- renderUI({
+    r <- rv$efa_result; req(r)
+    finding_list(c(explain_efa(r$fit, r$k),
+      if (r$half) list(finding("info", sprintf("Run on a random half: %d of %d rows", length(r$split$efa), r$n_total),
+        "The other half is kept for the CFA, so the CFA tests the structure on people the EFA did not see."))))
+  })
+  output$efa_loadings_table <- renderDT({
+    r <- rv$efa_result; req(r)
+    L <- r$fit$loadings; a <- efa_assignment(r$fit)
+    tab <- data.frame(Item = display_variable_labels(rownames(L), rv$variable_labels), check.names = FALSE, stringsAsFactors = FALSE)
+    for (j in colnames(L)) tab[[j]] <- num0(L[, j], 2)
+    tab[["h\u00b2"]] <- num0(r$fit$communality[rownames(L)], 2)
+    tab$Note <- a$Flag
+    salient <- abs(L) >= EFA_RULES$primary
+    dt <- datatable(tab, options = list(dom = "t", ordering = FALSE, pageLength = 200,
+                    columnDefs = list(list(className = "dt-right", targets = seq_len(ncol(L) + 1)))), rownames = FALSE)
+    for (j in seq_len(ncol(L))) dt <- formatStyle(dt, colnames(L)[j], fontWeight = styleEqual(tab[[colnames(L)[j]]][salient[, j]], "bold"))
+    dt
+  })
+  output$efa_phi_table <- renderDT({
+    r <- rv$efa_result; req(r)
+    validate(need(!is.null(r$fit$phi), "One factor, or an orthogonal rotation: no factor correlations."))
+    p <- r$fit$phi; tab <- data.frame(Factor = rownames(p), apply(p, 2, num0, digits = 2), check.names = FALSE)
+    datatable(tab, options = list(dom = "t", ordering = FALSE), rownames = FALSE)
+  })
+  # Suggested scales, named after the confirmed scale they overlap most with, if any.
+  efa_named_scales <- reactive({
+    r <- rv$efa_result; req(r)
+    sc <- efa_scales(r$fit)
+    if (!length(sc)) return(sc)
+    old <- rv$latent_vars %||% list()
+    nm <- vapply(names(sc), function(f) {
+      overlap <- vapply(old, function(items) length(intersect(items, sc[[f]])), 0)
+      if (length(overlap) && max(overlap) >= length(sc[[f]]) / 2) names(old)[which.max(overlap)] else paste0("Factor", sub("^F", "", f))
+    }, "")
+    stats::setNames(sc, make.unique(nm, sep = "_"))
+  })
+  output$efa_use_ui <- renderUI({
+    sc <- efa_named_scales()
+    if (!length(sc)) return(p(class = "hint", "No factor has two or more items that load on it alone, so there is nothing to turn into scales."))
+    tagList(p(class = "hint", "Scales from the items that load on one factor only (salient, no cross-loading). Items left out stay in the data."),
+      tags$ul(class = "sem-path-readback", lapply(names(sc), function(n) tags$li(tags$b(n), ": ", paste(display_variable_labels(sc[[n]], rv$variable_labels), collapse = ", ")))))
+  })
+  observeEvent(input$efa_use_btn, {
+    sc <- efa_named_scales()
+    if (!length(sc)) return()
+    rv$custom_lvs <- sc
+    rv$latent_vars <- sc
+    # The scales found from column names would otherwise come back on the next Confirm.
+    rv$hidden_vars <- unique(c(rv$hidden_vars, names(scale_groups_r())))
+    rv$reliability_results <- NULL
+    refresh_joint_model()
+    log_decision(rv, "Scales", "Scales from the EFA", paste(sprintf("%s: %s", names(sc), vapply(sc, paste, "", collapse = ", ")), collapse = "; "))
+    showNotification("The EFA's factors are now your scales. Rename them or confirm them on the first tab.", type = "message")
+    updateTabsetPanel(session, "scales_tabs", selected = "tab_scales_main")
+  })
+  output$efa_holdout_ui <- renderUI({
+    r <- rv$efa_result; req(r, r$half, length(r$split$holdout))
+    if (!is.null(rv$cfa_fit)) return(p(class = "hint", "A CFA is already fitted on all rows; reload the data to switch to the hold-out half."))
+    actionButton(session$ns("efa_holdout_btn"), sprintf("Continue with the other half (%d rows)", length(r$split$holdout)), class = "btn-outline-secondary")
+  })
+  observeEvent(input$efa_holdout_btn, {
+    r <- rv$efa_result; req(r, length(r$split$holdout), is.null(rv$cfa_fit))
+    keep <- r$split$holdout
+    rv$df <- rv$df[keep, , drop = FALSE]
+    if (!is.null(rv$df_original) && nrow(rv$df_original) == r$n_total) rv$df_original <- rv$df_original[keep, , drop = FALSE]
+    rv$reliability_results <- NULL; rv$desc_result <- NULL
+    log_decision(rv, "Scales", "Hold-out half for the CFA",
+                 sprintf("%d of %d rows (the half the EFA did not use); random split, seed 2026", length(keep), r$n_total))
+    showNotification(sprintf("Continuing with the %d rows the EFA did not see.", length(keep)), type = "message")
+  })
+
   })
 }

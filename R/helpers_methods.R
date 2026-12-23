@@ -46,6 +46,24 @@ methods_sections <- function(rv) {
       sprintf("Of all values, %.1f%% were missing.", miss))
   }
 
+  # Exploratory factor analysis
+  if (flags$has_efa) {
+    e <- rv$efa_result; f <- e$fit
+    holdout <- any(vapply(rv$decision_log %||% list(), function(x) identical(x$decision, "Hold-out half for the CFA"), NA))
+    add("Exploratory Factor Analysis",
+      sprintf("An exploratory factor analysis of %s items was run on %s, with %s extraction and %s rotation of %s correlations.",
+              .count_word(length(f$items)),
+              if (e$half) sprintf("a random half of the sample (n = %d)%s", length(e$split$efa),
+                                  if (holdout) sprintf("; the confirmatory analyses used the other half (n = %d)", length(e$split$holdout)) else "")
+              else sprintf("the full sample (N = %d)", f$n),
+              c(minres = "minimum residual", ml = "maximum likelihood")[[f$fm]] %||% f$fm,
+              if (f$rotation == "none") "no" else sub("Q$", "", f$rotation),
+              if (f$cor_type == "poly") "polychoric" else "Pearson"),
+      sprintf("The number of factors was chosen with parallel analysis {horn_1965} and checked with the minimum average partial test {velicer_1976}; %s %s retained.",
+              .count_word(f$nfactors), if (f$nfactors == 1) "factor was" else "factors were"),
+      "An item was assigned to a factor when it loaded .40 or more on it and below .30 on every other factor {fabrigar}.")
+  }
+
   # Measurement
   if (flags$has_cfa) {
     est <- rv$estimator %||% "WLSMV"; miss <- rv$missing_choice %||% "pairwise"

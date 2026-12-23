@@ -1,4 +1,21 @@
 {
+  "sempathy": {
+    "doi": "10.5281/zenodo.25495148",
+    "year": 2026,
+    "type": "software",
+    "version": "4.0.0",
+    "authors": [
+      {
+        "family": "Bhatnagar",
+        "given": "Sukrit"
+      }
+    ],
+    "title": "SEMpathy: Structural equation modeling workspace",
+    "journal": "",
+    "volume": "",
+    "issue": "",
+    "pages": ""
+  },
   "rosseel": {
     "doi": "10.18637/jss.v048.i02",
     "year": 2012,
@@ -995,6 +1012,166 @@
     "issue": "2",
     "pages": "667-718"
   },
+  "fabrigar": {
+    "doi": "10.1037/1082-989x.4.3.272",
+    "year": 1999,
+    "authors": [
+      {
+        "family": "Fabrigar",
+        "given": "Leandre R."
+      },
+      {
+        "family": "Wegener",
+        "given": "Duane T."
+      },
+      {
+        "family": "MacCallum",
+        "given": "Robert C."
+      },
+      {
+        "family": "Strahan",
+        "given": "Erin J."
+      }
+    ],
+    "title": "Evaluating the use of exploratory factor analysis in psychological research.",
+    "journal": "Psychological Methods",
+    "volume": "4",
+    "issue": "3",
+    "pages": "272-299"
+  },
+  "horn_1965": {
+    "doi": "10.1007/bf02289447",
+    "year": 1965,
+    "authors": [
+      {
+        "family": "Horn",
+        "given": "John L."
+      }
+    ],
+    "title": "A Rationale and Test for the Number of Factors in Factor Analysis",
+    "journal": "Psychometrika",
+    "volume": "30",
+    "issue": "2",
+    "pages": "179-185"
+  },
+  "velicer_1976": {
+    "doi": "10.1007/bf02293557",
+    "year": 1976,
+    "authors": [
+      {
+        "family": "Velicer",
+        "given": "Wayne F."
+      }
+    ],
+    "title": "Determining the Number of Components from the Matrix of Partial Correlations",
+    "journal": "Psychometrika",
+    "volume": "41",
+    "issue": "3",
+    "pages": "321-327"
+  },
+  "maccallum_power": {
+    "doi": "10.1037/1082-989x.1.2.130",
+    "year": 1996,
+    "authors": [
+      {
+        "family": "MacCallum",
+        "given": "Robert C."
+      },
+      {
+        "family": "Browne",
+        "given": "Michael W."
+      },
+      {
+        "family": "Sugawara",
+        "given": "Hazuki M."
+      }
+    ],
+    "title": "Power analysis and determination of sample size for covariance structure modeling.",
+    "journal": "Psychological Methods",
+    "volume": "1",
+    "issue": "2",
+    "pages": "130-149"
+  },
+  "moshagen_sempower": {
+    "doi": "10.1080/10705511.2014.950896",
+    "year": 2016,
+    "authors": [
+      {
+        "family": "Moshagen",
+        "given": "Morten"
+      },
+      {
+        "family": "Erdfelder",
+        "given": "Edgar"
+      }
+    ],
+    "title": "A New Strategy for Testing Structural Equation Models",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "23",
+    "issue": "1",
+    "pages": "54-60"
+  },
+  "muthen_mc": {
+    "doi": "10.1207/s15328007sem0904_8",
+    "year": 2002,
+    "authors": [
+      {
+        "family": "Muthén",
+        "given": "Linda K."
+      },
+      {
+        "family": "Muthén",
+        "given": "Bengt O."
+      }
+    ],
+    "title": "How to Use a Monte Carlo Study to Decide on Sample Size and Determine Power",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "9",
+    "issue": "4",
+    "pages": "599-620"
+  },
+  "satorra_saris": {
+    "doi": "10.1007/bf02294150",
+    "year": 1985,
+    "authors": [
+      {
+        "family": "Satorra",
+        "given": "Albert"
+      },
+      {
+        "family": "Saris",
+        "given": "Willem E."
+      }
+    ],
+    "title": "Power of the Likelihood Ratio Test in Covariance Structure Analysis",
+    "journal": "Psychometrika",
+    "volume": "50",
+    "issue": "1",
+    "pages": "83-90"
+  },
+  "curran_growth": {
+    "doi": "10.1080/15248371003699969",
+    "year": 2010,
+    "authors": [
+      {
+        "family": "Curran",
+        "given": "Patrick J."
+      },
+      {
+        "family": "Obeidat",
+        "given": "Khawla"
+      },
+      {
+        "family": "Losardo",
+        "given": "Diane"
+      }
+    ],
+    "title": "Twelve Frequently Asked Questions About Growth Curve Modeling",
+    "journal": "Journal of Cognition and Development",
+    "volume": "11",
+    "issue": "2",
+    "pages": "121-136"
+  },
   "klein_muthen": {
     "doi": "10.1080/00273170701710205",
     "year": 2007,
@@ -1055,22 +1232,5 @@
     "volume": "65",
     "issue": "4",
     "pages": "457-474"
-  },
-  "sempathy": {
-    "doi": "10.5281/zenodo.25495148",
-    "year": 2026,
-    "type": "software",
-    "version": "4.0.0",
-    "authors": [
-      {
-        "family": "Bhatnagar",
-        "given": "Sukrit"
-      }
-    ],
-    "title": "SEMpathy: Structural equation modeling workspace",
-    "journal": "",
-    "volume": "",
-    "issue": "",
-    "pages": ""
   }
 }

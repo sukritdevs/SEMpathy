@@ -15,7 +15,7 @@ app_flags <- function(rv) {
   sem    <- has(rv$sem_fit)
   list(
     has_data = data, has_scales = scales, has_reliability = has(rv$reliability_results),
-    has_totals = length(rv$totals_added) > 0, has_descriptives = has(rv$desc_result),
+    has_totals = length(rv$totals_added) > 0, has_descriptives = has(rv$desc_result), has_efa = has(rv$efa_result),
     has_cfa = cfa, has_sem = sem,
     has_mediation = has(rv$med_result), has_modsem = has(rv$modsem_result),
     has_slopes = has(rv$simple_slopes), has_jn = has(rv$jn_result),

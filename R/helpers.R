@@ -3208,6 +3208,22 @@ generate_replication_script <- function(rv) {
     blank()
   }
 
+  if (!is.null(rv$efa_result)) {
+    f <- rv$efa_result$fit
+    cor_arg <- if (f$cor_type == "poly") ", cor = \"poly\"" else ""
+    add(
+      "# ── Exploratory factor analysis (psych) ─────────────────────────────────",
+      sprintf("efa_items <- %s", r_vec(f$items)),
+      if (isTRUE(rv$efa_result$half)) c("set.seed(2026)   # the same random half SEMpathy used",
+        "efa_rows <- sort(sample.int(nrow(df), floor(nrow(df) / 2)))") else "efa_rows <- seq_len(nrow(df))",
+      sprintf("psych::fa.parallel(df[efa_rows, efa_items], fa = \"fa\"%s)   # number of factors (Horn, 1965)", cor_arg),
+      sprintf("psych::VSS(df[efa_rows, efa_items], n = 8%s)$map            # minimum average partial (Velicer, 1976)", cor_arg),
+      sprintf("efa <- psych::fa(df[efa_rows, efa_items], nfactors = %d, rotate = \"%s\", fm = \"%s\"%s)",
+              f$nfactors, f$rotation, f$fm, cor_arg),
+      "print(efa$loadings, cutoff = .30)")
+    blank()
+  }
+
   if (!is.null(rv$reliability_results) && length(lv) > 0) {
     add(
       "# ── 5. Reliability (Cronbach's alpha / McDonald's omega) ────────────────",
@@ -3763,6 +3779,22 @@ generate_apa_report <- function(rv, out_path) {
                          "kurtosis/SE z-test flag (Kim, 2013); — indicates the test was not applicable at",
                          "that sample size."))
     }
+  }
+
+  # ── EFA ────────────────────────────────────────────────────────────────────
+  if (!is.null(rv$efa_result)) {
+    f <- rv$efa_result$fit
+    doc <- heading(doc, "Exploratory Factor Analysis", 2)
+    doc <- body_text(doc, sprintf("Pattern loadings, communalities and the items' assignment are presented in Table %d.", tbl_n + 1))
+    L <- f$loadings; a <- efa_assignment(f)
+    efa_disp <- data.frame(Item = display_variable_labels(rownames(L), rv$variable_labels), check.names = FALSE, stringsAsFactors = FALSE)
+    for (j in colnames(L)) efa_disp[[sub("^F", "Factor ", j)]] <- vapply(L[, j], function(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x)), "")
+    efa_disp[["h\u00b2"]] <- vapply(f$communality[rownames(L)], function(x) sub("^0\\.", ".", sprintf("%.2f", x)), "")
+    efa_disp <- apa_cells(efa_disp)
+    doc <- apa_table(doc, efa_disp, "Exploratory Factor Analysis: Pattern Loadings",
+      note = sprintf("%s extraction, %s rotation, %s correlations. h\u00b2 = communality. Loadings of .40 or more are salient.",
+                     c(minres = "Minimum residual", ml = "Maximum likelihood")[[f$fm]] %||% f$fm,
+                     if (f$rotation == "none") "no" else sub("Q$", "", f$rotation), if (f$cor_type == "poly") "polychoric" else "Pearson"))
   }
 
   # ── CFA ────────────────────────────────────────────────────────────────────

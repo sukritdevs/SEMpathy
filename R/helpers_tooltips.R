@@ -47,6 +47,11 @@ TOOLTIPS <- c(
   "moderation-mp_mode" = "Reuse the mediation chains from the SEM page, or pick predictors and an outcome here.",
   "moderation-multipath_method" = "The same method is used for every path.",
   # Change over time
+  "scales-efa_items" = "The items to explore. Leave out ids, totals and anything that is not a questionnaire item.",
+  "scales-efa_nfactors" = "Parallel analysis compares each factor with factors from random data of the same size; it is the default. Choose a number to compare solutions.",
+  "scales-efa_rotation" = "Oblique rotations let factors correlate, as psychological constructs usually do. Varimax forces them to be uncorrelated.",
+  "scales-efa_fm" = "Minimum residual works well in most samples; maximum likelihood also gives fit statistics but assumes normal data.",
+  "scales-efa_half" = "Explore on one random half, then test the structure with a CFA on the other half, so the CFA is not judged on the data that suggested it.",
   "longitudinal-lon_shape" = "Panel data has a few waves; diary data has many measurements per person. The models differ.",
   "longitudinal-panel_stationary" = "Equality constraints on the lagged effects across intervals. Untick for interval-specific effects.",
   "longitudinal-panel_estimator" = "MLR: robust (Huber-White) standard errors and scaled test. ML: normal theory.",
