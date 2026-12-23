@@ -99,6 +99,8 @@ REFS <- list(
                       "10.1037/met0000030", "Change over time"),
   schuurman = .ref("Schuurman et al., 2016", "Schuurman, Ferrer, de Boer-Sonnenschein, & Hamaker (2016). How to compare cross-lagged associations in a multilevel autoregressive model.",
                    "10.1037/met0000062", "Change over time"),
+  hamaker_2018 = .ref("Hamaker et al., 2018", "Hamaker, Asparouhov, Brose, Schmiedek, & Muth\u00e9n (2018). At the frontiers of modeling intensive longitudinal data: Dynamic structural equation models for the affective measurements from the COGITO study.",
+                      "10.1080/00273171.2018.1446819", "Change over time"),
   ludtke_2008 = .ref("L\u00fcdtke et al., 2008", "L\u00fcdtke, Marsh, Robitzsch, Trautwein, Asparouhov, & Muth\u00e9n (2008). The multilevel latent covariate model.",
                      "10.1037/a0012869", "Change over time"),
   gelman_rubin = .ref("Gelman & Rubin, 1992", "Gelman & Rubin (1992). Inference from iterative simulation using multiple sequences.",

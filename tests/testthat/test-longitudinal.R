@@ -261,3 +261,71 @@ test_that("whole-number order columns get a grid of 1, and skipped days are coun
   spec <- dsem_job_spec(d, "p", "day", "y", "means", "quick")
   expect_equal(spec$tinterval, 1)
 })
+
+test_that("several prompts a day: days counted from 1, prompts run on, nights filled", {
+  d <- data.frame(p = rep(c("a", "b"), each = 6), day = c(1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4),
+                  beep = rep(1:3, 4), y = 1:12, trait = rep(c(2, 5), each = 6))
+  b <- dsem_running_beep(d$p, d$day, d$beep)
+  expect_true(b$restarts)
+  expect_equal(b$day, rep(c(1, 1, 1, 2, 2, 2), 2))                       # person b starts on day 3
+  expect_equal(b$beep, rep(1:6, 2))
+  running <- dsem_running_beep(d$p, d$day, rep(1:6, 2) + 10)
+  expect_false(running$restarts)
+  expect_equal(running$beep, rep(1:6, 2))
+  spec <- dsem_job_spec(d, "p", "beep", "y", "means", "quick", day = "day", overnight = 2)
+  expect_true(spec$day); expect_equal(spec$overnight, 2L); expect_null(spec$tinterval); expect_equal(spec$beeps_per_day, 3)
+  expect_equal(spec$data$time, rep(1:6, 2))
+  r <- diary_readiness(d, "p", "beep", "y", day = "day", overnight = 2)
+  expect_match(r$days$title, "Several prompts a day")
+  expect_match(r$days$detail, "2 missing rows are added")
+  expect_null(r$skipped)
+  script <- paste(longitudinal_script(list(dsem_result = c(spec, list(vars = "y", iter = 1000, chains = 2)),
+                                           lon = list(id = "p", time = "beep", day = "day"))), collapse = "\n")
+  expect_match(script, "beep = \"beep_running\", days = \"day_index\", n_overnight_NAs = 2", fixed = TRUE)
+  expect_match(script, "df$beep_running <- (df$day_index - 1) * 3 + df$beep", fixed = TRUE)
+})
+
+test_that("person-level variables are found, and become predictors or outcomes of the random effects", {
+  d <- data.frame(p = rep(c("a", "b", "c", "d"), each = 3), t = rep(1:3, 4), y = 1:12, trait = rep(c(1, 2, 3, 4), each = 3),
+                  same = 1, varies = c(1:11, NA))
+  expect_equal(person_level_columns(d, "p", c("t", "y")), "trait")
+  q <- 2; s <- dsem_structure(q, "means")
+  a <- dsem_model_args(q, s, covariates = "trait", outcomes = "wb")
+  expect_equal(a$ranef_pred, "trait"); expect_equal(a$out_pred, "wb")
+  expect_null(dsem_model_args(q, s)$ranef_pred)
+  expect_false(dsem_all_random(q, s))
+  expect_true(dsem_all_random(q, dsem_structure(q, "full")))
+  expect_false(dsem_all_random(q, dsem_structure_clean(q, dsem_structure(q, "full")$random, zero = "phi(1)_12")))
+  spec <- dsem_job_spec(d, "p", "t", "y", "means", "quick", covariates = "trait")
+  expect_true("trait" %in% names(spec$data))
+  expect_equal(spec$model_args$ranef_pred, "trait")
+})
+
+test_that("predictors, outcomes, R\u00b2 and trace draws are named and explained", {
+  types <- vapply(c("b_mu_1.ON.neuroticism", "b_phi(1)_11.ON.neuroticism", "b_ln.sigma2_1.ON.neuroticism",
+                    "b_wellbeing.ON.mu_1", "b_wellbeing.ON.phi(1)_11", "alpha_wellbeing", "sigma_wellbeing"), dsem_param_type, "")
+  expect_equal(unname(types), c("re_pred", "re_pred", "re_pred", "out_pred", "out_pred", "alpha_out", "sigma_out"))
+  expect_true(all(types %in% names(DSEM_PARAMETER_TYPES)))
+  expect_equal(dsem_symbol("b_phi(1)_11.ON.neuroticism"), "neuroticism \u2192 \u03c6<sub>11</sub>")
+  expect_equal(dsem_symbol("b_wellbeing.ON.mu_1", html = FALSE), "\u03bc\u2081 \u2192 wellbeing")
+  expect_equal(dsem_param_type("sigma_1"), "sigma")                      # innovation SD, not an outcome
+  res <- fake_dsem()
+  extra <- data.frame(Param = c("b_phi(1)_11.ON.neuroticism", "b_wellbeing.ON.phi(1)_11", "alpha_wellbeing", "sigma_wellbeing"),
+                      Type = "RE prediction", mean = c(.05, -.3, .1, .9), `2.5%` = c(.01, -.5, -.1, .8), `97.5%` = c(.09, -.1, .3, 1),
+                      sd = .02, Rhat = 1.001, Bulk_ESS = 900, Tail_ESS = 900, check.names = FALSE)
+  res$summary <- rbind(res$summary, extra)
+  e <- dsem_effects(res)
+  expect_equal(e$Effect[e$Param == "b_phi(1)_11.ON.neuroticism"], "neuroticism \u2192 autoregression mood")
+  expect_equal(e$Effect[e$Param == "b_wellbeing.ON.phi(1)_11"], "Autoregression mood \u2192 wellbeing")
+  expect_equal(e$Effect[e$Param == "sigma_wellbeing"], "Residual SD wellbeing")
+  res$r2_within <- data.frame(Variable = 1:2, Estimate = c(.19, .17), SD = .01, Lower = c(.17, .15), Upper = c(.21, .19),
+                              PersonMin = c(.08, .11), PersonMax = c(.5, .24))
+  titles <- vapply(explain_dsem(res), `[[`, "", "title")
+  expect_true(any(grepl("^Within-person R\u00b2.*mood = \\.19", titles)))
+  expect_true(any(grepl("^Person-level predictors of the random effects: neuroticism", titles)))
+  expect_true(any(grepl("^Random effects predicting person-level outcomes", titles)))
+  # Trace plots draw every chain of the chosen parameter.
+  trace <- array(rnorm(200), c(50, 2, 2), dimnames = list(NULL, c("chain:1", "chain:2"), c("mu_1", "phi(1)_11")))
+  grDevices::pdf(NULL); on.exit(grDevices::dev.off())
+  expect_silent(dsem_trace_plot(trace, "phi(1)_11", "Autoregression mood"))
+})

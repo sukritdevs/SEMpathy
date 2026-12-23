@@ -58,6 +58,11 @@ TOOLTIPS <- c(
   "longitudinal-dsem_random_phi" = "Ticked: the lagged effect differs between persons (estimates its mean and between-person SD). Unticked: one value for everyone.",
   "longitudinal-dsem_random_ln" = "Ticked: persons differ in the size of their unpredictable changes (volatility), modelled as a random log variance.",
   "longitudinal-dsem_zero" = "Omit a cross-lagged effect you have reason to exclude. It is then neither estimated nor random.",
+  "longitudinal-diary_day" = "For experience sampling with several prompts a day. SEMpathy then adds missing rows each night, so that the last prompt of one day is not treated as the moment just before the first prompt of the next.",
+  "longitudinal-diary_overnight" = "How many missing prompts stand in for a night. One is common; choose more when nights are much longer than the gap between prompts.",
+  "longitudinal-dsem_covariates" = "Variables measured once per person (such as a trait questionnaire). Each predicts every random effect: people's usual levels and, if random, their lagged effects and volatility.",
+  "longitudinal-dsem_outcomes" = "A variable measured once per person, regressed on all the random effects together. In mlts 2.0.1 this needs every parameter random.",
+  "longitudinal-dsem_trace_param" = "The parameter whose draws are shown, one line per chain.",
   "longitudinal-dsem_run" = "Report only results from a run that meets the convergence criteria.",
   # Buttons whose effect is not obvious from the label
   "cfa-carry_to_joint_btn" = "Builds the joint model from your factors, including anything you added or removed here.",

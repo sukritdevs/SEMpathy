@@ -282,12 +282,49 @@ dsem_preset_of <- function(q, structure) {
 }
 
 # The mlts_model() arguments for a structure.
-dsem_model_args <- function(q, structure) {
+# Person-level variables: `covariates` predict every random effect, `outcomes` are regressed on
+# every random effect (Hamaker et al., 2018, did both with depression and neuroticism).
+dsem_model_args <- function(q, structure, covariates = NULL, outcomes = NULL) {
   names <- dsem_param_names(q)
   fixed <- setdiff(c(names$phi, names$lnsigma), c(structure$random, structure$zero))
   list(q = q, fix_dynamics = FALSE, fix_inno_vars = FALSE,
        ranef_zero = if (length(fixed)) fixed, fixef_zero = if (length(structure$zero)) structure$zero,
-       inno_covs_zero = isTRUE(structure$independent))
+       inno_covs_zero = isTRUE(structure$independent),
+       ranef_pred = if (length(covariates)) as.character(covariates), out_pred = if (length(outcomes)) as.character(outcomes))
+}
+
+# mlts 2.0.1 only samples a model with outcomes of random effects when every within-level
+# parameter is random: with any parameter fixed, Stan stops with "no more scalars to read"
+# (checked on mlts's own ts_data). SEMpathy offers outcomes only for that structure.
+dsem_all_random <- function(q, structure) {
+  names <- dsem_param_names(q)
+  setequal(structure$random, c(names$phi, names$lnsigma)) && !length(structure$zero) && !isTRUE(structure$independent)
+}
+
+# Numeric columns that hold one value per person (measured once): candidates for predictors or
+# outcomes of the random effects.
+person_level_columns <- function(df, id, exclude = character(0)) {
+  if (is.null(df) || is.null(id) || !id %in% names(df)) return(character(0))
+  cols <- setdiff(names(df)[vapply(df, is.numeric, logical(1))], c(id, exclude))
+  Filter(function(col) {
+    x <- df[[col]]
+    within <- tapply(x, df[[id]], function(v) length(unique(v[!is.na(v)])) <= 1)
+    between <- tapply(x, df[[id]], function(v) v[!is.na(v)][1])
+    all(within) && sum(!is.na(between)) >= 3 && length(unique(stats::na.omit(between))) > 1
+  }, cols)
+}
+
+# Several prompts a day: the beep number runs on across days (restarting it each day is also
+# accepted and converted), and mlts adds `overnight` missing rows after each day so that no lag
+# spans a night (Asparouhov et al., 2018). Days are counted from each person's first day.
+dsem_running_beep <- function(id, day, beep) {
+  day <- as.numeric(day); beep <- as.numeric(beep)
+  first <- stats::ave(day, id, FUN = function(d) min(d, na.rm = TRUE))
+  day_index <- day - first + 1
+  restarts <- any(tapply(beep, id, anyDuplicated) > 0)
+  if (!restarts) return(list(day = day_index, beep = stats::ave(beep, id, FUN = function(b) b - min(b, na.rm = TRUE) + 1), restarts = FALSE))
+  per_day <- max(beep, na.rm = TRUE)
+  list(day = day_index, beep = (day_index - 1) * per_day + beep, restarts = TRUE, per_day = per_day)
 }
 
 # Short description, e.g. for the method log and the APA line.
@@ -309,6 +346,16 @@ dsem_structure_label <- function(result) {
 .subscript_digits <- function(x) chartr("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089", x)
 
 dsem_symbol <- function(param, html = TRUE) {
+  # Person-level regressions: b_<random effect>.ON.<covariate>, b_<outcome>.ON.<random effect>,
+  # alpha_<outcome> and sigma_<outcome>; written as arrows, predictor first.
+  esc <- if (html) function(x) htmltools::htmlEscape(x) else identity
+  if (grepl("\\.ON\\.", param)) {
+    parts <- strsplit(sub("^b_", "", param), ".ON.", fixed = TRUE)[[1]]
+    sym <- function(x) if (is.na(dsem_param_type(x)) || grepl("^(re_pred|out_pred|alpha_out|sigma_out)$", dsem_param_type(x))) esc(x) else dsem_symbol(x, html)
+    return(paste0(sym(parts[2]), " \u2192 ", sym(parts[1])))
+  }
+  if (grepl("^alpha_", param)) return(paste0("\u03b1(", esc(sub("^alpha_", "", param)), ")"))
+  if (identical(dsem_param_type(param), "sigma_out")) return(paste0("\u03c3(", esc(sub("^sigma_", "", param)), ")"))
   digits <- function(p) sub(".*_", "", p)
   sub_ <- if (html) function(x) paste0("<sub>", x, "</sub>") else .subscript_digits
   base <- function(p) {
@@ -361,10 +408,23 @@ DSEM_PARAMETER_TYPES <- list(
     plain = "Whether the two change together at the same moment, beyond what yesterday predicted."),
   r_re = list(kind = "Random-effect correlation", symbol = "\u03c1(\u00b7, \u00b7)", level = "Between",
     def = "Correlation between two person-specific parameters across persons, e.g. whether persons with higher means have more inertia.",
-    plain = "Whether people who differ on one parameter also differ on another.")
+    plain = "Whether people who differ on one parameter also differ on another."),
+  re_pred = list(kind = "Predictor of a random effect", symbol = "x \u2192 \u03c6<sub><em>i</em></sub>", level = "Between",
+    def = "Regression of a person-specific parameter on a person-level variable (grand-mean centred): the expected difference in the parameter per unit of the variable. The random-effect SD is then a residual SD.",
+    plain = "Whether people who score higher on this variable have, for example, more carry-over."),
+  out_pred = list(kind = "Random effect predicting an outcome", symbol = "\u03c6<sub><em>i</em></sub> \u2192 y", level = "Between",
+    def = "Regression of a person-level outcome on the person-specific parameters, all entered together, so each coefficient holds the others constant. The parameters are latent, so their uncertainty is carried into the regression.",
+    plain = "Whether people whose days work differently also differ on this outcome."),
+  alpha_out = list(kind = "Outcome intercept", symbol = "\u03b1(y)", level = "Between",
+    def = "Intercept of the person-level outcome regression.", plain = "The outcome's expected value at the average of the person parameters."),
+  sigma_out = list(kind = "Outcome residual SD", symbol = "\u03c3(y)", level = "Between",
+    def = "Residual SD of the person-level outcome after the person parameters.", plain = "How much of the outcome the person parameters leave unexplained.")
 )
 
 dsem_param_type <- function(param) {
+  random_effect <- "^(mu_[0-9]+|phi\\(1\\)_[0-9]+|ln\\.sigma2_[0-9]+)$"
+  if (grepl("\\.ON\\.", param)) return(if (grepl(random_effect, sub("\\.ON\\..*", "", sub("^b_", "", param)))) "re_pred" else "out_pred")
+  if (grepl("^alpha_", param)) return("alpha_out")
   if (grepl("^r_", param)) "r_re"
   else if (grepl("^sigma_mu_", param)) "sigma_mu"
   else if (grepl("^sigma_phi", param)) "sigma_phi"
@@ -374,6 +434,7 @@ dsem_param_type <- function(param) {
   else if (grepl("^ln\\.sigma2_", param)) "lnsigma"
   else if (grepl("^r\\.zeta_", param)) "r_zeta"
   else if (grepl("^phi\\(1\\)_", param)) { d <- sub(".*_", "", param); if (substr(d, 1, 1) == substr(d, 2, 2)) "phi_auto" else "phi_cross" }
+  else if (grepl("^sigma_", param)) "sigma_out"
   else NA_character_
 }
 
@@ -382,16 +443,30 @@ DSEM_RUNS <- list(quick = list(label = "2 chains \u00d7 1,000", chains = 2, iter
 
 # Everything the background job needs, as plain values.
 # `run` is a key of DSEM_RUNS, or list(chains, iter) for a custom length.
-dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick", structure = NULL) {
+# `day`: optional column of days when there are several prompts a day (`time` is then the beep);
+# `overnight`: missing rows added between days. `covariates` / `outcomes`: person-level columns.
+dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick", structure = NULL,
+                          day = NULL, overnight = 1, covariates = NULL, outcomes = NULL) {
   stopifnot(preset %in% names(DSEM_PRESETS), length(vars) >= 1)
   structure <- structure %||% dsem_structure(length(vars), if (preset == "custom") "means" else preset)
   length_of_run <- if (is.list(run)) run else DSEM_RUNS[[run]]
   stopifnot(!is.null(length_of_run), length_of_run$chains >= 2, length_of_run$iter >= 200)
-  data <- df[, c(id, time, vars)]
+  if (!is.null(day) && !nzchar(day)) day <- NULL
+  person_cols <- setdiff(unique(c(covariates, outcomes)), c(id, time, day, vars))
+  data <- df[, c(id, time, day, vars, person_cols)]
   names(data)[1:2] <- c("id", "time")
+  if (!is.null(day)) {
+    names(data)[3] <- "day"
+    beeps <- dsem_running_beep(data$id, data$day, data$time)
+    data$day <- beeps$day; data$time <- beeps$beep
+  }
+  per_day <- if (!is.null(day) && isTRUE(beeps$restarts)) beeps$per_day
   data <- data[order(data$id, data$time), ]
   c(list(data = data, vars = vars, preset = dsem_preset_of(length(vars), structure), structure = structure,
-         model_args = dsem_model_args(length(vars), structure), tinterval = dsem_tinterval(data$time)),
+         model_args = dsem_model_args(length(vars), structure, covariates, outcomes),
+         tinterval = if (is.null(day)) dsem_tinterval(data$time),
+         day = !is.null(day), overnight = if (!is.null(day)) as.integer(overnight), beeps_per_day = per_day,
+         covariates = covariates, outcomes = outcomes),
     length_of_run[c("chains", "iter")])
 }
 
@@ -411,24 +486,94 @@ dsem_skipped <- function(df, id, time) {
 }
 
 # Runs in a separate R process (callr), so the app stays usable and the run can be cancelled.
-run_dsem_job <- function(spec) {
+# `r2`: the function that computes the within-person R² (dsem_within_r2). The child process does
+# not have SEMpathy loaded, so the caller passes it in.
+run_dsem_job <- function(spec, r2 = NULL) {
   model <- do.call(mlts::mlts_model, Filter(Negate(is.null), spec$model_args))
-  fit <- mlts::mlts_fit(model = model, data = spec$data, id = "id", ts = spec$vars, time = "time", tinterval = spec$tinterval,
-                        iter = spec$iter, chains = spec$chains, cores = min(spec$chains, max(1, parallel::detectCores() - 1)),
-                        refresh = max(1, spec$iter %/% 20), seed = 2026, monitor_person_pars = TRUE,
-                        print_message = FALSE, print_warning = FALSE)
+  timing <- if (isTRUE(spec$day)) list(beep = "time", days = "day", n_overnight_NAs = spec$overnight)
+            else list(time = "time", tinterval = spec$tinterval)
+  fit <- do.call(mlts::mlts_fit, c(list(model = model, data = spec$data, id = "id", ts = spec$vars), Filter(Negate(is.null), timing),
+                 list(iter = spec$iter, chains = spec$chains, cores = min(spec$chains, max(1, parallel::detectCores() - 1)),
+                      refresh = max(1, spec$iter %/% 20), seed = 2026, monitor_person_pars = TRUE,
+                      print_message = FALSE, print_warning = FALSE)))
   divergent <- tryCatch(sum(rstan::get_divergent_iterations(fit$stanfit)), error = function(e) NA_integer_)
-  # Within-person standardised lagged effects: standardised per person in every draw, then averaged
-  # over persons (Schuurman et al., 2016), as mlts computes them. Needs the person parameters.
+  # Within-person standardised lagged effects as mlts computes them: each person's effect in every
+  # draw times the ratio of that person's observed SDs, then averaged over persons (Schuurman et al.,
+  # 2016). Needs the person parameters.
   std <- tryCatch(mlts::mlts_standardized(fit, what = "within")[[1]], error = function(e) NULL)
+  r2 <- r2 %||% get0("dsem_within_r2", mode = "function")
+  within_r2 <- if (is.function(r2)) tryCatch(r2(fit), error = function(e) NULL)
+  # Trace plots: the post-warm-up draws of the population parameters, thinned to at most 500 per chain.
+  draws <- fit$posteriors
+  keep <- unique(round(seq(1, dim(draws)[1], length.out = min(500, dim(draws)[1]))))
   # The Stan object is large and only needed for diagnostics already taken.
   list(summary = fit$pop.pars.summary, divergent = divergent, vars = spec$vars, preset = spec$preset, structure = spec$structure,
        chains = spec$chains, iter = spec$iter, people = length(unique(spec$data$id)), rows = nrow(spec$data),
-       tinterval = spec$tinterval, std_within = std)
+       tinterval = spec$tinterval, day = isTRUE(spec$day), overnight = spec$overnight, beeps_per_day = spec$beeps_per_day,
+       covariates = spec$covariates, outcomes = spec$outcomes,
+       std_within = std, r2_within = within_r2, trace = draws[keep, , , drop = FALSE])
+}
+
+# Within-person R² (Hamaker et al., 2018; Mplus reports it with the standardised results): for each
+# person in each draw, 1 minus the innovation variance over the model-implied within-person variance
+# of the stationary VAR(1), vec(Σw) = (I − Φ⊗Φ)⁻¹ vec(Σζ); then averaged over persons in each draw.
+# Draws in which a person's Φ is not stationary leave that person out of that draw. Written without
+# SEMpathy helpers because it runs in the job's child process.
+dsem_within_r2 <- function(fit, max_draws = 1000) {
+  sf <- fit$stanfit
+  q <- fit$standata$D
+  labels <- fit$param.labels
+  stan_of <- function(param) { s <- labels$Param_stan[labels$Param == param]; if (length(s)) s[1] else NA_character_ }
+  infos <- mlts:::mlts_model_eval(fit$model)
+  re <- infos$re_pars
+  all_draws <- as.matrix(sf)
+  pick <- unique(round(seq(1, nrow(all_draws), length.out = min(max_draws, nrow(all_draws)))))
+  all_draws <- all_draws[pick, , drop = FALSE]
+  N <- fit$standata$N
+  person <- function(param) {         # draws x N matrix for a random parameter, NULL when fixed
+    k <- re$par_no[re$Param == param]
+    if (!length(k)) return(NULL)
+    all_draws[, sprintf("b_free[%d,%d]", seq_len(N), k[1]), drop = FALSE]
+  }
+  fixed <- function(param) { s <- stan_of(param); if (is.na(s) || !s %in% colnames(all_draws)) NULL else all_draws[, s] }
+  D <- nrow(all_draws)
+  phi <- array(0, c(D, N, q, q)); sd <- array(NA_real_, c(D, N, q)); cor <- array(0, c(q, q, D))
+  for (k in seq_len(q)) for (l in seq_len(q)) {
+    p <- sprintf("phi(1)_%d%d", k, l)
+    r <- person(p)
+    if (!is.null(r)) phi[, , k, l] <- r else { f <- fixed(p); if (!is.null(f)) phi[, , k, l] <- f }
+  }
+  for (k in seq_len(q)) {
+    r <- person(sprintf("ln.sigma2_%d", k))
+    sd[, , k] <- if (!is.null(r)) sqrt(exp(r)) else fixed(sprintf("sigma_%d", k))
+  }
+  if (q > 1) for (k in 1:(q - 1)) for (l in (k + 1):q) {
+    f <- fixed(sprintf("r.zeta_%d%d", k, l))
+    if (!is.null(f)) { cor[k, l, ] <- f; cor[l, k, ] <- f }
+  }
+  for (k in seq_len(q)) cor[k, k, ] <- 1
+  r2 <- array(NA_real_, c(D, N, q))
+  I <- diag(q * q)
+  for (d in seq_len(D)) for (i in seq_len(N)) {
+    Phi <- matrix(phi[d, i, , ], q, q)
+    if (max(Mod(eigen(Phi, only.values = TRUE)$values)) >= 1) next
+    s <- sd[d, i, ]
+    Sz <- cor[, , d] * outer(s, s)
+    Sw <- matrix(solve(I - kronecker(Phi, Phi), as.vector(Sz)), q, q)
+    r2[d, i, ] <- 1 - diag(Sz) / diag(Sw)
+  }
+  average <- apply(r2, c(1, 3), mean, na.rm = TRUE)     # draws x q
+  per_person <- apply(r2, c(2, 3), mean, na.rm = TRUE)  # N x q
+  data.frame(Variable = seq_len(q), Estimate = colMeans(average, na.rm = TRUE),
+             SD = apply(average, 2, stats::sd, na.rm = TRUE),
+             Lower = apply(average, 2, stats::quantile, .025, na.rm = TRUE),
+             Upper = apply(average, 2, stats::quantile, .975, na.rm = TRUE),
+             PersonMin = apply(per_person, 2, min, na.rm = TRUE), PersonMax = apply(per_person, 2, max, na.rm = TRUE),
+             row.names = NULL)
 }
 
 # Cross-lagged effects on the within-person standardised scale, as mlts computes them (each
-# person's effect standardised with their own model-implied SDs in every draw, then averaged).
+# person's effect in every draw scaled by that person's own observed SDs, then averaged).
 # NULL for results saved before SEMpathy kept them.
 dsem_standardised <- function(result) {
   s <- result$std_within
@@ -438,6 +583,20 @@ dsem_standardised <- function(result) {
   if (!nrow(cross)) return(NULL)
   data.frame(Effect = e$Effect[match(cross$Param, e$Param)], Param = cross$Param, Estimate = cross$Std.Est,
              Lower = cross[["2.5%"]], Upper = cross[["97.5%"]], stringsAsFactors = FALSE, row.names = NULL)
+}
+
+# One line per chain over the post-warm-up draws (thinned): chains that overlap and wander around
+# the same band have mixed; a chain on its own level or a slow drift means more iterations.
+dsem_trace_plot <- function(trace, param, label = param) {
+  x <- trace[, , param, drop = TRUE]
+  if (is.null(dim(x))) x <- matrix(x, ncol = 1)
+  colours <- rep(c("#33526B", "#A65A34", "#6F5F9E", "#5E8A6A"), length.out = ncol(x))
+  graphics::par(mar = c(4, 4.2, 2.6, 1), family = "sans", cex.axis = .9)
+  graphics::matplot(x, type = "l", lty = 1, lwd = .8, col = grDevices::adjustcolor(colours, .75),
+                    xlab = "Draw (after warm-up, thinned)", ylab = label, bty = "l")
+  # Legend in the top margin, clear of the lines.
+  graphics::legend("bottomleft", inset = c(0, 1), xpd = TRUE, legend = paste("Chain", seq_len(ncol(x))), col = colours,
+                   lty = 1, lwd = 1.5, bty = "n", horiz = TRUE, cex = .85)
 }
 
 # Stan prints "Chain 1: Iteration: 200 / 1000"; the share of all iterations done so far.
@@ -451,6 +610,8 @@ dsem_progress <- function(lines, chains, iter) {
 
 # mlts writes phi(1)_ij for the effect of variable j at t-1 on variable i at t (checked against
 # simulated data in tests/testthat/test-longitudinal.R). Plain names for every parameter type.
+tolower_first <- function(x) paste0(tolower(substr(x, 1, 1)), substring(x, 2))
+
 dsem_effects <- function(result, correlations = FALSE) {
   s <- result$summary
   v <- result$vars
@@ -469,7 +630,11 @@ dsem_effects <- function(result, correlations = FALSE) {
       lnsigma = sprintf("Log innovation variance %s", v[index(param)[1]]),
       sigma_lnsigma = sprintf("SD of log innovation variance %s", v[index(inner)[1]]),
       r_zeta = sprintf("Innovation correlation %s", paste(v[index(param)], collapse = ", ")),
-      r_re = "Random-effect correlation")
+      r_re = "Random-effect correlation",
+      re_pred = { parts <- strsplit(sub("^b_", "", param), ".ON.", fixed = TRUE)[[1]]; sprintf("%s \u2192 %s", parts[2], tolower_first(name_of(parts[1]))) },
+      out_pred = { parts <- strsplit(sub("^b_", "", param), ".ON.", fixed = TRUE)[[1]]; sprintf("%s \u2192 %s", name_of(parts[2]), parts[1]) },
+      alpha_out = sprintf("Intercept %s", sub("^alpha_", "", param)),
+      sigma_out = sprintf("Residual SD %s", sub("^sigma_", "", param)))
   }
   col <- function(name) if (is.null(s[[name]])) rep(NA_real_, nrow(s)) else s[[name]]
   type <- vapply(s$Param, dsem_param_type, "")
@@ -518,9 +683,33 @@ explain_dsem <- function(result) {
   if (!is.null(std) && nrow(std) > 1) out$standardised <- finding("info",
     paste0("Standardised cross-lagged effects (within person): ",
            paste(sprintf("%s = %s %s", vapply(std$Param, dsem_symbol, "", html = FALSE), num(std$Estimate, 2), ci(std$Lower, std$Upper, 2)), collapse = "; ")),
-    "Each person's cross-lag is standardised with that person's own within-person SDs in every draw, then averaged over persons, so effects on different scales can be compared.",
+    "Each person's cross-lag is standardised in every draw with that person's observed within-person SDs (as mlts does), then averaged over persons, so effects on different scales can be compared.",
     refs = "schuurman",
     plain = "Puts both cross-lagged effects in the same units, to see which is larger.")
+  r2 <- result$r2_within
+  if (!is.null(r2) && nrow(r2) && all(is.finite(r2$Estimate))) out$r2 <- finding("info",
+    paste0("Within-person R\u00b2 (averaged over persons): ",
+           paste(sprintf("%s = %s %s", result$vars[r2$Variable], num0(r2$Estimate, 2), ci(r2$Lower, r2$Upper, 2, bounded = TRUE)), collapse = "; ")),
+    paste0("Share of each person's within-person variance that the lagged effects explain, from the model-implied variance in every draw.",
+           # With fixed lagged effects and innovation variances every person has the same R²: no range to give.
+           if (any(r2$PersonMax - r2$PersonMin > .005)) paste0(" Persons range from ", paste(sprintf("%s to %s (%s)", num0(r2$PersonMin, 2), num0(r2$PersonMax, 2), result$vars[r2$Variable]), collapse = ", "), ".")
+           else " With no random lagged effects or innovation variances it is the same for every person."),
+    refs = "hamaker_2018",
+    plain = "How much of the day-to-day ups and downs yesterday's values predict. The rest is new each day.")
+  for (kind in c("re_pred", "out_pred")) {
+    rows <- effects[effects$Type == kind, ]
+    if (!nrow(rows)) next
+    clear <- rows$Lower > 0 | rows$Upper < 0
+    out[[kind]] <- finding(if (any(clear)) "ok" else "info",
+      paste0(if (kind == "re_pred") "Person-level predictors of the random effects: " else "Random effects predicting person-level outcomes: ",
+             paste(sprintf("%s = %s %s", rows$Effect, num(rows$Estimate, 3), ci(rows$Lower, rows$Upper, 3)), collapse = "; ")),
+      if (kind == "re_pred") "Predictors are grand-mean centred, so the fixed effects are the values at the sample mean. With a predictor, each random-effect SD is a residual SD."
+      else "All random effects enter the outcome regression together, so each coefficient holds the others constant; their uncertainty is part of the posterior.",
+      refs = "hamaker_2018",
+      plain = if (kind == "re_pred") "Whether people who score higher on the measured-once variable have different levels or dynamics."
+              else "Whether people's usual level or carry-over goes with the outcome measured once.",
+      tag = if (any(clear)) "CrI \u2260 0" else "CrI \u220b 0")
+  }
   spread <- effects[effects$Type == "sigma_phi", ]
   if (nrow(spread)) out$spread <- finding("info",
     paste0("Between-person SDs of the random lagged effects: ", paste(sprintf("%s = %s", vapply(spread$Param, dsem_symbol, "", html = FALSE), num(spread$Estimate, 3)), collapse = ", ")),
@@ -531,7 +720,8 @@ explain_dsem <- function(result) {
 }
 
 # Checks for diary data before anything is fitted.
-diary_readiness <- function(df, id, time, vars) {
+diary_readiness <- function(df, id, time, vars, day = NULL, overnight = 1) {
+  if (!is.null(day) && !nzchar(day)) day <- NULL
   if (is.null(df) || is.null(id) || !length(vars)) return(list())
   per_person <- tapply(rowSums(!is.na(df[vars])) > 0, df[[id]], sum)
   out <- list(people = finding(if (length(per_person) >= 50) "ok" else "info",
@@ -542,7 +732,17 @@ diary_readiness <- function(df, id, time, vars) {
   few <- sum(per_person < 10)
   if (few) out$few <- finding("info", sprintf("%d %s fewer than 10 measurements", few, if (few == 1) "person has" else "people have"),
     "They are kept; their own carry-over is estimated mostly from everyone else's.")
-  skipped <- dsem_skipped(df, id, time)
+  skipped <- if (is.null(day)) dsem_skipped(df, id, time) else 0L
+  if (!is.null(day)) {
+    beeps <- dsem_running_beep(df[[id]], df[[day]], df[[time]])
+    days <- tapply(beeps$day, df[[id]], function(d) length(unique(d)))
+    per_day <- stats::median(tapply(df[[time]], paste(df[[id]], df[[day]]), length))
+    out$days <- finding("info", sprintf("Several prompts a day: median %s days and %s prompts a day per person", format(stats::median(days)), format(per_day)),
+      sprintf("%d missing %s added after each day, so no lag spans a night.%s", as.integer(overnight), if (overnight == 1) "row is" else "rows are",
+              if (beeps$restarts) sprintf(" %s restarts each day, so it is counted on across days (up to %d a day).", time, beeps$per_day) else ""),
+      refs = "asparouhov_dsem",
+      plain = "The model should not treat last night's final prompt as the moment just before this morning's first one.")
+  }
   if (skipped) out$skipped <- finding("info", sprintf("%d skipped %s in the order column", skipped, if (skipped == 1) "value" else "values"),
     sprintf("Each gap in %s is filled with a missing row before fitting, so that one lag is always one step of %s.", time, time),
     refs = "asparouhov_dsem")
@@ -589,15 +789,27 @@ longitudinal_script <- function(rv) {
   }
   if (!is.null(rv$dsem_result)) {
     r <- rv$dsem_result
-    args <- Filter(Negate(is.null), dsem_model_args(length(r$vars), r$structure %||% dsem_structure(length(r$vars), r$preset %||% "means")))
+    args <- Filter(Negate(is.null), dsem_model_args(length(r$vars), r$structure %||% dsem_structure(length(r$vars), r$preset %||% "means"),
+                                                    r$covariates, r$outcomes))
+    id_col <- rv$lon$id %||% "id"; beep_col <- rv$lon$time %||% "beep"; day_col <- rv$lon$day %||% "day"
+    restarts <- !is.null(r$beeps_per_day)
+    restart <- if (isTRUE(r$day)) c(
+      "# mlts counts days from 1 and expects a prompt number that runs on across days.",
+      sprintf("df$day_index <- as.numeric(df$%s) - ave(as.numeric(df$%s), df$%s, FUN = min) + 1", day_col, day_col, id_col),
+      if (restarts) sprintf("df$beep_running <- (df$day_index - 1) * %d + df$%s   # %s restarts each day (up to %d a day)",
+                            as.integer(r$beeps_per_day), beep_col, beep_col, as.integer(r$beeps_per_day)))
+    timing <- if (isTRUE(r$day)) sprintf("beep = \"%s\", days = \"day_index\", n_overnight_NAs = %d,", if (restarts) "beep_running" else beep_col,
+                                         as.integer(r$overnight %||% 1))
+              else sprintf("time = \"%s\",%s", rv$lon$time %||% "time", if (identical(r$tinterval, 1)) " tinterval = 1," else "")
     out <- c(out, "# ── Longitudinal models: dynamic SEM (Asparouhov, Hamaker & Muth\u00e9n, 2018) with the mlts package ──",
       "# ranef_zero: parameters fixed to be the same for every person; fixef_zero: effects omitted",
       sprintf("dsem_model <- mlts::mlts_model(%s)", paste(sprintf("%s = %s", names(args), vapply(args, function(a)
         if (is.character(a)) if (length(a) == 1) sprintf('"%s"', a) else sprintf("c(%s)", paste0('"', a, '"', collapse = ", ")) else format(a), "")), collapse = ", ")),
-      sprintf("dsem <- mlts::mlts_fit(model = dsem_model, data = df, id = \"%s\", ts = c(%s), time = \"%s\",%s iter = %d, chains = %d,\n                       monitor_person_pars = TRUE, seed = 2026)",
-              rv$lon$id %||% "id", paste0('"', r$vars, '"', collapse = ", "), rv$lon$time %||% "time",
-              if (identical(r$tinterval, 1)) " tinterval = 1," else "", r$iter, r$chains),
+      restart,
+      sprintf("dsem <- mlts::mlts_fit(model = dsem_model, data = df, id = \"%s\", ts = c(%s), %s iter = %d, chains = %d,\n                       monitor_person_pars = TRUE, seed = 2026)",
+              rv$lon$id %||% "id", paste0('"', r$vars, '"', collapse = ", "), timing, r$iter, r$chains),
       "summary(dsem)",
+      sprintf("matplot(dsem$posteriors[, , \"%s\"], type = \"l\", lty = 1)   # trace plot: one line per chain", dsem_param_names(length(r$vars))$auto[1]),
       "mlts::mlts_standardized(dsem, what = \"within\")   # within-person standardised effects (Schuurman et al., 2016)", "")
   }
   out

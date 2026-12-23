@@ -53,3 +53,16 @@ test_that("DSEM recovers the help-seeking reversal: more reaching out between pe
   expect_true(all(abs(std$Estimate) > .15 & abs(std$Estimate) < .35), info = paste(round(std$Estimate, 3), collapse = " "))
   expect_equal(result$tinterval, 1)
 })
+
+test_that("the within-person R\u00b2 matches the stationary VAR(1) it is computed from", {
+  skip_if_not_installed("mlts")
+  # One person-free check of the formula: for a univariate AR(1), R² = φ².
+  set.seed(1)
+  d <- do.call(rbind, lapply(1:30, function(i) { y <- as.numeric(stats::arima.sim(list(ar = .5), 60)); data.frame(id = i, t = 1:60, y = y) }))
+  spec <- dsem_job_spec(d, "id", "t", "y", "means", list(chains = 2, iter = 600))
+  result <- run_dsem_job(spec, r2 = dsem_within_r2)
+  phi <- dsem_effects(result)$Estimate[dsem_effects(result)$Param == "phi(1)_11"]
+  expect_lt(abs(result$r2_within$Estimate - phi^2), .03)
+  expect_equal(dim(result$trace)[2], 2)
+  expect_true("phi(1)_11" %in% dimnames(result$trace)[[3]])
+})

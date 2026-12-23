@@ -61,9 +61,14 @@ server_longitudinal <- function(id, rv) {
       selectInput(session$ns("diary_time"), "Which column gives the order (beep, day or time)?",
                   choices = names(df), selected = rv$lon$time %||% d$time %||% if (length(times)) times[1] else names(df)[2]),
       selectizeInput(session$ns("diary_vars"), "Which measures change from moment to moment? (1 to 4)",
-                     choices = setdiff(numeric_cols, c(chosen_id, d$time)), multiple = TRUE,
-                     selected = rv$lon$vars %||% utils::head(setdiff(numeric_cols, c(chosen_id, d$time)), 2),
-                     options = list(maxItems = 4)))
+                     choices = setdiff(numeric_cols, c(chosen_id, d$time, person_level_columns(df, chosen_id))), multiple = TRUE,
+                     selected = rv$lon$vars %||% utils::head(setdiff(numeric_cols, c(chosen_id, d$time, person_level_columns(df, chosen_id))), 2),
+                     options = list(maxItems = 4)),
+      selectInput(session$ns("diary_day"), "Several prompts a day? Which column gives the day",
+                  choices = c("One measurement a day (no day column)" = "", setdiff(names(df), chosen_id)), selected = rv$lon$day %||% ""),
+      conditionalPanel(sprintf("input['%s'] != ''", session$ns("diary_day")),
+        numericInput(session$ns("diary_overnight"), "Missing rows added overnight", rv$lon$overnight %||% 1, min = 1, max = 20, step = 1, width = "220px"),
+        p(class = "hint", "The order column is then the prompt number. Each night is filled with this many missing prompts, so no lag spans a night. One is common; more if nights are much longer than the gap between prompts.")))
   })
 
   observeEvent(input$confirm_lon_btn, {
@@ -86,12 +91,22 @@ server_longitudinal <- function(id, rv) {
       if (identical(input$diary_id, input$diary_time) || any(c(input$diary_id, input$diary_time) %in% vars)) {
         showNotification("The person, the order and the measures must be different columns.", type = "warning"); return()
       }
-      order_ok <- all(tapply(as.numeric(rv$df[[input$diary_time]]), rv$df[[input$diary_id]], function(v) all(diff(v) > 0)))
-      if (!isTRUE(order_ok)) {
-        showNotification("Within each person, the order column must go up without repeats. Check that you picked the right columns.", type = "error", duration = 10); return()
+      day <- input$diary_day %||% ""
+      if (nzchar(day) && (day %in% c(input$diary_id, input$diary_time, vars) || !is.numeric(rv$df[[day]]) && !inherits(rv$df[[day]], "Date"))) {
+        showNotification("The day column must be a separate column of day numbers or dates.", type = "warning"); return()
       }
-      rv$lon <- list(shape = "diary", id = input$diary_id, time = input$diary_time, vars = vars)
-      log_decision(rv, "Over time", "Diary measures", sprintf("%s, person = %s, order = %s", paste(vars, collapse = ", "), input$diary_id, input$diary_time))
+      # With a day column the prompt number may restart each day; the order is then day, then prompt.
+      key <- if (nzchar(day)) as.numeric(rv$df[[day]]) * 1e6 + as.numeric(rv$df[[input$diary_time]]) else as.numeric(rv$df[[input$diary_time]])
+      order_ok <- all(tapply(key, rv$df[[input$diary_id]], function(v) all(diff(v) > 0)))
+      if (!isTRUE(order_ok)) {
+        showNotification(if (nzchar(day)) "Within each person, day and prompt number must go up without repeats. Check that you picked the right columns."
+                         else "Within each person, the order column must go up without repeats. Check that you picked the right columns.", type = "error", duration = 10); return()
+      }
+      overnight <- max(1L, as.integer(input$diary_overnight %||% 1))
+      rv$lon <- list(shape = "diary", id = input$diary_id, time = input$diary_time, vars = vars,
+                     day = if (nzchar(day)) day, overnight = if (nzchar(day)) overnight)
+      log_decision(rv, "Over time", "Diary measures", sprintf("%s, person = %s, order = %s%s", paste(vars, collapse = ", "), input$diary_id, input$diary_time,
+        if (nzchar(day)) sprintf(", day = %s, %d missing %s overnight", day, overnight, if (overnight == 1) "row" else "rows") else ""))
       updateTabsetPanel(session, "lon_tabs", selected = "lon_dsem")
     }
     rv$panel_result <- NULL; rv$panel_net <- NULL; rv$dsem_result <- NULL
@@ -100,7 +115,7 @@ server_longitudinal <- function(id, rv) {
   output$lon_readiness_ui <- renderUI({
     lon <- rv$lon
     req(lon$shape, rv$df)
-    findings <- if (lon$shape == "diary") diary_readiness(rv$df, lon$id, lon$time, lon$vars) else {
+    findings <- if (lon$shape == "diary") diary_readiness(rv$df, lon$id, lon$time, lon$vars, lon$day, lon$overnight %||% 1) else {
       cols <- unlist(lon$series)
       waves <- length(lon$series[[1]])
       list(finding(if (nrow(rv$df) >= 200) "ok" else "info", sprintf("%d people, %d waves", nrow(rv$df), waves),
@@ -230,7 +245,21 @@ server_longitudinal <- function(id, rv) {
     req(rv$lon$vars)
     tags$dl(class = "sem-facts",
       tags$dt("Measures"), tags$dd(paste(rv$lon$vars, collapse = ", ")),
-      tags$dt("Person"), tags$dd(rv$lon$id), tags$dt("Order"), tags$dd(rv$lon$time))
+      tags$dt("Person"), tags$dd(rv$lon$id), tags$dt("Order"), tags$dd(rv$lon$time),
+      if (!is.null(rv$lon$day)) tagList(tags$dt("Day"), tags$dd(sprintf("%s, %d overnight", rv$lon$day, rv$lon$overnight %||% 1L))))
+  })
+
+  # ── Person-level variables: predictors and outcomes of the random effects ──
+  output$dsem_person_ui <- renderUI({
+    req(rv$lon$id)
+    cols <- person_level_columns(rv$df, rv$lon$id, c(rv$lon$time, rv$lon$day, rv$lon$vars))
+    if (!length(cols)) return(p(class = "hint", "No column holds one value per person (a variable measured once), so there is nothing to add here."))
+    tagList(
+      selectizeInput(session$ns("dsem_covariates"), "Predict the random effects from", choices = cols, multiple = TRUE,
+                     selected = isolate(input$dsem_covariates)),
+      selectizeInput(session$ns("dsem_outcomes"), "Predict an outcome from the random effects", choices = cols, multiple = TRUE,
+                     selected = isolate(input$dsem_outcomes)),
+      p(class = "hint", "Outcomes need every lagged effect and innovation variance random (the last preset, nothing omitted): mlts 2.0.1 cannot sample them otherwise."))
   })
 
   # ── Which parameters vary across persons ──
@@ -286,11 +315,17 @@ server_longitudinal <- function(id, rv) {
     run <- if (identical(input$dsem_run, "custom")) list(chains = max(2, as.integer(input$dsem_chains %||% 4)), iter = max(200, as.integer(input$dsem_iter %||% 4000)))
            else input$dsem_run %||% "quick"
     structure <- tryCatch(dsem_structure_now(), error = function(e) NULL)
-    spec <- dsem_job_spec(rv$df, rv$lon$id, rv$lon$time, rv$lon$vars, input$dsem_preset %||% "means", run, structure)
+    covariates <- input$dsem_covariates; outcomes <- input$dsem_outcomes
+    if (length(intersect(covariates, outcomes))) { showNotification("A variable cannot be both a predictor and an outcome of the random effects.", type = "warning"); return() }
+    if (length(outcomes) && !dsem_all_random(length(rv$lon$vars), structure %||% dsem_structure(length(rv$lon$vars), input$dsem_preset %||% "means"))) {
+      showNotification("Outcomes of the random effects need every lagged effect and innovation variance random. Choose \u201cAll random, incl. innovation variances\u201d, or remove the outcome.", type = "warning", duration = 12); return()
+    }
+    spec <- dsem_job_spec(rv$df, rv$lon$id, rv$lon$time, rv$lon$vars, input$dsem_preset %||% "means", run, structure,
+                          day = rv$lon$day, overnight = rv$lon$overnight %||% 1, covariates = covariates, outcomes = outcomes)
     log_file <- tempfile("sempathy-dsem-", fileext = ".log")
-    runner <- run_dsem_job
-    environment(runner) <- globalenv()   # the child process does not have SEMpathy loaded
-    process <- callr::r_bg(runner, args = list(spec = spec), stdout = log_file, stderr = "2>&1", supervise = TRUE)
+    runner <- run_dsem_job; r2 <- dsem_within_r2
+    environment(runner) <- globalenv(); environment(r2) <- globalenv()   # the child process does not have SEMpathy loaded
+    process <- callr::r_bg(runner, args = list(spec = spec, r2 = r2), stdout = log_file, stderr = "2>&1", supervise = TRUE)
     job(list(process = process, log = log_file, started = Sys.time(), spec = spec))
     rv$dsem_running <- TRUE
     updateActionButton(session, "run_dsem_btn", label = "Running\u2026", disabled = TRUE)
@@ -318,8 +353,10 @@ server_longitudinal <- function(id, rv) {
       showNotification(paste("DSEM stopped with an error:", message), type = "error", duration = 30); return()
     }
     rv$dsem_result <- result
-    log_decision(rv, "Over time", "DSEM", sprintf("%s; %s, %d chains of %d iterations", paste(result$vars, collapse = ", "),
-      dsem_structure_label(result), result$chains, result$iter))
+    log_decision(rv, "Over time", "DSEM", sprintf("%s; %s, %d chains of %d iterations%s%s", paste(result$vars, collapse = ", "),
+      dsem_structure_label(result), result$chains, result$iter,
+      if (length(result$covariates)) paste0("; random effects predicted by ", paste(result$covariates, collapse = ", ")) else "",
+      if (length(result$outcomes)) paste0("; outcomes ", paste(result$outcomes, collapse = ", ")) else ""))
   })
 
   output$dsem_progress_ui <- renderUI({
@@ -390,7 +427,10 @@ server_longitudinal <- function(id, rv) {
       div(class = "sem-equations",
         p(HTML(sprintf("<strong>Within</strong> (person <em>i</em>, occasion <em>t</em>): y<sub><em>it</em></sub> = \u03bc<sub><em>i</em></sub> + w<sub><em>it</em></sub>, &nbsp; w<sub><em>it</em></sub> = \u03a6<sub><em>i</em></sub> w<sub><em>i</em>,<em>t</em>\u22121</sub> + \u03b6<sub><em>it</em></sub>, &nbsp; \u03b6<sub><em>it</em></sub> ~ N(0, \u03a3<sub>\u03b6%s</sub>)",
           if (any(grepl("^ln", structure$random))) ",<em>i</em>" else ""))),
-        p(HTML("<strong>Between</strong>: the person-specific parameters (\u03bc<sub><em>i</em></sub> and any random \u03c6 or ln \u03c3<sup>2</sup>) are multivariate normal around the fixed effects, with SDs \u03c3<sub>\u00b7</sub> and correlations \u03c1(\u00b7, \u00b7)."))),
+        p(HTML(paste0("<strong>Between</strong>: the person-specific parameters (\u03bc<sub><em>i</em></sub> and any random \u03c6 or ln \u03c3<sup>2</sup>) are multivariate normal around the fixed effects",
+          if (length(r$covariates)) paste0(" plus the effects of ", htmltools::htmlEscape(paste(r$covariates, collapse = ", ")), " (grand-mean centred)") else "",
+          ", with SDs \u03c3<sub>\u00b7</sub> and correlations \u03c1(\u00b7, \u00b7).",
+          if (length(r$outcomes)) paste0(" ", htmltools::htmlEscape(paste(r$outcomes, collapse = ", ")), " is regressed on all person-specific parameters.") else "")))),
       p(class = "hint", HTML(paste0("Subscripts: ", paste(sprintf("%d = %s", seq_along(v), htmltools::htmlEscape(v)), collapse = ", "),
         ". In \u03c6<sub><em>kl</em></sub>, <em>k</em> is the outcome at <em>t</em> and <em>l</em> the predictor at <em>t</em>\u22121."))),
       tags$dl(class = "sem-param-key",
@@ -399,6 +439,22 @@ server_longitudinal <- function(id, rv) {
           tags$dd(HTML(t$def), p(class = "sem-plain", t$plain))))),
       p(class = "hint", "Notation follows ", cite_narrative("asparouhov_dsem"), " and ", cite_narrative("hamaker_grasman"), "."))
   })
+  # ── Trace plots ──
+  output$dsem_trace_choice_ui <- renderUI({
+    req(rv$dsem_result$trace)
+    e <- rbind(dsem_effects(rv$dsem_result), dsem_effects(rv$dsem_result, correlations = TRUE))
+    params <- intersect(e$Param, dimnames(rv$dsem_result$trace)[[3]])
+    req(length(params))
+    first <- e$Param[e$Type %in% c("phi_auto", "phi_cross")][1] %||% params[1]
+    selectInput(session$ns("dsem_trace_param"), "Parameter", choices = stats::setNames(params, e$Effect[match(params, e$Param)]),
+                selected = isolate(input$dsem_trace_param) %||% first, width = "100%")
+  })
+  output$dsem_trace_plot <- renderPlot({
+    r <- rv$dsem_result; req(r$trace, input$dsem_trace_param, input$dsem_trace_param %in% dimnames(r$trace)[[3]])
+    e <- rbind(dsem_effects(r), dsem_effects(r, correlations = TRUE))
+    dsem_trace_plot(r$trace, input$dsem_trace_param, e$Effect[match(input$dsem_trace_param, e$Param)])
+  }, res = 100)
+
   output$download_dsem <- downloadHandler(
     filename = function() paste0("sempathy_dsem_", format(Sys.Date(), "%Y%m%d"), ".csv"),
     content = function(file) utils::write.csv(rv$dsem_result$summary, file, row.names = FALSE))
