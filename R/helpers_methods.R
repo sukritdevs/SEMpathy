@@ -173,6 +173,7 @@ methods_sections <- function(rv) {
               paste(r$vars, collapse = " and "), dsem_structure_label(r)),
       sprintf("The model was estimated by MCMC (%d chains of %s iterations, half discarded as warm-up). Convergence was assessed with the rank-normalised potential scale reduction factor and effective sample sizes {vehtari_rhat}: maximum R-hat = %s, minimum bulk ESS = %s, %s divergent transitions.",
               r$chains, format(r$iter, big.mark = ","), num(conv$rhat, 3), format(round(conv$ess)), format(r$divergent %||% NA)),
+      if (length(r$prior_moved)) sprintf("Priors were the package defaults, except that the normal prior for the grand mean of %s was centred on its observed mean (standard deviation 10).", .and_list(r$prior_moved)),
       if (!is.null(r$censor_left)) sprintf("Scores of %s, the lowest possible value, were treated as left-censored.", format(r$censor_left)),
       if (length(r$covariates)) sprintf("%s predicted every person-specific parameter (grand-mean centred).", .and_list(r$covariates)),
       if (length(r$outcomes) && identical(r$outcomes_method, "plausible values"))

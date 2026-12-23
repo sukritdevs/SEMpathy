@@ -88,3 +88,17 @@ test_that("outcomes with a mixed structure come from plausible values; floor cen
   expect_match(text, "pooled with Rubin's rules (plausible values)", fixed = TRUE)
   expect_match(text, "treated as left-censored", fixed = TRUE)
 })
+
+test_that("a measure on a wide scale gets its mean prior centred on the data, as mlts's own check advises", {
+  skip_if_not_installed("mlts")
+  d <- load_example("diary")$df
+  d <- d[d$person %in% unique(d$person)[1:30], ]
+  d$mood <- d$mood * 20                                           # a 0-100 slider, mean far outside Normal(0, 10)
+  spec <- dsem_job_spec(d, "person", "day", c("mood", "rumination"), "means", list(chains = 2, iter = 400))
+  r <- run_dsem_job(spec, r2 = dsem_within_r2)
+  expect_equal(r$prior_moved, "mood")
+  e <- dsem_effects(r)
+  expect_lt(abs(e$Estimate[e$Param == "mu_1"] - mean(d$mood, na.rm = TRUE)), 5)
+  expect_match(methods_text(methods_sections(list(dsem_result = r, specs = list(), decision_log = list(), latent_vars = list()))),
+               "prior for the grand mean of mood was centred on its observed mean", fixed = TRUE)
+})

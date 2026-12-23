@@ -496,6 +496,17 @@ dsem_skipped <- function(df, id, time) {
 # not have SEMpathy loaded, so the caller passes it in.
 run_dsem_job <- function(spec, r2 = NULL, pv = NULL) {
   model <- do.call(mlts::mlts_model, Filter(Negate(is.null), spec$model_args))
+  # mlts's prior for each grand mean is Normal(0, 10). When a measure's observed mean lies in that
+  # prior's outer tails (mlts warns in that case: p < .10 either side), the prior would pull the
+  # means towards 0, so it is centred on the observed mean instead, with the same width.
+  prior_moved <- character(0)
+  for (k in seq_along(spec$vars)) {
+    row <- which(model$Param == paste0("mu_", k))
+    if (!length(row)) next
+    m <- mean(spec$data[[spec$vars[k]]], na.rm = TRUE)
+    p <- stats::pnorm(m, model$prior_location[row], model$prior_scale[row])
+    if (p < .10 || p > .90) { model$prior_location[row] <- m; prior_moved <- c(prior_moved, spec$vars[k]) }
+  }
   timing <- if (isTRUE(spec$day)) list(beep = "time", days = "day", n_overnight_NAs = spec$overnight)
             else list(time = "time", tinterval = spec$tinterval)
   fit <- do.call(mlts::mlts_fit, c(list(model = model, data = spec$data, id = "id", ts = spec$vars), Filter(Negate(is.null), timing),
@@ -527,7 +538,7 @@ run_dsem_job <- function(spec, r2 = NULL, pv = NULL) {
   if (!is.null(outcome_rows)) summary <- rbind(summary[, intersect(names(summary), names(outcome_rows)), drop = FALSE],
                                                outcome_rows[, intersect(names(summary), names(outcome_rows)), drop = FALSE])
   list(summary = summary, divergent = divergent, outcomes_method = if (!is.null(outcome_rows)) "plausible values",
-       ppc_png = ppc_png, censor_left = spec$censor_left, vars = spec$vars, preset = spec$preset, structure = spec$structure,
+       ppc_png = ppc_png, censor_left = spec$censor_left, prior_moved = prior_moved, vars = spec$vars, preset = spec$preset, structure = spec$structure,
        chains = spec$chains, iter = spec$iter, people = length(unique(spec$data$id)), rows = nrow(spec$data),
        tinterval = spec$tinterval, day = isTRUE(spec$day), overnight = spec$overnight, beeps_per_day = spec$beeps_per_day,
        covariates = spec$covariates, outcomes = spec$outcomes,
@@ -770,6 +781,10 @@ explain_dsem <- function(result) {
     paste0("Between-person SDs of the random lagged effects: ", paste(sprintf("%s = %s", vapply(spread$Param, dsem_symbol, "", html = FALSE), num(spread$Estimate, 3)), collapse = ", ")),
     "With a fixed effect φ and SD σ, about 95% of persons' effects lie within φ ± 1.96σ, assuming normally distributed random effects.",
     plain = "People differ in how long their states linger or spill over.")
+  if (length(result$prior_moved)) out$prior <- finding("info",
+    sprintf("Prior for the mean of %s centred on its observed mean", paste(result$prior_moved, collapse = " and ")),
+    "mlts's default Normal(0, 10) prior would sit far from these means and pull them towards 0, so it was centred on the observed grand mean, with the same width.",
+    plain = "The starting guess for the average was moved to where the data are, so it does not drag the estimate.")
   if (!is.null(result$censor_left)) out$censor <- finding("info", sprintf("Floor effect modelled: scores of %s are treated as left-censored", format(result$censor_left)),
     "Values at the floor are imputed below it during estimation, so the lagged effects are not flattened by people who cannot go lower.",
     plain = "Some days are at the lowest possible score; the model allows that the true value may be lower still.")
