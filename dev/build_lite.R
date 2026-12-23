@@ -59,8 +59,10 @@ patch_file("app_ui.R", function(t) {
              '    tags$script(src = "www/lite.js"),'), t, fixed = TRUE)
 })
 # The Word report does not finish in the browser: officer::read_docx() never returns in
-# WebAssembly (traced to its first XML read). The report is crossed out in lite.js, and the
-# results bundle is built without it.
+# WebAssembly (traced to its first XML read), even as the first line of app.R. Cleome's lite build
+# runs the same officer 0.7.6 / xml2 1.6.0 binaries and its report works (checked 2026-12-24), so the
+# cause is something only this bundle loads; XML, pdftools and qpdf are the suspects (only here).
+# The report is crossed out in lite.js, and the results bundle is built without it.
 patch_file("server_export.R", function(t) {
   t <- sub('if (requireNamespace("officer", quietly = TRUE) && requireNamespace("flextable", quietly = TRUE)) {\n      report_path',
            'if (FALSE) {\n      report_path', t, fixed = TRUE)
@@ -88,6 +90,7 @@ imports <- sub("^import\\((.*)\\)$", "\\1", grep("^import\\(", readLines(file.pa
 imports <- setdiff(imports, "semPlot")
 app <- c(
   "options(DT.fillContainer = FALSE)",
+  "options(mc.cores = 1L)   # psych (parallel analysis, polychoric correlations) forks otherwise, which a browser cannot",
   "assign('requireNamespace', function(package, ..., quietly = FALSE) isTRUE(suppressWarnings(base::requireNamespace(package, ..., quietly = quietly))), envir = globalenv())",
   "assign('.dc', function(...) 1L, envir = globalenv())",
   sprintf("suppressPackageStartupMessages(library(%s))", imports),
