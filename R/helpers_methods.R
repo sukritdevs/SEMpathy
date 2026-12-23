@@ -30,8 +30,8 @@ methods_sections <- function(rv) {
             if (flags$has_modsem || flags$has_multipath) sprintf("modsem %s {slupphaug}", .pkg_version("modsem")),
             if (!is.null(rv$panel_net) || !is.null(rv$latent_network)) sprintf("psychonetrics %s", .pkg_version("psychonetrics")),
             if (!is.null(rv$dsem_result)) sprintf("mlts %s", .pkg_version("mlts")))
-  add("Software", sprintf("Analyses were conducted in R %s.%s with %s, through the SEMpathy interface.", R.version$major, R.version$minor,
-                          .and_list(pkgs[!is.na(pkgs)])))
+  add("Software", sprintf("Analyses were conducted in R %s.%s with %s, through SEMpathy %s {sempathy}.", R.version$major, R.version$minor,
+                          .and_list(pkgs[!is.na(pkgs)]), reference_records()[["sempathy"]]$version %||% ""))
 
   # Sample and missing data
   if (flags$has_data) {

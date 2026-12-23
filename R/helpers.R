@@ -3131,6 +3131,7 @@ generate_replication_script <- function(rv) {
     "# ══════════════════════════════════════════════════════════════════════",
     "# SEMpathy — Replication Script",
     paste0("# Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+    paste0("# Cite SEMpathy as: ", sempathy_citation()),
     "#",
     "# Reproduces the analyses run in this SEMpathy session, in order. Some",
     "# transient options that aren't retained between button clicks (e.g. exact",
@@ -3521,6 +3522,8 @@ generate_apa_report <- function(rv, out_path) {
     if (length(art) == 6) return(pieces(p = head[2], p = art[2], i = art[3], p = art[4], i = art[5], p = art[6]))
     online <- regmatches(rest, regexec("^(.*?[.?!] )([^.]+?)(\\. https://.*)$", rest, perl = TRUE))[[1]]
     if (length(online) == 4) return(pieces(p = head[2], p = online[2], i = online[3], p = online[4]))
+    soft <- regmatches(rest, regexec("^(.*?)( \\(Version [^)]*\\) \\[Computer software\\]\\..*)$", rest, perl = TRUE))[[1]]
+    if (length(soft) == 3) return(pieces(p = head[2], i = soft[2], p = soft[3]))
     book <- regmatches(rest, regexec("^([^.]+?)( \\([0-9]+[a-z]{2} ed\\.\\))?(\\. .*)$", rest, perl = TRUE))[[1]]
     if (length(book) == 4) return(pieces(p = head[2], i = book[2], p = book[3], p = book[4]))
     list(officer::ftext(txt, plain))

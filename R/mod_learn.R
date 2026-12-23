@@ -139,6 +139,10 @@ learnUI <- function(id) {
           }))))
       ),
       div(class = "sem-learn-side",
+        div(class = "sem-card",
+          h2("How to cite SEMpathy"),
+          p(apa_reference("sempathy")),
+          p(class = "hint", "The Method section and the Word report on the Report page cite it for you.")),
         div(class = "sem-card sem-plain-block",
           h2("SEM in five moves"),
           tags$ol(class = "sem-learn-path", lapply(LEARN_PATH, function(x) tags$li(tags$strong(x[[1]]), p(x[[2]]))))),

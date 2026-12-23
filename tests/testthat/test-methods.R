@@ -33,11 +33,12 @@ test_that("the Methods section describes the analyses that were run, in APA styl
 test_that("the reference list holds exactly the works cited, formatted in APA", {
   sections <- methods_sections(campus_state())
   keys <- methods_keys(sections)
-  expect_setequal(keys, c("rosseel", "muthen_1984", "flora_curran", "hu_bentler", "marsh", "mcneish_dfi", "raykov_1997",
+  expect_setequal(keys, c("sempathy", "rosseel", "muthen_1984", "flora_curran", "hu_bentler", "marsh", "mcneish_dfi", "raykov_1997",
                           "cronbach", "mcneish", "maccallum"))
   refs <- methods_references_text(keys)
   expect_equal(refs, sort(refs))
-  expect_match(refs[1], "^Cronbach, L\\. J\\. \\(1951\\)")
+  expect_match(refs[1], "^Bhatnagar, S\\. \\(2026\\)\\. SEMpathy.*\\[Computer software\\]\\. https://doi.org/10.5281/zenodo.25495148$")   # SEMpathy cites itself
+  expect_match(refs[2], "^Cronbach, L\\. J\\. \\(1951\\)")
   expect_true(all(grepl("https://doi.org/", refs, fixed = TRUE)))
 })
 

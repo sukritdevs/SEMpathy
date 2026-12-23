@@ -10,6 +10,10 @@ NULL
 }
 
 REFS <- list(
+  # SEMpathy itself (CITATION.cff). Its DOI is a Zenodo (DataCite) DOI, so its record in
+  # references.json comes from CITATION.cff, not from Crossref.
+  sempathy = .ref("Bhatnagar, 2026", "Bhatnagar (2026). SEMpathy: Structural equation modeling workspace [Computer software].",
+                  "10.5281/zenodo.25495148", "Software and reporting"),
   rosseel = .ref("Rosseel, 2012", "Rosseel (2012). lavaan: An R package for structural equation modeling.",
                  "10.18637/jss.v048.i02", "Software and reporting"),
   appelbaum = .ref("Appelbaum et al., 2018", "Appelbaum et al. (2018). Journal article reporting standards for quantitative research in psychology.",
@@ -201,10 +205,17 @@ reference_records <- local({
   paste(out, collapse = " ")
 }
 
+# How to cite SEMpathy, as one line of plain text (reports, scripts, the reading list).
+sempathy_citation <- function() apa_reference_text(reference_records()[["sempathy"]], REFS$sempathy$doi)
+
 # A full APA reference as plain text (for exports).
 # `doi`: the DOI as registered in REFS, which keeps its capitalisation (Crossref returns lower case).
 apa_reference_text <- function(r, doi = r$doi) {
   if (is.null(r)) return("")
+  # Software (APA 7, Section 10.10): Author. (Year). Title (Version x) [Computer software]. DOI
+  if (identical(r$type, "software"))
+    return(sprintf("%s (%s). %s (Version %s) [Computer software]. https://doi.org/%s", .apa_authors(r$authors), r$year,
+                   r$title, r$version %||% "", doi))
   vol <- if (nzchar(r$volume %||% "")) paste0(", ", r$volume, if (nzchar(r$issue %||% "")) paste0("(", r$issue, ")") else "") else ""
   pages <- if (nzchar(r$pages %||% "")) paste0(", ", gsub("-", "\u2013", r$pages)) else ""
   title <- gsub(" :", ":", gsub("\\s+", " ", gsub("<[^>]+>", "", r$title)))
@@ -218,6 +229,11 @@ apa_reference <- function(key) {
   r <- reference_records()[[key]]
   if (is.null(r)) return(ref_link(key, full = TRUE))
   esc <- htmltools::htmlEscape
+  if (identical(r$type, "software")) {
+    url <- paste0("https://doi.org/", REFS[[key]]$doi)
+    return(HTML(sprintf('<span class="sem-apa-ref">%s (%s). <em>%s</em> (Version %s) [Computer software]. <a href="%s" target="_blank" rel="noopener">%s</a></span>',
+                        esc(.apa_authors(r$authors)), r$year, esc(r$title), esc(r$version %||% ""), url, url)))
+  }
   # One string: separate tags would be printed with spaces before the punctuation.
   vol <- if (nzchar(r$volume %||% "")) paste0(", <em>", esc(r$volume), "</em>", if (nzchar(r$issue %||% "")) paste0("(", esc(r$issue), ")") else "") else ""
   pages <- if (nzchar(r$pages %||% "")) paste0(", ", esc(gsub("-", "\u2013", r$pages))) else ""
