@@ -77,6 +77,33 @@ longitudinalUI <- function(id) {
         )
       ),
 
+      tabPanel("Panel: growth curves", value = "lon_growth",
+        div(class = "sem-rail-layout is-left",
+          tags$aside(class = "sem-rail",
+            div(class = "sem-card",
+              h2("Latent growth curve"),
+              uiOutput(ns("growth_measures_ui")),
+              described_radio(ns("growth_shape"), "Shape of change", lapply(GROWTH_SHAPES, function(g) list(g$label, g$text)), "linear"),
+              uiOutput(ns("growth_times_ui")),
+              selectInput(ns("growth_estimator"), "Estimator", c("MLR" = "MLR", "ML" = "ML"), "MLR"),
+              selectInput(ns("growth_missing"), "Missing data", c("FIML" = "fiml", "Listwise" = "listwise"), "fiml"),
+              actionButton(ns("fit_growth_btn"), "Estimate growth curve", class = "btn-primary btn-block")),
+            guide("Latent growth curves",
+              p("Each person's repeated scores are described by a starting level (intercept) and a rate of change (slope); the model estimates the average trajectory and how much people differ around it ",
+                cite("curran_growth", end = "."), " With two measures, their intercepts and slopes correlate: whether change in one goes with change in the other."),
+              p("Growth curves describe change; the RI-CLPM asks what follows what. They answer different questions about the same data."),
+              p(class = "sem-plain", "A line per person through their scores: where they start, and how fast they change."))),
+          div(class = "sem-rail-main",
+            unless_flag("has_growth", empty_state("Not estimated", "The average trajectory, how much people differ around it, and the trajectories themselves appear here.")),
+            when_flag("has_growth",
+              div(class = "sem-card", h2("Summary"), uiOutput(ns("growth_findings_ui")), uiOutput(ns("growth_apa_ui"))),
+              div(class = "sem-card", h2("Trajectories"), plotOutput(ns("growth_plot"), height = "300px"),
+                p(class = "hint", "Grey: a sample of people's observed scores. Blue: the model's average trajectory.")),
+              div(class = "sem-card", h2("Growth factors"), DTOutput(ns("growth_table"))),
+              tags$details(class = "sem-card", tags$summary("lavaan syntax"), verbatimTextOutput(ns("growth_syntax")))))
+        )
+      ),
+
       tabPanel("Panel: networks", value = "lon_network",
         div(class = "sem-rail-layout is-left",
           tags$aside(class = "sem-rail",

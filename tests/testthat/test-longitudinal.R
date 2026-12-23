@@ -329,3 +329,42 @@ test_that("predictors, outcomes, R\u00b2 and trace draws are named and explained
   grDevices::pdf(NULL); on.exit(grDevices::dev.off())
   expect_silent(dsem_trace_plot(trace, "phi(1)_11", "Autoregression mood"))
 })
+
+# ── Growth curves ─────────────────────────────────────────────────────────────
+
+test_that("a linear growth curve recovers a planted mean slope and slope variance", {
+  set.seed(3)
+  n <- 400; i <- rnorm(n, 3, 1); s <- rnorm(n, .5, .3)
+  d <- as.data.frame(sapply(0:3, function(t) i + s * t + rnorm(n, 0, .4)))
+  names(d) <- paste0("mood_t", 1:4)
+  res <- fit_growth(d, list(mood = names(d)), "linear")
+  gp <- growth_parameters(res)
+  expect_lt(abs(gp$Estimate[gp$Parameter == "Mean slope"] - .5), .05)
+  expect_lt(abs(gp$Estimate[gp$Parameter == "Variance slope"] - .09), .03)
+  expect_match(explain_growth(res)$slope_mood$title, "^mood: mean slope = 0\\.[45][0-9]{2} \\(SE")
+})
+
+test_that("growth syntax follows the shape and time scores, and impossible models are refused", {
+  s <- list(x = paste0("x", 1:4))
+  expect_match(build_growth_model(s, "linear", c(0, 1, 2, 4)), "s_x =~ 0*x1 + 1*x2 + 2*x3 + 4*x4", fixed = TRUE)
+  expect_match(build_growth_model(s, "quadratic"), "q_x =~ 0*x1 + 1*x2 + 4*x3 + 9*x4", fixed = TRUE)
+  expect_match(build_growth_model(s, "free"), "s_x =~ 0*x1 + x2 + x3 + 1*x4", fixed = TRUE)
+  expect_error(build_growth_model(list(x = c("a", "b")), "linear"), "at least three waves")
+  expect_error(build_growth_model(list(x = c("a", "b", "c")), "quadratic"), "four or more|at least four")
+})
+
+test_that("the growth curve runs from the page for two measures, and is described in the Method section", {
+  rv <- shiny::reactiveValues(df = load_example("panel")$df, decision_log = list(), specs = list(), latent_vars = list(),
+                              lon = list(shape = "panel", series = list(stress = paste0("stress_t", 1:4), sleep = paste0("sleep_t", 1:4))),
+                              panel_result = NULL, panel_net = NULL, dsem_result = NULL, growth_result = NULL)
+  shiny::testServer(server_longitudinal, args = list(rv = rv), {
+    session$setInputs(growth_measures = c("stress", "sleep"), growth_shape = "linear", growth_times = "0, 1, 2, 3",
+                      growth_estimator = "MLR", growth_missing = "fiml", fit_growth_btn = 1)
+    expect_true(is_lav(rv$growth_result$fit))
+    expect_true(any(grepl("slope", growth_parameters(rv$growth_result)$Parameter)))
+  })
+  text <- methods_text(methods_sections(shiny::isolate(shiny::reactiveValuesToList(rv))))
+  expect_match(text, "linear latent growth curve (Curran et al., 2010) for stress and sleep, estimated jointly", fixed = TRUE)
+  expect_false(grepl(") (", text, fixed = TRUE))
+  expect_match(paste(longitudinal_script(shiny::isolate(shiny::reactiveValuesToList(rv))), collapse = "\n"), "lavaan::growth(growth_model", fixed = TRUE)
+})

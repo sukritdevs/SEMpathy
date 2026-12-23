@@ -229,7 +229,7 @@ NAV_PAGES <- list(
     group = "LONGITUDINAL", label = "Longitudinal models", icon = "\u21bb",
     description = "Panel data (RI-CLPM, panel networks) and diary data (DSEM)",
     context_title = "Longitudinal models", optional = TRUE,
-    is_done = function(rv) !is.null(rv$panel_result) || !is.null(rv$panel_net) || !is.null(rv$dsem_result)
+    is_done = function(rv) !is.null(rv$panel_result) || !is.null(rv$growth_result) || !is.null(rv$panel_net) || !is.null(rv$dsem_result)
   ),
   tab_export = list(
     group = "WRITE UP", label = "Report", icon = "6",

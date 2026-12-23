@@ -777,6 +777,13 @@ longitudinal_script <- function(rv) {
       "summary(riclpm, standardized = TRUE, fit.measures = TRUE)",
       "lavaan::lavTestLRT(riclpm, clpm)", "")
   }
+  if (!is.null(rv$growth_result) && is_lav(rv$growth_result$fit)) {
+    g <- rv$growth_result
+    out <- c(out, sprintf("# Latent growth curve (%s), lavaan::growth()", tolower(GROWTH_SHAPES[[g$shape]]$label)),
+      paste0("growth_model <- '\n", build_growth_model(g$series, g$shape, g$times), "\n'"),
+      sprintf("growth_fit <- lavaan::growth(growth_model, data = df, estimator = \"%s\", missing = \"%s\")", g$estimator, g$missing),
+      "summary(growth_fit, standardized = TRUE, fit.measures = TRUE)", "")
+  }
   if (!is.null(rv$panel_net)) {
     series <- rv$lon$series %||% rv$panel_result$series
     out <- c(out, "# Panel networks (Epskamp, 2020)",
@@ -863,4 +870,133 @@ explain_latent_network <- function(net) {
     plain = "These pairs have no link of their own: their correlation runs through the other constructs.")))
   if (!is.null(net$note)) out <- c(out, list(finding("info", net$note)))
   out
+}
+
+# ── Panel data: latent growth curves ───────────────────────────────────────────
+# Each measure's waves load on an intercept and a slope (and optionally a quadratic) factor whose
+# means are the average trajectory and whose variances are how much people differ around it
+# (Curran, Obeidat & Losardo, 2010). With two or more measures the growth factors of all of them
+# are estimated together and correlate (a parallel-process model).
+
+GROWTH_SHAPES <- list(
+  linear = list(label = "Linear", text = "A straight line: a starting level and a constant rate of change."),
+  quadratic = list(label = "Quadratic", text = "A curve: change that speeds up or slows down. Needs four or more waves."),
+  free = list(label = "Free (latent basis)", text = "The shape is estimated: first and last wave fixed at 0 and 1, the waves between free.")
+)
+
+# Growth-factor names that cannot clash with data columns: i_stress, s_stress, q_stress.
+build_growth_model <- function(series, shape = c("linear", "quadratic", "free"), times = NULL) {
+  shape <- match.arg(shape)
+  waves <- unique(lengths(series))
+  if (length(waves) != 1) stop("Every measure needs the same number of waves.")
+  if (waves < 3) stop("A growth curve needs at least three waves.")
+  if (shape == "quadratic" && waves < 4) stop("A quadratic growth curve needs at least four waves.")
+  times <- times %||% (seq_len(waves) - 1)
+  if (length(times) != waves) stop("Give one time score per wave.")
+  lines <- character(0)
+  for (v in names(series)) {
+    cols <- series[[v]]
+    lines <- c(lines, sprintf("i_%s =~ %s", v, paste0("1*", cols, collapse = " + ")))
+    slope <- if (shape == "free") c(paste0("0*", cols[1]), cols[-c(1, waves)], paste0("1*", cols[waves]))
+             else paste0(format(times, trim = TRUE), "*", cols)
+    lines <- c(lines, sprintf("s_%s =~ %s", v, paste(slope, collapse = " + ")))
+    if (shape == "quadratic") lines <- c(lines, sprintf("q_%s =~ %s", v, paste0(format(times^2, trim = TRUE), "*", cols, collapse = " + ")))
+  }
+  paste(lines, collapse = "\n")
+}
+
+fit_growth <- function(df, series, shape = "linear", times = NULL, estimator = "MLR", missing = "fiml") {
+  fit_one <- function(sh) tryCatch(suppressWarnings(lavaan::growth(build_growth_model(series, sh, times), data = df,
+                                                                   estimator = estimator, missing = missing)),
+                                   error = function(e) list(error = conditionMessage(e)))
+  main <- fit_one(shape)
+  out <- list(fit = main, shape = shape, series = series, times = times %||% (seq_len(length(series[[1]])) - 1),
+              estimator = estimator, missing = missing, n = nrow(df))
+  # A non-linear shape is compared with the straight line it extends.
+  if (shape != "linear" && is_lav(main)) {
+    lin <- fit_one("linear")
+    if (is_lav(lin)) out$comparison <- tryCatch(lavaan::lavTestLRT(main, lin), error = function(e) NULL)
+  }
+  out
+}
+
+# Means, variances and correlations of the growth factors.
+growth_parameters <- function(res) {
+  if (!is_lav(res$fit)) return(NULL)
+  p <- lavaan::parameterEstimates(res$fit, standardized = TRUE)
+  gf <- lavaan::lavNames(res$fit, "lv")
+  kind <- function(x) c(i = "Intercept", s = "Slope", q = "Quadratic")[sub("_.*", "", x)]
+  measure <- function(x) sub("^[isq]_", "", x)
+  means <- p[p$op == "~1" & p$lhs %in% gf, ]
+  vars <- p[p$op == "~~" & p$lhs %in% gf & p$lhs == p$rhs, ]
+  covs <- p[p$op == "~~" & p$lhs %in% gf & p$rhs %in% gf & p$lhs != p$rhs, ]
+  rbind(
+    data.frame(Measure = measure(means$lhs), Parameter = paste("Mean", tolower(kind(means$lhs))), Estimate = means$est, SE = means$se,
+               p = means$pvalue, r = NA_real_, stringsAsFactors = FALSE),
+    data.frame(Measure = measure(vars$lhs), Parameter = paste("Variance", tolower(kind(vars$lhs))), Estimate = vars$est, SE = vars$se,
+               p = vars$pvalue, r = NA_real_, stringsAsFactors = FALSE),
+    if (nrow(covs)) data.frame(Measure = ifelse(measure(covs$lhs) == measure(covs$rhs), measure(covs$lhs), paste(measure(covs$lhs), measure(covs$rhs), sep = " \u2013 ")),
+               Parameter = sprintf("Covariance %s \u2013 %s", tolower(kind(covs$lhs)), tolower(kind(covs$rhs))),
+               Estimate = covs$est, SE = covs$se, p = covs$pvalue, r = covs$std.all, stringsAsFactors = FALSE))
+}
+
+explain_growth <- function(res) {
+  if (!is_lav(res$fit)) return(list(finding("attention", "The growth model could not be estimated", res$fit$error %||% "",
+    "Check that the waves are in order; try the linear shape, or fewer measures.")))
+  if (!isTRUE(lavaan::lavInspect(res$fit, "converged"))) return(list(finding("attention", "The growth model did not converge",
+    action = "Try the linear shape, or fix the slope variance if people barely differ in change.")))
+  fi <- get_fit_indices(res$fit)
+  out <- list(fit = finding(if (isTRUE(fi$cfi >= .95 && fi$rmsea <= .08)) "ok" else "info", paste("Fit:", apa_fit(fi)),
+    "Fit of the growth shape to the means and covariances of the waves.", refs = "curran_growth"))
+  gp <- growth_parameters(res)
+  neg <- gp[grepl("^Variance", gp$Parameter) & gp$Estimate < 0, ]
+  if (nrow(neg)) out$negative <- finding("attention",
+    sprintf("Negative variance estimate: %s", paste(sprintf("%s (%s) = %s", tolower(neg$Parameter), neg$Measure, num(neg$Estimate, 3)), collapse = "; ")),
+    "A variance cannot be negative: the model is misspecified for these data, or that variance is close to zero.",
+    "Use the linear shape, or fix that variance to 0 if people do not differ in it.")
+  for (v in names(res$series)) {
+    m <- gp[gp$Measure == v & gp$Parameter == "Mean slope", ]
+    sv <- gp[gp$Measure == v & gp$Parameter == "Variance slope", ]
+    if (!nrow(m)) next
+    sig <- !is.na(m$p) && m$p < .05
+    unit <- if (res$shape == "free") "from the first to the last wave" else "per unit of time"
+    out[[paste0("slope_", v)]] <- finding(if (sig) "ok" else "info",
+      sprintf("%s: mean slope = %s (SE = %s), %s; slope variance = %s, %s", v, num(m$Estimate, 3), num(m$SE, 3), pval(m$p),
+              num(sv$Estimate, 3), pval(sv$p)),
+      sprintf("The slope is the average change %s; its variance is how much people differ in that change.", unit),
+      plain = paste0(if (sig) sprintf("On average %s %s over time. ", v, if (m$Estimate > 0) "rises" else "falls")
+                     else sprintf("On average %s does not clearly change over time. ", v),
+                     if (nrow(sv) && !is.na(sv$p) && sv$p < .05) "People differ in how much it changes." else ""))
+  }
+  cors <- gp[!is.na(gp$r) & grepl("slope", gp$Parameter), ]
+  if (nrow(cors)) out$cors <- finding("info",
+    paste0("Correlations involving the slopes: ", paste(sprintf("%s (%s) r = %s, %s", sub("Covariance ", "", cors$Parameter), cors$Measure, num0(cors$r, 2), vapply(cors$p, pval, "")), collapse = "; ")),
+    "Intercept\u2013slope: whether people who start higher change differently. Across measures: whether change in one goes with change in the other.",
+    plain = "Whether the starting point and the change go together, and whether two measures change together.")
+  if (!is.null(res$comparison)) {
+    cmp <- res$comparison
+    d <- utils::tail(cmp[["Chisq diff"]], 1); ddf <- utils::tail(cmp[["Df diff"]], 1); pv <- utils::tail(cmp[["Pr(>Chisq)"]], 1)
+    if (!is.na(pv)) out$compare <- finding(if (pv < .05) "ok" else "info",
+      sprintf("%s vs linear: \u0394\u03c7\u00b2(%d) = %s, %s", GROWTH_SHAPES[[res$shape]]$label, as.integer(ddf), num(d), pval(pv)),
+      if (pv < .05) "The curve fits better than a straight line." else "A straight line describes the change about as well; prefer it.",
+      refs = "satorra_bentler")
+  }
+  out
+}
+
+# People's observed trajectories (a sample) and the model's average trajectory, one panel per measure.
+growth_plot <- function(df, res, max_people = 60) {
+  k <- length(res$series)
+  graphics::par(mfrow = c(1, k), mar = c(4, 4.2, 2, 1), family = "sans", cex.axis = .9)
+  imp <- tryCatch(lavaan::fitted(res$fit)$mean, error = function(e) NULL)
+  set.seed(1)
+  rows <- if (nrow(df) > max_people) sample(nrow(df), max_people) else seq_len(nrow(df))
+  for (v in names(res$series)) {
+    cols <- res$series[[v]]; x <- res$times
+    y <- as.matrix(df[rows, cols, drop = FALSE])
+    graphics::matplot(x, t(y), type = "l", lty = 1, col = grDevices::adjustcolor("#5B6472", .25), xlab = "Time", ylab = v, main = v,
+                      font.main = 1, cex.main = 1, bty = "l", xaxt = "n")
+    graphics::axis(1, at = x, labels = x)
+    if (!is.null(imp)) graphics::lines(x, imp[cols], col = "#33526B", lwd = 3, type = "b", pch = 19)
+  }
 }

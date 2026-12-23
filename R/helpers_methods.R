@@ -128,6 +128,17 @@ methods_sections <- function(rv) {
     sprintf("The latent interaction was estimated with the %s method {%s} using modsem; conditional effects were probed with simple slopes and the Johnson-Neyman technique {bauer_curran; preacher_probing}.",
             toupper(rv$modsem_result$method %||% "qml"), if (identical(tolower(rv$modsem_result$method %||% "qml"), "lms")) "klein" else "klein_muthen"))
 
+  # Growth curves
+  if (!is.null(rv$growth_result) && is_lav(rv$growth_result$fit)) {
+    g <- rv$growth_result
+    add("Latent Growth Curve Model",
+      sprintf("Change over the %s waves was modelled with a %s latent growth curve {curran_growth} %s, with time scores of %s, estimated with %s and %s.",
+              .count_word(length(g$times)), tolower(GROWTH_SHAPES[[g$shape]]$label),
+              if (length(g$series) > 1) sprintf("for %s, estimated jointly so that their growth factors could correlate (a parallel-process model)", .and_list(names(g$series))) else sprintf("for %s", names(g$series)),
+              paste(g$times, collapse = ", "), g$estimator, if (g$missing == "fiml") "full information maximum likelihood for missing waves" else "listwise deletion"),
+      if (!is.null(g$comparison)) "The curve was compared with a linear growth curve by a scaled chi-square difference test {satorra_bentler}.")
+  }
+
   # Invariance
   if (!is.null(rv$invariance_result)) add("Measurement Invariance",
     sprintf("Measurement invariance across levels of %s was tested in the sequence configural, metric, scalar and strict {meredith; putnick}%s.",

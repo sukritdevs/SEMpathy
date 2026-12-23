@@ -47,6 +47,10 @@ TOOLTIPS <- c(
   "moderation-mp_mode" = "Reuse the mediation chains from the SEM page, or pick predictors and an outcome here.",
   "moderation-multipath_method" = "The same method is used for every path.",
   # Change over time
+  "longitudinal-growth_shape" = "Linear: constant change. Quadratic: change that speeds up or slows down. Free: the data decide the shape between the first and last wave.",
+  "longitudinal-growth_estimator" = "MLR: robust standard errors and test statistic. ML: normal theory.",
+  "longitudinal-growth_missing" = "FIML uses every available wave under MAR; listwise drops people with any missing wave.",
+  "longitudinal-growth_measures" = "One measure: a single growth curve. Two or more: their growth factors are estimated together and correlate.",
   "power-rmsea_test" = "Exact fit asks whether misfit is zero; close fit whether RMSEA is at most .05; not-close fit whether it is at least .05 (rejecting it shows good fit).",
   "power-rmsea_find" = "Plan a study (sample size for a target power), or judge one you have (power at your sample size).",
   "power-pop_source" = "Fill the population model from a model you have fitted, or start from the example and write your own.",

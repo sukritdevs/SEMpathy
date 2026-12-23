@@ -22,7 +22,7 @@ app_flags <- function(rv) {
     has_multipath = has(rv$multipath_result), has_dimensionality = has(rv$dim_compare),
     has_invariance = has(rv$invariance_result),
     has_latent_network = has(rv$latent_network),
-    has_panel = has(rv$panel_result), has_panel_net = has(rv$panel_net), has_dsem = has(rv$dsem_result),
+    has_panel = has(rv$panel_result), has_growth = has(rv$growth_result), has_panel_net = has(rv$panel_net), has_dsem = has(rv$dsem_result),
     dsem_running = isTRUE(rv$dsem_running), dsem_waiting = !has(rv$dsem_result) && !isTRUE(rv$dsem_running),
     has_log = length(rv$decision_log) > 0,
     has_power_rmsea = has(rv$power_rmsea), has_power_params = has(rv$power_params),

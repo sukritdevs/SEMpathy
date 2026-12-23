@@ -12,7 +12,7 @@ server_longitudinal <- function(id, rv) {
     shape <- rv$lon$shape %||% ""
     # A hidden tab cannot stay selected, or the page is left empty.
     if (!nzchar(shape)) updateTabsetPanel(session, "lon_tabs", selected = "lon_setup")
-    for (tab in c("lon_panel", "lon_network")) (if (identical(shape, "panel")) showTab else hideTab)("lon_tabs", tab, session = session)
+    for (tab in c("lon_panel", "lon_growth", "lon_network")) (if (identical(shape, "panel")) showTab else hideTab)("lon_tabs", tab, session = session)
     (if (identical(shape, "diary")) showTab else hideTab)("lon_tabs", "lon_dsem", session = session)
   }, ignoreNULL = FALSE)
 
@@ -109,7 +109,7 @@ server_longitudinal <- function(id, rv) {
         if (nzchar(day)) sprintf(", day = %s, %d missing %s overnight", day, overnight, if (overnight == 1) "row" else "rows") else ""))
       updateTabsetPanel(session, "lon_tabs", selected = "lon_dsem")
     }
-    rv$panel_result <- NULL; rv$panel_net <- NULL; rv$dsem_result <- NULL
+    rv$panel_result <- NULL; rv$panel_net <- NULL; rv$dsem_result <- NULL; rv$growth_result <- NULL
   })
 
   output$lon_readiness_ui <- renderUI({
@@ -186,6 +186,50 @@ server_longitudinal <- function(id, rv) {
                    cbind(Model = "CLPM", panel_effects(res$clpm, res$series)))
       utils::write.csv(out, file, row.names = FALSE)
     })
+
+  # ── Growth curves ──
+  output$growth_measures_ui <- renderUI({
+    req(rv$lon$series)
+    checkboxGroupInput(session$ns("growth_measures"), "Measures (two or more: a parallel-process model)", choices = names(rv$lon$series),
+                       selected = isolate(input$growth_measures) %||% names(rv$lon$series)[1])
+  })
+  output$growth_times_ui <- renderUI({
+    req(rv$lon$series)
+    waves <- length(rv$lon$series[[1]])
+    textInput(session$ns("growth_times"), "Time scores (one per wave)", paste(seq_len(waves) - 1, collapse = ", "))
+  })
+  observeEvent(input$fit_growth_btn, {
+    req(rv$df, rv$lon$series)
+    chosen <- input$growth_measures %||% character(0)
+    if (!length(chosen)) { showNotification("Tick at least one measure.", type = "warning"); return() }
+    times <- suppressWarnings(as.numeric(strsplit(input$growth_times %||% "", "[,; ]+")[[1]]))
+    if (anyNA(times) || length(times) != length(rv$lon$series[[1]])) {
+      showNotification("Give one numeric time score per wave, separated by commas.", type = "warning"); return() }
+    res <- withProgress(message = "Fitting the growth curve", value = .4,
+      fit_growth(rv$df, rv$lon$series[chosen], input$growth_shape %||% "linear", times,
+                 input$growth_estimator %||% "MLR", input$growth_missing %||% "fiml"))
+    if (!is_lav(res$fit)) { showNotification(paste("The growth curve could not be fitted:", res$fit$error), type = "error", duration = 20); return() }
+    rv$growth_result <- res
+    log_decision(rv, "Over time", "Growth curve", sprintf("%s; %s; time scores %s; %s with %s", paste(chosen, collapse = ", "),
+      tolower(GROWTH_SHAPES[[res$shape]]$label), paste(res$times, collapse = ", "), res$estimator, toupper(res$missing)))
+  })
+  output$growth_findings_ui <- renderUI({ req(rv$growth_result); finding_list(explain_growth(rv$growth_result)) })
+  output$growth_apa_ui <- renderUI({
+    r <- rv$growth_result; req(is_lav(r$fit))
+    gp <- growth_parameters(r)
+    sl <- gp[gp$Parameter == "Mean slope", ]
+    apa_line(paste0(GROWTH_SHAPES[[r$shape]]$label, " growth curve: ", apa_fit(get_fit_indices(r$fit)), ". Mean slope: ",
+      paste(sprintf("%s %s (SE = %s), %s", sl$Measure, num(sl$Estimate, 3), num(sl$SE, 3), vapply(sl$p, pval, "")), collapse = "; "), "."))
+  })
+  output$growth_plot <- renderPlot({ r <- rv$growth_result; req(is_lav(r$fit)); growth_plot(rv$df, r) }, res = 100)
+  output$growth_table <- renderDT({
+    r <- rv$growth_result; req(r)
+    gp <- growth_parameters(r)
+    tab <- data.frame(Measure = gp$Measure, Parameter = gp$Parameter, Estimate = num(gp$Estimate, 3), SE = num(gp$SE, 3),
+                      p = vapply(gp$p, apa_p, ""), r = ifelse(is.na(gp$r), "", num0(gp$r, 2)), check.names = FALSE)
+    datatable(tab, options = list(dom = "t", ordering = FALSE, pageLength = 100, columnDefs = list(list(className = "dt-right", targets = 2:5))), rownames = FALSE)
+  })
+  output$growth_syntax <- renderText({ r <- rv$growth_result; req(r); build_growth_model(r$series, r$shape, r$times) })
 
   # ── Panel networks ───────────────────────────────────────────────────────────
   output$network_missing_ui <- renderUI({
