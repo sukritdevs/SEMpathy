@@ -25,8 +25,9 @@ app_flags <- function(rv) {
     has_panel = has(rv$panel_result), has_panel_net = has(rv$panel_net), has_dsem = has(rv$dsem_result),
     dsem_running = isTRUE(rv$dsem_running), dsem_waiting = !has(rv$dsem_result) && !isTRUE(rv$dsem_running),
     has_log = length(rv$decision_log) > 0,
+    has_power_rmsea = has(rv$power_rmsea), has_power_params = has(rv$power_params),
     # A session restored without its data still has results to show, so results open a page too.
-    open_tab_home = TRUE, open_tab_data = TRUE,
+    open_tab_home = TRUE, open_tab_data = TRUE, open_tab_power = TRUE,
     open_tab_scales = data || length(rv$latent_vars) > 0,
     open_tab_cfa = scales || cfa,
     open_tab_sem = cfa || sem,

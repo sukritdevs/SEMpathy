@@ -33,6 +33,22 @@ methods_sections <- function(rv) {
   add("Software", sprintf("Analyses were conducted in R %s.%s with %s, through SEMpathy %s {sempathy}.", R.version$major, R.version$minor,
                           .and_list(pkgs[!is.na(pkgs)]), reference_records()[["sempathy"]]$version %||% ""))
 
+  # Sample size planning
+  pr <- rv$power_rmsea; pp <- rv$power_params
+  if (!is.null(pr) || !is.null(pp)) add("Sample Size Planning",
+    if (!is.null(pr)) sprintf("An RMSEA-based power analysis {maccallum_power} for the test of %s (df = %d, RMSEA = %s under the null hypothesis and %s under the alternative, \u03b1 = %s) %s.",
+      c(exact = "exact fit", close = "close fit", not_close = "not-close fit")[[pr$test]], pr$df, num0(pr$rmsea0, 2), num0(pr$rmsea1, 2), num0(pr$alpha, 2),
+      if (pr$find == "n") sprintf("indicated that N = %s gives power of %s", format(pr$n, big.mark = ","), num0(pr$power, 2))
+      else sprintf("gave power of %s at N = %s", num0(pr$power, 2), format(pr$n, big.mark = ","))),
+    if (!is.null(pp) && pp$method == "analytic") sprintf("Power to detect %s was computed from the likelihood-ratio test of each parameter against zero {satorra_saris} with semPower {moshagen_bader} (\u03b1 = %s); %s.",
+      .and_list(vapply(pp$rows, `[[`, "", "param")), num0(pp$alpha, 2),
+      if (is.null(pp$n)) sprintf("N = %s gives power of at least %s for each", format(max(vapply(pp$rows, function(x) as.numeric(x$n), 0)), big.mark = ","), num0(pp$target, 2))
+      else sprintf("at N = %s, power was %s", format(pp$n, big.mark = ","), .and_list(vapply(pp$rows, function(x) num0(x$power, 2), "")))),
+    if (!is.null(pp) && pp$method == "montecarlo") sprintf("A Monte Carlo power analysis {muthen_mc} with %s replications at each of N = %s %s.",
+      format(pp$reps, big.mark = ","), .and_list(format(pp$ns, big.mark = ",")),
+      if (is.na(pp$required)) sprintf("did not reach power of %s for %s at any of these sizes", num0(pp$target, 2), .and_list(pp$ids))
+      else sprintf("showed that N = %s gives power of at least %s for %s", format(pp$required, big.mark = ","), num0(pp$target, 2), .and_list(pp$ids))))
+
   # Sample and missing data
   if (flags$has_data) {
     n_people <- if (identical(rv$lon$shape, "diary")) length(unique(rv$df[[rv$lon$id]])) else nrow(rv$df)

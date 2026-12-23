@@ -32,6 +32,7 @@ workflow_pages_ui <- function() {
   div(class = "sem-page-host",
     tabsetPanel(id = "main_tabs", type = "tabs", selected = "tab_home",
       page_panel("tab_home", homeUI()),
+      page_panel("tab_power", powerUI("power")),
       page_panel("tab_data", dataUI("data")),
       page_panel("tab_scales", scalesUI("scales")),
       page_panel("tab_cfa", cfaUI("cfa")),

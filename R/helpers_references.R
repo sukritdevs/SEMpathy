@@ -121,6 +121,8 @@ REFS <- list(
                          "10.1037/1082-989X.1.2.130", "Power and sample size"),
   moshagen_sempower = .ref("Moshagen & Erdfelder, 2016", "Moshagen & Erdfelder (2016). A new strategy for testing structural equation models.",
                            "10.1080/10705511.2014.950896", "Power and sample size"),
+  moshagen_bader = .ref("Moshagen & Bader, 2024", "Moshagen & Bader (2024). semPower: General power analysis for structural equation models.",
+                        "10.3758/s13428-023-02254-7", "Power and sample size"),
   muthen_mc = .ref("Muth\u00e9n & Muth\u00e9n, 2002", "Muth\u00e9n & Muth\u00e9n (2002). How to use a Monte Carlo study to decide on sample size and determine power.",
                    "10.1207/S15328007SEM0904_8", "Power and sample size"),
   satorra_saris = .ref("Satorra & Saris, 1985", "Satorra & Saris (1985). Power of the likelihood ratio test in covariance structure analysis.",

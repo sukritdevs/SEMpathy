@@ -1111,6 +1111,25 @@
     "issue": "1",
     "pages": "54-60"
   },
+  "moshagen_bader": {
+    "doi": "10.3758/s13428-023-02254-7",
+    "year": 2023,
+    "authors": [
+      {
+        "family": "Moshagen",
+        "given": "Morten"
+      },
+      {
+        "family": "Bader",
+        "given": "Martina"
+      }
+    ],
+    "title": "semPower: General power analysis for structural equation models",
+    "journal": "Behavior Research Methods",
+    "volume": "56",
+    "issue": "4",
+    "pages": "2901-2922"
+  },
   "muthen_mc": {
     "doi": "10.1207/s15328007sem0904_8",
     "year": 2002,

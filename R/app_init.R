@@ -180,13 +180,19 @@ make_session_list <- function(rv, include_data = TRUE) {
 # structures inside app_shell_server.R's renderUI blocks (a nav_button() call
 # per page, plus an entirely separate switch() for the context-bar title) that
 # had to be kept in sync by hand whenever a page's identity changed.
-NAV_PAGE_ORDER <- c("tab_home", "tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_longitudinal", "tab_export", "tab_trail", "tab_learn")
+NAV_PAGE_ORDER <- c("tab_home", "tab_power", "tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_moderation", "tab_longitudinal", "tab_export", "tab_trail", "tab_learn")
 NAV_PAGES <- list(
   tab_home = list(
     group = NULL, label = "Overview", icon = "⌂",
     description = "Your project status and next steps",
     context_title = "Project overview",
     is_done = function(rv) TRUE
+  ),
+  tab_power = list(
+    group = "PLAN", label = "Power & sample size", icon = "N", optional = TRUE,
+    description = "How many people you need, for the model's fit and for particular paths",
+    context_title = "Power and sample size",
+    is_done = function(rv) !is.null(rv$power_rmsea) || !is.null(rv$power_params)
   ),
   tab_data = list(
     group = "PREPARE", label = "Data", icon = "1",

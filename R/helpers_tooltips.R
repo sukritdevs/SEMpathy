@@ -47,6 +47,13 @@ TOOLTIPS <- c(
   "moderation-mp_mode" = "Reuse the mediation chains from the SEM page, or pick predictors and an outcome here.",
   "moderation-multipath_method" = "The same method is used for every path.",
   # Change over time
+  "power-rmsea_test" = "Exact fit asks whether misfit is zero; close fit whether RMSEA is at most .05; not-close fit whether it is at least .05 (rejecting it shows good fit).",
+  "power-rmsea_find" = "Plan a study (sample size for a target power), or judge one you have (power at your sample size).",
+  "power-pop_source" = "Fill the population model from a model you have fitted, or start from the example and write your own.",
+  "power-power_params" = "The paths, covariances or defined effects (such as indirect effects) whose power you want.",
+  "power-power_method" = "Analytic is quick and exact under normal data, for one parameter at a time. Monte Carlo simulates and also handles indirect effects.",
+  "power-param_find" = "Sample size for a target power, or power at a sample size.",
+  "power-mc_reps" = "More replications give a steadier estimate of power; 200 is enough to plan, 1,000 for a report.",
   "scales-efa_items" = "The items to explore. Leave out ids, totals and anything that is not a questionnaire item.",
   "scales-efa_nfactors" = "Parallel analysis compares each factor with factors from random data of the same size; it is the default. Choose a number to compare solutions.",
   "scales-efa_rotation" = "Oblique rotations let factors correlate, as psychological constructs usually do. Varimax forces them to be uncorrelated.",

@@ -116,6 +116,7 @@ app_server <- function(input, output, session) {
   server_export("export", rv)
   server_trail("trail", rv)
   server_longitudinal("longitudinal", rv)
+  server_power("power", rv)
 
   # Consumes goto_page(rv, "tab_x") signals from any module — the one place
   # allowed to touch the true top-level "main_tabs" tabsetPanel directly. See
