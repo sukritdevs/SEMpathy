@@ -27,3 +27,17 @@ test_that("a planted latent mean difference is recovered from the scalar model",
   expect_lt(abs(lm$d - .5), .15)
   expect_lt(lm$p, .001)
 })
+
+test_that("the replication script runs the path-by-path tests and gives the same results", {
+  d <- two_group_data(b2 = -.1)
+  sc <- run_structural_comparison(model, d, "group", character(0), "ML", "listwise")
+  rv <- list(sem_model = model, sem_fit = sc$fit_free, estimator = "ML", missing_choice = "listwise",
+             latent_vars = list(X = c("x1", "x2", "x3"), Y = c("y1", "y2", "y3")),
+             invariance_result = list(group_var = "group", type = "sem", model = model, structural_comparison = sc))
+  s <- generate_replication_script(rv)
+  expect_silent(parse(text = s))
+  part <- sub("(?s).*(# ── Structural paths across groups.*?print\\(per_path\\)).*", "\\1", s, perl = TRUE)
+  e <- new.env(); e$df <- d; e$ordinal_cols <- NULL
+  utils::capture.output(eval(parse(text = part), envir = e))
+  expect_equal(e$per_path$p_holm, sc$per_path$p_holm, tolerance = 1e-8)
+})

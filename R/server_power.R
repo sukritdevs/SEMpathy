@@ -96,7 +96,7 @@ server_power <- function(id, rv) {
         power_monte_carlo(pop, ns, reps, a, progress = function(x) setProgress(x))),
         error = function(e) { showNotification(paste("The simulation could not run:", conditionMessage(e)), type = "error", duration = 20); NULL })
       req(mc)
-      rv$power_params <- list(method = "montecarlo", ids = ids, mc = mc, alpha = a, target = target, ns = ns, reps = reps,
+      rv$power_params <- list(method = "montecarlo", pop = pop, ids = ids, mc = mc, alpha = a, target = target, ns = ns, reps = reps,
                               required = mc_required_n(mc, ids, target))
       log_decision(rv, "Power", "Monte Carlo power", sprintf("%s; N = %s; %d replications each; alpha = %s", paste(ids, collapse = "; "),
         paste(ns, collapse = ", "), reps, num0(a, 2)))
@@ -109,7 +109,7 @@ server_power <- function(id, rv) {
         lapply(ids, function(id) power_parameter(pop, id, a, target, n))),
         error = function(e) { showNotification(paste("The power analysis could not run:", conditionMessage(e)), type = "error", duration = 20); NULL })
       req(rows)
-      rv$power_params <- list(method = "analytic", ids = ids, rows = rows, alpha = a, target = target, n = n)
+      rv$power_params <- list(method = "analytic", pop = pop, ids = ids, rows = rows, alpha = a, target = target, n = n)
       log_decision(rv, "Power", "Analytic power", sprintf("%s; %s; alpha = %s", paste(ids, collapse = "; "),
         if (is.null(n)) sprintf("N for power %s", num0(target, 2)) else sprintf("power at N = %d", n), num0(a, 2)))
     }

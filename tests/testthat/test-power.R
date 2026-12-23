@@ -55,3 +55,21 @@ test_that("the power page calculates, logs and writes a Method sentence", {
   expect_match(text, "RMSEA-based power analysis (MacCallum et al., 1996) for the test of close fit", fixed = TRUE)
   expect_match(text, "with semPower (Moshagen & Bader, 2024)", fixed = TRUE)
 })
+
+test_that("the replication script reproduces the power analyses", {
+  pop <- POWER_EXAMPLE
+  rv <- list(power_rmsea = list(test = "close", df = 40L, rmsea0 = .05, rmsea1 = .08, alpha = .05, find = "n", power = .8, n = 252L),
+             power_params = list(method = "analytic", pop = pop, ids = "F2 ~ F1", alpha = .05, target = .8, n = NULL))
+  s <- generate_replication_script(rv)
+  expect_match(s, "Power and sample size", fixed = TRUE)
+  expect_match(s, "semPower.powerLav(type = \"a-priori\"", fixed = TRUE)
+  expect_match(s, "F2 ~ 0*F1", fixed = TRUE)
+  # The RMSEA part, run on its own, finds the app's N (MacCallum et al., 1996, Table 4: 252).
+  part <- sub("(?s).*(power_rmsea <- function.*?hi   # the smallest N[^\n]*).*", "\\1", s, perl = TRUE)
+  e <- new.env(); eval(parse(text = part), envir = e)
+  expect_equal(e$hi, 252)
+  rv$power_params$method <- "montecarlo"; rv$power_params$ns <- c(80L, 120L); rv$power_params$reps <- 20L
+  s <- generate_replication_script(rv)
+  expect_match(s, "lavaan::simulateData(pop_data_model", fixed = TRUE)
+  expect_match(s, "seq_len(20)", fixed = TRUE)
+})

@@ -3491,6 +3491,106 @@ generate_replication_script <- function(rv) {
     )
   }
 
+  sc <- rv$invariance_result$structural_comparison
+  if (!is.null(sc) && is.null(sc$error) && !is.null(rv$sem_model) && nzchar(trimws(rv$sem_model))) {
+    ord_arg <- if (length(ordinal_cols)) "ordinal_cols" else "NULL"
+    add(
+      "# ── Structural paths across groups ───────────────────────────────────────",
+      sprintf("mg_model <- %s", r_quote_syntax(rv$sem_model)),
+      sprintf('mg_group <- "%s"', sc$group_var),
+      sprintf('paths_free  <- lavaan::sem(mg_model, data = df, group = mg_group, estimator = "%s", ordered = %s, missing = "%s",',
+              estimator, ord_arg, missing_m),
+      '                          group.equal = "loadings")',
+      sprintf('paths_equal <- lavaan::sem(mg_model, data = df, group = mg_group, estimator = "%s", ordered = %s, missing = "%s",',
+              estimator, ord_arg, missing_m),
+      '                          group.equal = c("loadings", "regressions"))',
+      "print(lavaan::lavTestLRT(paths_free, paths_equal))   # all paths at once",
+      "",
+      "# Each path on its own: only that path equal across groups, the others free.",
+      "pt <- lavaan::parTable(paths_free)",
+      'paths <- unique(paste0(pt$lhs[pt$op == "~"], "~", pt$rhs[pt$op == "~"]))',
+      "per_path <- do.call(rbind, lapply(paths, function(path) {",
+      sprintf('  fit_p <- lavaan::sem(mg_model, data = df, group = mg_group, estimator = "%s", ordered = %s, missing = "%s",',
+              estimator, ord_arg, missing_m),
+      '                       group.equal = c("loadings", "regressions"), group.partial = setdiff(paths, path))',
+      "  lrt <- lavaan::lavTestLRT(paths_free, fit_p)",
+      '  data.frame(path = path, chisq = lrt[["Chisq diff"]][2], df = lrt[["Df diff"]][2], p = lrt[["Pr(>Chisq)"]][2])',
+      "}))",
+      'per_path$p_holm <- p.adjust(per_path$p, "holm")',
+      "print(per_path)",
+      "")
+  }
+  if (!is.null(rv$invariance_result$group_var) && length(rv$latent_vars %||% list())) {
+    add(
+      "# Latent means against the first group (fixed at 0), from the scalar model above.",
+      "# Meaningful only if (partial) scalar invariance holds.",
+      "lm <- lavaan::parameterEstimates(scalar)",
+      'print(lm[lm$op == "~1" & lm$lhs %in% lavaan::lavNames(scalar, "lv"), ])',
+      "")
+  }
+
+  pr <- rv$power_rmsea
+  pp <- rv$power_params
+  if (!is.null(pr) || !is.null(pp)) {
+    add("# ── Power and sample size ────────────────────────────────────────────────")
+    if (!is.null(pr)) {
+      add(
+        "# RMSEA-based power (MacCallum, Browne & Sugawara, 1996); noncentrality = (N - 1) df RMSEA^2.",
+        "power_rmsea <- function(n, df, rmsea0, rmsea1, alpha = .05) {",
+        "  lam0 <- (n - 1) * df * rmsea0^2; lam1 <- (n - 1) * df * rmsea1^2",
+        "  if (rmsea1 > rmsea0) 1 - pchisq(qchisq(1 - alpha, df, ncp = lam0), df, ncp = lam1)",
+        "  else pchisq(qchisq(alpha, df, ncp = lam0), df, ncp = lam1)",
+        "}",
+        sprintf("# %s", RMSEA_TESTS[[pr$test]]$label),
+        if (identical(pr$find, "n")) c(
+          sprintf("pw <- function(n) power_rmsea(n, df = %d, rmsea0 = %s, rmsea1 = %s, alpha = %s)",
+                  as.integer(pr$df), format(pr$rmsea0), format(pr$rmsea1), format(pr$alpha)),
+          sprintf("lo <- 2; hi <- 10; while (pw(hi) < %s) hi <- hi * 2", format(pr$power)),
+          sprintf("while (hi - lo > 1) { mid <- floor((lo + hi) / 2); if (pw(mid) >= %s) hi <- mid else lo <- mid }", format(pr$power)),
+          "hi   # the smallest N with the target power")
+        else sprintf("power_rmsea(%d, df = %d, rmsea0 = %s, rmsea1 = %s, alpha = %s)",
+                     as.integer(pr$n), as.integer(pr$df), format(pr$rmsea0), format(pr$rmsea1), format(pr$alpha)),
+        "")
+    }
+    if (!is.null(pp) && !is.null(pp$pop)) {
+      add(sprintf("population <- %s", r_quote_syntax(paste(pp$pop, collapse = "\n"))))
+      if (identical(pp$method, "analytic")) {
+        add("library(semPower)",
+            "# Each parameter: the population model against the same model with that parameter at 0",
+            "# (a 1-df likelihood-ratio test; Satorra & Saris, 1985).",
+            sprintf("model_h1 <- %s", r_quote_syntax(paste(.without_definitions(analysis_syntax(pp$pop)), collapse = "\n"))))
+        for (id in pp$ids) {
+          add(sprintf("# %s", id),
+              sprintf("model_h0 <- %s", r_quote_syntax(paste(.without_definitions(analysis_syntax(pp$pop, fix0 = id)), collapse = "\n"))),
+              sprintf("summary(semPower.powerLav(%s, modelPop = population, modelH0 = model_h0, modelH1 = model_h1, alpha = %s))",
+                      if (is.null(pp$n)) sprintf('type = "a-priori", power = %s', format(pp$target)) else sprintf('type = "post-hoc", N = %d', as.integer(pp$n)),
+                      format(pp$alpha)))
+        }
+        blank()
+      } else {
+        add(
+          "# Monte Carlo power (Muthen & Muthen, 2002): simulate, refit, count significant estimates.",
+          "# Defined effects (:=) are left out of the population model and kept in the analysis model.",
+          'pop_data_model <- paste(grep(":=", strsplit(population, "\\n")[[1]], fixed = TRUE, value = TRUE, invert = TRUE), collapse = "\\n")',
+          sprintf("analysis <- %s", r_quote_syntax(paste(analysis_syntax(pp$pop), collapse = "\n"))),
+          sprintf("targets <- %s", r_vec(pp$ids)),
+          sprintf("alpha <- %s", format(pp$alpha)),
+          sprintf("mc <- do.call(rbind, lapply(%s, function(n) {", r_vec(as.integer(pp$ns))),
+          sprintf("  sig <- matrix(vapply(seq_len(%d), function(r) {", as.integer(pp$reps)),
+          "    d <- lavaan::simulateData(pop_data_model, sample.nobs = n, seed = 2026 + 1000 * n + r)",
+          '    fit <- tryCatch(suppressWarnings(lavaan::sem(analysis, data = d, estimator = "ML")), error = function(e) NULL)',
+          '    if (is.null(fit) || !lavaan::lavInspect(fit, "converged")) return(rep(NA, length(targets)))',
+          "    pe <- lavaan::parameterEstimates(fit)",
+          "    pe$pvalue[match(targets, paste(pe$lhs, pe$op, pe$rhs))] < alpha",
+          "  }, logical(length(targets))), ncol = length(targets), byrow = TRUE)",
+          "  data.frame(n = n, parameter = targets, power = colMeans(sig, na.rm = TRUE))",
+          "}))",
+          "print(mc)",
+          "")
+      }
+    }
+  }
+
   if (!is.null(rv$model_registry) && length(rv$model_registry) > 0) {
     add("# ── 14. Saved model registry (syntax only — refit as needed) ────────────")
     for (nm in names(rv$model_registry)) {
