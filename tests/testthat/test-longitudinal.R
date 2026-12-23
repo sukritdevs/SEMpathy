@@ -237,3 +237,20 @@ test_that("the user's parameter-level choices become the matching mlts model", {
   expect_match(paste(longitudinal_script(list(dsem_result = list(vars = c("a", "b"), structure = s, iter = 1000, chains = 2),
                                               lon = list(id = "p", time = "t"))), collapse = "\n"), 'fixef_zero = "phi(1)_21"', fixed = TRUE)
 })
+
+test_that("cross-lags are standardised with within-person SDs (Schuurman et al., 2016)", {
+  # Rumination varies the same for both people; mood varies twice as much for person b.
+  d <- data.frame(id = rep(c("a", "b"), each = 4), mood = c(0, 1, 0, 1, 1, 3, 1, 3),
+                  rumination = c(0, 2, 0, 2, 0, 2, 0, 2))
+  r <- within_sd_ratio(d, c("mood", "rumination"))
+  sa <- stats::sd(c(0, 1, 0, 1)); sb <- stats::sd(c(1, 3, 1, 3)); sr <- stats::sd(c(0, 2, 0, 2))
+  expect_equal(r["mood", "rumination"], mean(c(sr / sa, sr / sb)))
+  expect_equal(r["mood", "mood"], 1)
+  res <- fake_dsem(); res$sd_ratio <- r
+  s <- dsem_standardised(res)
+  # phi(1)_12: rumination (2) at t-1 -> mood (1) at t, scaled by SD(rumination) / SD(mood).
+  expect_equal(s$Estimate[s$Param == "phi(1)_12"], .2 * r[1, 2])
+  expect_equal(s$Lower[s$Param == "phi(1)_21"], -.04 * r[2, 1])
+  expect_true(any(grepl("^Standardised cross-lagged", vapply(explain_dsem(res), `[[`, "", "title"))))
+  expect_null(dsem_standardised(fake_dsem()))           # results saved before the ratio existed
+})

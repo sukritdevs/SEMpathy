@@ -153,11 +153,11 @@ server_longitudinal <- function(id, rv) {
     cl <- panel_effects(rv$panel_result$clpm, rv$panel_result$series)
     m <- match(paste(ri$From, ri$To), paste(cl$From, cl$To))
     table <- data.frame(Effect = sprintf("%s \u2192 %s", ri$From, ri$To), Type = ri$Kind,
-      `RI-CLPM Est.` = round(ri$Estimate, 3), SE = round(ri$SE, 3), Beta = round(ri$Beta, 3), p = vapply(ri$p, apa_p, ""),
-      CLPM_Beta = round(cl$Beta[m], 3), `CLPM p` = vapply(cl$p[m], apa_p, ""), check.names = FALSE)
+      `RI-CLPM Est.` = num(ri$Estimate, 3), SE = num(ri$SE, 3), Beta = num(ri$Beta, 3), p = vapply(ri$p, apa_p, ""),
+      CLPM_Beta = num(cl$Beta[m], 3), `CLPM p` = vapply(cl$p[m], apa_p, ""), check.names = FALSE)
     names(table)[names(table) == "Beta"] <- "\u03b2"
     names(table)[names(table) == "CLPM_Beta"] <- "CLPM \u03b2"
-    datatable(table, options = list(dom = "t", ordering = FALSE), rownames = FALSE)
+    datatable(table, options = list(dom = "t", ordering = FALSE, columnDefs = list(list(className = "dt-right", targets = c(2, 3, 4, 6)))), rownames = FALSE)
   })
   output$panel_fit_ui <- renderUI({
     req(rv$panel_result)
@@ -358,13 +358,15 @@ server_longitudinal <- function(id, rv) {
                           htmltools::htmlEscape(defs, attribute = TRUE), effects$Symbol, htmltools::htmlEscape(effects$Param)),
       Description = htmltools::htmlEscape(effects$Effect),
       Level = vapply(effects$Type, function(t) DSEM_PARAMETER_TYPES[[t]]$level, ""),
-      Mean = round(effects$Estimate, 3), SD = round(effects$SD, 3),
+      Mean = num(effects$Estimate, 3), SD = num(effects$SD, 3),
       `95% CrI` = vapply(seq_len(nrow(effects)), function(i) ci(effects$Lower[i], effects$Upper[i], 3), ""),
-      Rhat = round(effects$Rhat, 3), `Bulk ESS` = round(effects$ESS), `Tail ESS` = round(effects$TailESS),
+      Rhat = num(effects$Rhat, 3), `Bulk ESS` = round(effects$ESS), `Tail ESS` = round(effects$TailESS),
       check.names = FALSE, stringsAsFactors = FALSE)
     names(table)[names(table) == "Rhat"] <- "R\u0302"
     if (provisional) names(table)[names(table) == "Mean"] <- "Mean (provisional)"
-    datatable(table, escape = FALSE, options = list(dom = "t", ordering = FALSE, pageLength = 100), rownames = FALSE,
+    # Fixed decimals (R-hat shows as 1.000, not 1), right-aligned so the columns line up.
+    datatable(table, escape = FALSE, options = list(dom = "t", ordering = FALSE, pageLength = 100,
+                columnDefs = list(list(className = "dt-right", targets = c(3, 4, 6, 7, 8)))), rownames = FALSE,
               class = "display compact sem-param-table")
   }
   output$dsem_table <- renderDT({

@@ -390,8 +390,10 @@ dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick", s
   data <- df[, c(id, time, vars)]
   names(data)[1:2] <- c("id", "time")
   data <- data[order(data$id, data$time), ]
+  # Taken here, in the app's own process: the job runs in a fresh R process without SEMpathy's helpers.
   c(list(data = data, vars = vars, preset = dsem_preset_of(length(vars), structure), structure = structure,
-         model_args = dsem_model_args(length(vars), structure)), length_of_run[c("chains", "iter")])
+         model_args = dsem_model_args(length(vars), structure), sd_ratio = within_sd_ratio(data, vars)),
+    length_of_run[c("chains", "iter")])
 }
 
 # Runs in a separate R process (callr), so the app stays usable and the run can be cancelled.
@@ -403,7 +405,37 @@ run_dsem_job <- function(spec) {
   divergent <- tryCatch(sum(rstan::get_divergent_iterations(fit$stanfit)), error = function(e) NA_integer_)
   # The Stan object is large and only needed for diagnostics already taken.
   list(summary = fit$pop.pars.summary, divergent = divergent, vars = spec$vars, preset = spec$preset, structure = spec$structure,
-       chains = spec$chains, iter = spec$iter, people = length(unique(spec$data$id)), rows = nrow(spec$data))
+       chains = spec$chains, iter = spec$iter, people = length(unique(spec$data$id)), rows = nrow(spec$data),
+       sd_ratio = spec$sd_ratio)
+}
+
+# For standardising cross-lagged effects within persons (Schuurman et al., 2016): entry [k, l] is
+# the average over persons of SD(l) / SD(k), each SD taken over that person's own measurements.
+# Persons with fewer than 3 values or no variation in a variable are left out.
+within_sd_ratio <- function(data, vars, id = "id") {
+  sds <- do.call(rbind, lapply(split(data[vars], data[[id]]), function(d)
+    vapply(d, function(x) if (sum(!is.na(x)) >= 3) stats::sd(x, na.rm = TRUE) else NA_real_, 0)))
+  sds <- matrix(sds, ncol = length(vars), dimnames = list(NULL, vars))
+  q <- length(vars)
+  out <- matrix(NA_real_, q, q, dimnames = list(vars, vars))
+  for (k in seq_len(q)) for (l in seq_len(q)) {
+    ok <- is.finite(sds[, k]) & is.finite(sds[, l]) & sds[, k] > 0
+    if (any(ok)) out[k, l] <- mean(sds[ok, l] / sds[ok, k])
+  }
+  out
+}
+
+# Cross-lagged effects on a within-person standardised scale: the fixed effect phi_kl (and its
+# credible limits) times the average SD(l) / SD(k). NULL for results saved before this existed.
+dsem_standardised <- function(result) {
+  r <- result$sd_ratio
+  if (is.null(r)) return(NULL)
+  e <- dsem_effects(result)
+  cross <- e[e$Type == "phi_cross", ]
+  if (!nrow(cross)) return(NULL)
+  f <- vapply(cross$Param, function(p) { ij <- as.integer(strsplit(sub(".*_", "", p), "")[[1]]); r[ij[1], ij[2]] }, 0)
+  data.frame(Effect = cross$Effect, Param = cross$Param, Estimate = cross$Estimate * f,
+             Lower = cross$Lower * f, Upper = cross$Upper * f, stringsAsFactors = FALSE, row.names = NULL)
 }
 
 # Stan prints "Chain 1: Iteration: 200 / 1000"; the share of all iterations done so far.
@@ -480,6 +512,13 @@ explain_dsem <- function(result) {
               else "How a deviation in one measure predicts a deviation in the other at the next measurement, within the same person.",
       tag = if (excludes) "CrI \u2260 0" else "CrI \u220b 0")
   }
+  std <- dsem_standardised(result)
+  if (!is.null(std) && nrow(std) > 1) out$standardised <- finding("info",
+    paste0("Standardised cross-lagged effects (within person): ",
+           paste(sprintf("%s = %s %s", vapply(std$Param, dsem_symbol, "", html = FALSE), num(std$Estimate, 2), ci(std$Lower, std$Upper, 2)), collapse = "; ")),
+    "Each fixed cross-lag times the average ratio of the predictor's to the outcome's within-person SD, so effects on different scales can be compared.",
+    refs = "schuurman",
+    plain = "Puts both cross-lagged effects in the same units, to see which is larger.")
   spread <- effects[effects$Type == "sigma_phi", ]
   if (nrow(spread)) out$spread <- finding("info",
     paste0("Between-person SDs of the random lagged effects: ", paste(sprintf("%s = %s", vapply(spread$Param, dsem_symbol, "", html = FALSE), num(spread$Estimate, 3)), collapse = ", ")),
@@ -515,7 +554,7 @@ longitudinal_script <- function(rv) {
   out <- character(0)
   if (!is.null(rv$panel_result$series)) {
     res <- rv$panel_result
-    out <- c(out, "# ── Change over time: panel models ─────────────────────────────────────",
+    out <- c(out, "# ── Longitudinal models: panel models ─────────────────────────────────────",
       "# Random-intercept cross-lagged panel model (Hamaker, Kuiper & Grasman, 2015), next to the classic CLPM.",
       paste0("riclpm_model <- '\n", build_panel_model(res$series, "riclpm", res$stationary), "\n'"),
       paste0("clpm_model <- '\n", build_panel_model(res$series, "clpm", res$stationary), "\n'"),
@@ -537,7 +576,7 @@ longitudinal_script <- function(rv) {
   if (!is.null(rv$dsem_result)) {
     r <- rv$dsem_result
     args <- Filter(Negate(is.null), dsem_model_args(length(r$vars), r$structure %||% dsem_structure(length(r$vars), r$preset %||% "means")))
-    out <- c(out, "# ── Change over time: dynamic SEM (Asparouhov, Hamaker & Muthen, 2018) with the mlts package ──",
+    out <- c(out, "# ── Longitudinal models: dynamic SEM (Asparouhov, Hamaker & Muth\u00e9n, 2018) with the mlts package ──",
       "# ranef_zero: parameters fixed to be the same for every person; fixef_zero: effects omitted",
       sprintf("dsem_model <- mlts::mlts_model(%s)", paste(sprintf("%s = %s", names(args), vapply(args, function(a)
         if (is.character(a)) if (length(a) == 1) sprintf('"%s"', a) else sprintf("c(%s)", paste0('"', a, '"', collapse = ", ")) else format(a), "")), collapse = ", ")),
