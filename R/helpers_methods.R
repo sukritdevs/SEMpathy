@@ -172,7 +172,12 @@ methods_sections <- function(rv) {
       sprintf("Within-person dynamics of %s were modelled with a multilevel first-order vector-autoregressive DSEM {asparouhov_dsem} with latent person-mean centring {hamaker_grasman} and %s.",
               paste(r$vars, collapse = " and "), dsem_structure_label(r)),
       sprintf("The model was estimated by MCMC (%d chains of %s iterations, half discarded as warm-up). Convergence was assessed with the rank-normalised potential scale reduction factor and effective sample sizes {vehtari_rhat}: maximum R-hat = %s, minimum bulk ESS = %s, %s divergent transitions.",
-              r$chains, format(r$iter, big.mark = ","), num(conv$rhat, 3), format(round(conv$ess)), format(r$divergent %||% NA)))
+              r$chains, format(r$iter, big.mark = ","), num(conv$rhat, 3), format(round(conv$ess)), format(r$divergent %||% NA)),
+      if (!is.null(r$censor_left)) sprintf("Scores of %s, the lowest possible value, were treated as left-censored.", format(r$censor_left)),
+      if (length(r$covariates)) sprintf("%s predicted every person-specific parameter (grand-mean centred).", .and_list(r$covariates)),
+      if (length(r$outcomes) && identical(r$outcomes_method, "plausible values"))
+        sprintf("%s was regressed on the person-specific parameters in a second step: in each of 50 posterior draws, and the estimates were pooled with Rubin's rules (plausible values), because the software could not include the outcome in a model with fixed parameters.", .and_list(r$outcomes))
+      else if (length(r$outcomes)) sprintf("%s was regressed on all person-specific parameters within the model.", .and_list(r$outcomes)))
   }
   out
 }
@@ -288,7 +293,7 @@ results_sections <- function(rv) {
   }
   if (!is.null(rv$dsem_result) && dsem_convergence(rv$dsem_result)$ok) {
     e <- dsem_effects(rv$dsem_result)
-    lagged <- e[grepl("^(Autoregression|Cross-lag)", e$Effect), ]
+    lagged <- e[e$Type %in% c("phi_auto", "phi_cross"), ]
     add("Dynamic Structural Equation Model", paste0(paste(sprintf("%s = %s, 95%% CrI %s", lagged$Effect, num(lagged$Estimate, 2),
       vapply(seq_len(nrow(lagged)), function(i) ci(lagged$Lower[i], lagged$Upper[i]), "")), collapse = "; "), "."))
   }

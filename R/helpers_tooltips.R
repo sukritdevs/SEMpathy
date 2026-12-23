@@ -77,7 +77,7 @@ TOOLTIPS <- c(
   "longitudinal-diary_day" = "For experience sampling with several prompts a day. SEMpathy then adds missing rows each night, so that the last prompt of one day is not treated as the moment just before the first prompt of the next.",
   "longitudinal-diary_overnight" = "How many missing prompts stand in for a night. One is common; choose more when nights are much longer than the gap between prompts.",
   "longitudinal-dsem_covariates" = "Variables measured once per person (such as a trait questionnaire). Each predicts every random effect: people's usual levels and, if random, their lagged effects and volatility.",
-  "longitudinal-dsem_outcomes" = "A variable measured once per person, regressed on all the random effects together. In mlts 2.0.1 this needs every parameter random.",
+  "longitudinal-dsem_outcomes" = "A variable measured once per person, regressed on all the random effects together. With some parameters fixed this is done in a second step from plausible values.",
   "longitudinal-dsem_trace_param" = "The parameter whose draws are shown, one line per chain.",
   "longitudinal-dsem_run" = "Report only results from a run that meets the convergence criteria.",
   # Buttons whose effect is not obvious from the label

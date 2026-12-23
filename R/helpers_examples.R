@@ -155,7 +155,10 @@ EXAMPLES <- c(EXAMPLES, list(
     truth = list(
       .planted("Carry-over of distress", .40, "Longitudinal models", function(rv) .dsem_effect(rv, "Autoregression distress")),
       .planted("Reaching out \u2192 distress the next day", -.25, "Longitudinal models", function(rv) .dsem_effect(rv, "Cross-lag help_seeking \u2192 distress")),
-      .planted("Distress \u2192 reaching out the next day", .20, "Longitudinal models", function(rv) .dsem_effect(rv, "Cross-lag distress \u2192 help_seeking"))))
+      .planted("Distress \u2192 reaching out the next day", .20, "Longitudinal models", function(rv) .dsem_effect(rv, "Cross-lag distress \u2192 help_seeking")),
+      # sqrt(.12^2 + .06^2): the spread of carry-over across people, before neuroticism explains part of it
+      .planted("How much carry-over differs between people (SD)", .13, "Longitudinal models", function(rv) .dsem_effect(rv, "SD of autoregression distress")),
+      .planted("Neuroticism \u2192 carry-over of distress (per SD)", .06, "Longitudinal models", function(rv) .dsem_effect(rv, "neuroticism \u2192 autoregression distress"))))
 ))
 
 example_path <- function(key) {

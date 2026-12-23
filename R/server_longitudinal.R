@@ -303,7 +303,8 @@ server_longitudinal <- function(id, rv) {
                      selected = isolate(input$dsem_covariates)),
       selectizeInput(session$ns("dsem_outcomes"), "Predict an outcome from the random effects", choices = cols, multiple = TRUE,
                      selected = isolate(input$dsem_outcomes)),
-      p(class = "hint", "Outcomes need every lagged effect and innovation variance random (the last preset, nothing omitted): mlts 2.0.1 cannot sample them otherwise."))
+      p(class = "hint", "With every parameter random, outcomes are part of the model. Otherwise mlts 2.0.1 cannot sample them, so they are estimated in a second step from plausible values of the person parameters."),
+      checkboxInput(session$ns("dsem_censor"), "Floor effect: treat the lowest score as censored", FALSE))
   })
 
   # ── Which parameters vary across persons ──
@@ -361,15 +362,14 @@ server_longitudinal <- function(id, rv) {
     structure <- tryCatch(dsem_structure_now(), error = function(e) NULL)
     covariates <- input$dsem_covariates; outcomes <- input$dsem_outcomes
     if (length(intersect(covariates, outcomes))) { showNotification("A variable cannot be both a predictor and an outcome of the random effects.", type = "warning"); return() }
-    if (length(outcomes) && !dsem_all_random(length(rv$lon$vars), structure %||% dsem_structure(length(rv$lon$vars), input$dsem_preset %||% "means"))) {
-      showNotification("Outcomes of the random effects need every lagged effect and innovation variance random. Choose \u201cAll random, incl. innovation variances\u201d, or remove the outcome.", type = "warning", duration = 12); return()
-    }
     spec <- dsem_job_spec(rv$df, rv$lon$id, rv$lon$time, rv$lon$vars, input$dsem_preset %||% "means", run, structure,
-                          day = rv$lon$day, overnight = rv$lon$overnight %||% 1, covariates = covariates, outcomes = outcomes)
+                          day = rv$lon$day, overnight = rv$lon$overnight %||% 1, covariates = covariates, outcomes = outcomes,
+                          censor_floor = isTRUE(input$dsem_censor))
     log_file <- tempfile("sempathy-dsem-", fileext = ".log")
-    runner <- run_dsem_job; r2 <- dsem_within_r2
-    environment(runner) <- globalenv(); environment(r2) <- globalenv()   # the child process does not have SEMpathy loaded
-    process <- callr::r_bg(runner, args = list(spec = spec, r2 = r2), stdout = log_file, stderr = "2>&1", supervise = TRUE)
+    runner <- run_dsem_job; r2 <- dsem_within_r2; pv <- dsem_outcomes_pv
+    # The child process does not have SEMpathy loaded.
+    environment(runner) <- globalenv(); environment(r2) <- globalenv(); environment(pv) <- globalenv()
+    process <- callr::r_bg(runner, args = list(spec = spec, r2 = r2, pv = pv), stdout = log_file, stderr = "2>&1", supervise = TRUE)
     job(list(process = process, log = log_file, started = Sys.time(), spec = spec))
     rv$dsem_running <- TRUE
     updateActionButton(session, "run_dsem_btn", label = "Running\u2026", disabled = TRUE)
@@ -423,7 +423,7 @@ server_longitudinal <- function(id, rv) {
   output$dsem_apa_ui <- renderUI({
     req(rv$dsem_result); req(dsem_convergence(rv$dsem_result)$ok)
     e <- dsem_effects(rv$dsem_result)
-    lagged <- e[grepl("^(Autoregression|Cross-lag)", e$Effect), ]
+    lagged <- e[e$Type %in% c("phi_auto", "phi_cross"), ]
     apa_line(paste0("DSEM (", dsem_structure_label(rv$dsem_result), "; ", rv$dsem_result$chains, " chains \u00d7 ",
       format(rv$dsem_result$iter, big.mark = ","), " iterations): ",
       paste(sprintf("%s (%s) = %s, 95%% CrI %s", vapply(lagged$Param, dsem_symbol, "", html = FALSE), tolower(lagged$Effect), num(lagged$Estimate, 2), vapply(seq_len(nrow(lagged)), function(i) ci(lagged$Lower[i], lagged$Upper[i]), "")), collapse = "; "), "."))
@@ -498,6 +498,18 @@ server_longitudinal <- function(id, rv) {
     e <- rbind(dsem_effects(r), dsem_effects(r, correlations = TRUE))
     dsem_trace_plot(r$trace, input$dsem_trace_param, e$Effect[match(input$dsem_trace_param, e$Param)])
   }, res = 100)
+
+  output$dsem_ppc_ui <- renderUI({
+    r <- rv$dsem_result; req(r$ppc_png)
+    div(class = "sem-card", h2("Posterior predictive check"),
+      plotOutput(session$ns("dsem_ppc_img"), height = "auto"),
+      p(class = "hint", "Data simulated from the fitted model (coloured) against the observed data (green). Where they part, the model misses a feature of the data, such as skew or a floor. mlts marks this check as developmental."))
+  })
+  output$dsem_ppc_img <- renderImage({
+    r <- rv$dsem_result; req(r$ppc_png)
+    f <- tempfile(fileext = ".png"); writeBin(r$ppc_png, f)
+    list(src = f, contentType = "image/png", width = "100%", alt = "Posterior predictive check")
+  }, deleteFile = TRUE)
 
   output$download_dsem <- downloadHandler(
     filename = function() paste0("sempathy_dsem_", format(Sys.Date(), "%Y%m%d"), ".csv"),

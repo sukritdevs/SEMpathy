@@ -44,7 +44,7 @@ test_that("DSEM recovers the help-seeking reversal: more reaching out between pe
   result <- job$get_result()
   expect_true(dsem_convergence(result)$rhat < 1.05)
   key <- example_answer_key(list(example_key = "helpseeking", dsem_result = result))
-  expect_true(all(abs(key$Yours - key$Planted) < .1), info = paste(round(key$Yours, 2), collapse = " "))
+  expect_true(all(abs(key$Yours - key$Planted) < .1, na.rm = TRUE), info = paste(round(key$Yours, 2), collapse = " "))   # random-effect rows need a model with them
   e <- dsem_effects(result)
   expect_lt(e$Estimate[e$Effect == "Cross-lag help_seeking \u2192 distress"], 0)     # within: negative
   # Standardised within persons (mlts), the two cross-lags come out about the same size.
@@ -65,4 +65,26 @@ test_that("the within-person R\u00b2 matches the stationary VAR(1) it is compute
   expect_lt(abs(result$r2_within$Estimate - phi^2), .03)
   expect_equal(dim(result$trace)[2], 2)
   expect_true("phi(1)_11" %in% dimnames(result$trace)[[3]])
+})
+
+test_that("outcomes with a mixed structure come from plausible values; floor censoring and the predictive check run", {
+  skip_if_not_installed("mlts")
+  d <- load_example("helpseeking")$df
+  d <- d[d$person %in% unique(d$person)[1:40], ]
+  spec <- dsem_job_spec(d, "person", "day", c("distress", "help_seeking"), "custom", list(chains = 2, iter = 600),
+                        dsem_structure_clean(2, "phi(1)_11"), outcomes = "neuroticism", censor_floor = TRUE)
+  expect_null(spec$model_args$out_pred)                           # mlts cannot sample it with fixed parameters
+  expect_equal(spec$outcomes_pv, "neuroticism")
+  expect_equal(spec$model_args$censor_left, 0)
+  r <- run_dsem_job(spec, r2 = dsem_within_r2, pv = dsem_outcomes_pv)
+  e <- dsem_effects(r)
+  b <- e[e$Param == "b_neuroticism.ON.mu_1", ]
+  expect_gt(b$Lower, 0)                                           # neuroticism goes with usual distress (planted)
+  expect_equal(r$outcomes_method, "plausible values")
+  expect_gt(length(r$ppc_png), 1000)
+  titles <- vapply(explain_dsem(r), `[[`, "", "title")
+  expect_false(any(grepl("^\u03c6\u2081\u2081 \u2192 neuroticism", titles)))   # an outcome row is not a lagged effect
+  text <- methods_text(methods_sections(list(dsem_result = r, specs = list(), decision_log = list(), latent_vars = list())))
+  expect_match(text, "pooled with Rubin's rules (plausible values)", fixed = TRUE)
+  expect_match(text, "treated as left-censored", fixed = TRUE)
 })
