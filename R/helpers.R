@@ -3997,5 +3997,29 @@ generate_apa_report <- function(rv, out_path) {
   }
 
   print(doc, target = out_path)
+  docx_unnumber_headings(out_path)
   invisible(out_path)
+}
+
+# officer's template gives its Heading 1-3 styles outline numbering (Word shows "1", "1.1" before
+# each heading). APA headings are not numbered, so the numbering is taken out of every heading
+# style in the saved file; the styles themselves stay, for Word's navigation pane.
+docx_unnumber_headings <- function(path) {
+  dir <- tempfile("docx-")
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  utils::unzip(path, exdir = dir)
+  styles_path <- file.path(dir, "word", "styles.xml")
+  if (!file.exists(styles_path)) return(invisible(path))
+  xml <- paste(readLines(styles_path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  styles <- gregexpr("<w:style [^>]*>.*?</w:style>", xml, perl = TRUE)
+  blocks <- regmatches(xml, styles)[[1]]
+  heading <- grepl("w:type=\"paragraph\"", blocks) & grepl("<w:outlineLvl |<w:name w:val=\"heading [1-9]\"", blocks)
+  blocks[heading] <- gsub("<w:numPr>.*?</w:numPr>", "", blocks[heading], perl = TRUE)
+  regmatches(xml, styles) <- list(blocks)
+  writeLines(enc2utf8(xml), styles_path, useBytes = TRUE)
+  files <- list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+  files <- c(intersect("[Content_Types].xml", files), setdiff(files, "[Content_Types].xml"))
+  unlink(path)
+  zip::zip(path, files = files, root = dir, mode = "mirror")
+  invisible(path)
 }

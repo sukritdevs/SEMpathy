@@ -77,3 +77,19 @@ test_that("generate_apa_report() handles a minimal session (only data, no fitted
   expect_no_error(generate_apa_report(rv_minimal, tmp_docx))
   expect_true(file.exists(tmp_docx))
 })
+
+test_that("[regression] report headings are not numbered (APA headings carry no numbers)", {
+  skip_if_not_installed("officer")
+  path <- withr::local_tempfile(fileext = ".docx")
+  rv <- list(df = load_example("campus")$df, latent_vars = list(),
+             reliability_results = data.frame(Factor = "A", N_Items = 3, Alpha = .8, Omega = .82, Alpha_95_CI = "[0.75, 0.84]", Omega_95_CI = "[0.77, 0.85]"))
+  generate_apa_report(rv, path)
+  dir <- withr::local_tempdir()
+  utils::unzip(path, exdir = dir)
+  styles <- paste(readLines(file.path(dir, "word", "styles.xml"), warn = FALSE), collapse = "\n")
+  blocks <- regmatches(styles, gregexpr("<w:style [^>]*>.*?</w:style>", styles, perl = TRUE))[[1]]
+  headings <- blocks[grepl("<w:name w:val=\"heading [1-9]\"", blocks)]
+  expect_gt(length(headings), 0)
+  expect_false(any(grepl("<w:numPr>", headings, fixed = TRUE)))
+  expect_true(any(officer::docx_summary(officer::read_docx(path))$text == "Method"))
+})
