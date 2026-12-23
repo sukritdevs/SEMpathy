@@ -995,6 +995,48 @@
     "issue": "2",
     "pages": "667-718"
   },
+  "klein_muthen": {
+    "doi": "10.1080/00273170701710205",
+    "year": 2007,
+    "authors": [
+      {
+        "family": "Klein",
+        "given": "Andreas G."
+      },
+      {
+        "family": "Muthén",
+        "given": "Bengt O."
+      }
+    ],
+    "title": "Quasi-Maximum Likelihood Estimation of Structural Equation Models With Multiple Interaction and Quadratic Effects",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "42",
+    "issue": "4",
+    "pages": "647-673"
+  },
+  "slupphaug": {
+    "doi": "10.1080/10705511.2024.2417409",
+    "year": 2025,
+    "authors": [
+      {
+        "family": "Slupphaug",
+        "given": "Kjell S."
+      },
+      {
+        "family": "Mehmetoglu",
+        "given": "Mehmet"
+      },
+      {
+        "family": "Mittner",
+        "given": "Matthias"
+      }
+    ],
+    "title": "modsem\n                    : An R Package for Estimating Latent Interactions and Quadratic Effects",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "32",
+    "issue": "4",
+    "pages": "717-729"
+  },
   "klein": {
     "doi": "10.1007/bf02296338",
     "year": 2000,

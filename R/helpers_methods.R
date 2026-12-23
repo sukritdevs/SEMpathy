@@ -15,7 +15,8 @@ NULL
 }
 .and_list <- function(x) if (length(x) <= 1) x else paste(paste(utils::head(x, -1), collapse = ", "), "and", utils::tail(x, 1))
 
-.pkg_version <- function(pkg) if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else NA_character_
+# The version as the package states it ("0.6-21"), not packageVersion()'s "0.6.21".
+.pkg_version <- function(pkg) if (requireNamespace(pkg, quietly = TRUE)) utils::packageDescription(pkg, fields = "Version") else NA_character_
 
 methods_sections <- function(rv) {
   out <- list()
@@ -26,7 +27,7 @@ methods_sections <- function(rv) {
   # Software
   pkgs <- c(sprintf("lavaan %s {rosseel}", .pkg_version("lavaan")),
             if (flags$has_reliability || flags$has_cfa) sprintf("semTools %s", .pkg_version("semTools")),
-            if (flags$has_modsem || flags$has_multipath) sprintf("modsem %s", .pkg_version("modsem")),
+            if (flags$has_modsem || flags$has_multipath) sprintf("modsem %s {slupphaug}", .pkg_version("modsem")),
             if (!is.null(rv$panel_net) || !is.null(rv$latent_network)) sprintf("psychonetrics %s", .pkg_version("psychonetrics")),
             if (!is.null(rv$dsem_result)) sprintf("mlts %s", .pkg_version("mlts")))
   add("Software", sprintf("Analyses were conducted in R %s.%s with %s, through the SEMpathy interface.", R.version$major, R.version$minor,
@@ -38,7 +39,7 @@ methods_sections <- function(rv) {
     items <- intersect(unlist(rv$latent_vars, use.names = FALSE), names(rv$df))
     scope <- if (length(items)) rv$df[items] else rv$df
     miss <- 100 * mean(is.na(scope))
-    add("Sample and missing data",
+    add("Sample and Missing Data",
       if (identical(rv$lon$shape, "diary")) sprintf("The data comprised %s observations from %d participants (median %s occasions per participant).",
           format(nrow(rv$df), big.mark = ","), n_people, format(stats::median(table(rv$df[[rv$lon$id]]))))
       else sprintf("The analytic sample comprised N = %s participants.", format(n_people, big.mark = ",")),
@@ -56,7 +57,7 @@ methods_sections <- function(rv) {
     missing_text <- switch(miss, fiml = "Missing data were handled with full-information maximum likelihood under the missing-at-random assumption {enders}.",
                            listwise = "Cases with missing values were excluded listwise.", pairwise = "Missing data were handled with pairwise deletion.")
     fi <- get_fit_indices(rv$cfa_fit)
-    add("Measurement model",
+    add("Measurement Model",
       sprintf("A confirmatory factor analysis with %s correlated factors was estimated %s.", .count_word(length(rv$latent_vars)), estimation),
       missing_text,
       "Model fit was evaluated with the chi-square test, CFI, TLI, RMSEA with its 90% confidence interval and SRMR, using conventional guidelines {hu_bentler} while treating cutoffs as heuristics {marsh; mcneish_dfi}.",
@@ -67,7 +68,7 @@ methods_sections <- function(rv) {
 
   # Respecification, with the recorded rationale
   changes <- Filter(function(e) isTRUE(e$needs_reason), active_decisions(rv))
-  if (length(changes)) add("Model modification",
+  if (length(changes)) add("Model Modification",
     "Because data-driven modifications capitalise on chance {maccallum}, each is reported with its rationale.",
     sprintf("%s post hoc modification%s %s made on the basis of modification indices or item diagnostics: %s.",
             .count_word(length(changes), TRUE), if (length(changes) == 1) "" else "s", if (length(changes) == 1) "was" else "were",
@@ -75,23 +76,26 @@ methods_sections <- function(rv) {
               if (nzchar(e$reason)) paste0(" (", e$reason, ")") else " (no rationale recorded)"), ""), collapse = "; ")))
 
   # Structural model, mediation, moderation
-  if (flags$has_sem) add("Structural model",
+  if (flags$has_sem) add("Structural Model",
     paste0("The structural model was estimated with the same estimator and missing-data treatment: ", apa_fit(get_fit_indices(rv$sem_fit)), "."),
     if (flags$has_cfa && isTRUE(all.equal(get_fit_indices(rv$sem_fit)$df, get_fit_indices(rv$cfa_fit)$df)))
       "Because the structural part is saturated, its fit is equivalent to that of the measurement model.",
     if (flags$has_mediation) {
       boot <- isTRUE(rv$med_result$use_bootstrap)
-      sprintf("Indirect effects were estimated as products of coefficients with %s {preacher; shrout_bolger}%s.",
-              if (boot) sprintf("percentile bootstrap confidence intervals (B = %s; estimated by maximum likelihood)", format(rv$med_result$n_bootstrap %||% NA, big.mark = ","))
+      # lavaan's boot.ci.type = "bca.simple": bias-corrected, without the acceleration constant.
+      paste0(sprintf("Indirect effects were estimated as products of coefficients with %s {preacher; shrout_bolger}%s.",
+              if (boot) sprintf("bias-corrected bootstrap confidence intervals based on %s resamples", format(rv$med_result$n_bootstrap %||% NA, big.mark = ","))
               else "delta-method confidence intervals",
-              if (boot) "" else "; bootstrap intervals are generally preferred because the distribution of the product is asymmetric")
+              if (boot) "" else "; bootstrap intervals are generally preferred because the distribution of the product is asymmetric"),
+             if (boot && !is.null(rv$med_result$switched_from)) sprintf(" Because bootstrapping requires maximum likelihood, the mediation model was estimated by ML rather than %s%s.",
+               rv$med_result$switched_from, if (length(rv$ordinal_cols)) ", treating the indicators as continuous" else "") else "")
     })
-  if (flags$has_modsem) add("Latent moderation",
-    sprintf("The latent interaction was estimated with the %s method {klein} using modsem; conditional effects were probed with simple slopes and the Johnson-Neyman technique {bauer_curran; preacher_probing}.",
-            toupper(rv$modsem_result$method %||% "qml")))
+  if (flags$has_modsem) add("Latent Moderation",
+    sprintf("The latent interaction was estimated with the %s method {%s} using modsem; conditional effects were probed with simple slopes and the Johnson-Neyman technique {bauer_curran; preacher_probing}.",
+            toupper(rv$modsem_result$method %||% "qml"), if (identical(tolower(rv$modsem_result$method %||% "qml"), "lms")) "klein" else "klein_muthen"))
 
   # Invariance
-  if (!is.null(rv$invariance_result)) add("Measurement invariance",
+  if (!is.null(rv$invariance_result)) add("Measurement Invariance",
     sprintf("Measurement invariance across levels of %s was tested in the sequence configural, metric, scalar and strict {meredith; putnick}%s.",
             display_variable_labels(rv$invariance_result$group_var %||% "group", rv$variable_labels),
             if (isTRUE(rv$invariance_result$categorical)) ", with identification constraints for ordered-categorical indicators {wu_estabrook; svetina}" else ""),
@@ -102,20 +106,20 @@ methods_sections <- function(rv) {
   # Longitudinal
   if (!is.null(rv$panel_result$series)) {
     res <- rv$panel_result
-    add("Panel model",
+    add("Panel Model",
       sprintf("Reciprocal relations among %s over %s waves were examined with a random-intercept cross-lagged panel model {hamaker_riclpm} specified following {@mulder_hamaker}, with %s lagged effects, estimated by %s with %s.",
               paste(names(res$series), collapse = " and "), .count_word(res$waves), if (isTRUE(res$stationary)) "time-invariant" else "time-varying",
               res$estimator, if (identical(res$missing, "fiml")) "full-information maximum likelihood {enders}" else "listwise deletion"),
       paste0("RI-CLPM fit: ", apa_fit(get_fit_indices(res$riclpm)), "."),
       "It was compared with the traditional cross-lagged panel model using the scaled chi-square difference test {satorra_bentler}.")
   }
-  if (!is.null(rv$panel_net)) add("Panel network",
+  if (!is.null(rv$panel_net)) add("Panel Network",
     sprintf("Temporal, contemporaneous and between-person networks were estimated with the panel graphical vector-autoregressive model {epskamp_panel} by full-information maximum likelihood%s.",
             if (isTRUE(rv$panel_net$pruned)) ", pruning edges at alpha = .01" else ""))
   if (!is.null(rv$dsem_result)) {
     r <- rv$dsem_result
     conv <- dsem_convergence(r)
-    add("Dynamic structural equation model",
+    add("Dynamic Structural Equation Model",
       sprintf("Within-person dynamics of %s were modelled with a multilevel first-order vector-autoregressive DSEM {asparouhov_dsem} with latent person-mean centring {hamaker_grasman} and %s.",
               paste(r$vars, collapse = " and "), dsem_structure_label(r)),
       sprintf("The model was estimated by MCMC (%d chains of %s iterations, half discarded as warm-up). Convergence was assessed with the rank-normalised potential scale reduction factor and effective sample sizes {vehtari_rhat}: maximum R-hat = %s, minimum bulk ESS = %s, %s divergent transitions.",
@@ -140,6 +144,8 @@ methods_keys <- function(sections) {
     keys <- trimws(strsplit(gsub("[{}]", "", pieces[i]), ";")[[1]])
     narrative <- all(startsWith(keys, "@"))
     keys <- sub("^@", "", keys)
+    # APA: several works in one pair of parentheses go in alphabetical order.
+    if (!narrative) keys <- keys[order(vapply(keys, function(k) tolower(REFS[[k]]$short %||% k), ""))]
     if (link) {
       out <- c(out, list(as.character(if (narrative) cite_narrative(keys[1]) else cite(keys))))
     } else {
@@ -193,7 +199,7 @@ results_sections <- function(rv) {
     rel <- tryCatch(get_model_implied_reliability(rv$cfa_fit), error = function(e) NULL)
     omega <- if (is.data.frame(rel) && "\u03c9_t (total)" %in% names(rel)) rel[["\u03c9_t (total)"]] else NULL
     htmt <- tryCatch(htmt_matrix(rv$df, rv$latent_vars, rv$ordinal_cols), error = function(e) NULL)
-    add("Measurement model",
+    add("Measurement Model",
       sprintf("The %s-factor measurement model fit the data %s, %s.", .count_word(length(rv$latent_vars)),
               switch(evaluate_fit(get_fit_indices(rv$cfa_fit)), GOOD = "well", ACCEPTABLE = "acceptably", SATURATED = "perfectly by construction", "poorly"),
               apa_fit(get_fit_indices(rv$cfa_fit))),
@@ -208,25 +214,25 @@ results_sections <- function(rv) {
     p <- p[p$op == "~", ]
     r2 <- tryCatch(lavaan::lavInspect(rv$sem_fit, "rsquare"), error = function(e) NULL)
     r2 <- r2[intersect(names(r2), unique(p$lhs))]
-    add("Structural model",
+    add("Structural Model",
       paste0("The structural model fit as follows: ", apa_fit(get_fit_indices(rv$sem_fit)), "."),
       paste0(paste(sprintf("%s predicted %s (\u03b2 = %s, %s)", p$rhs, p$lhs, num0(p$std.all, 2), vapply(p$pvalue, pval, "")), collapse = "; "), "."),
       if (length(r2)) paste0("The model explained ", .and_list(sprintf("%.0f%% of the variance in %s", 100 * r2, names(r2))), "."))
   }
   if (flags$has_mediation) {
     ind <- rv$med_result$table[grepl("^(ind|total_ind)", rv$med_result$table$Effect), ]
-    add("Indirect effects", paste0(paste(sprintf("The indirect effect %s was %s, 95%% CI %s",
+    add("Indirect Effects", paste0(paste(sprintf("The indirect effect %s was %s, 95%% CI %s",
       vapply(ind$Effect, effect_name, "", med_paths = rv$med_paths), num(ind$Estimate, 3), ind$`95% CI`), collapse = "; "), "."))
   }
   if (flags$has_modsem) {
     f <- explain_interaction(rv$modsem_result)
-    if (length(f)) add("Latent moderation", paste0(f[[1]]$title, "."))
+    if (length(f)) add("Latent Moderation", paste0(f[[1]]$title, "."))
   }
   if (!is.null(rv$panel_result$riclpm) && is_lav(rv$panel_result$riclpm)) {
     res <- rv$panel_result
     ri <- panel_effects(res$riclpm, res$series)
     lagged <- ri[ri$Kind == "Cross-lagged", ]
-    add("Panel model",
+    add("Panel Model",
       paste0("The RI-CLPM fit as follows: ", apa_fit(get_fit_indices(res$riclpm)), "."),
       paste0("Within persons, ", paste(sprintf("%s predicted later %s (\u03b2 = %s, %s)", lagged$From, lagged$To, num0(lagged$Beta, 2),
                                                vapply(lagged$p, pval, "")), collapse = "; "), "."))
@@ -234,7 +240,7 @@ results_sections <- function(rv) {
   if (!is.null(rv$dsem_result) && dsem_convergence(rv$dsem_result)$ok) {
     e <- dsem_effects(rv$dsem_result)
     lagged <- e[grepl("^(Autoregression|Cross-lag)", e$Effect), ]
-    add("Dynamic structural equation model", paste0(paste(sprintf("%s = %s, 95%% CrI %s", lagged$Effect, num(lagged$Estimate, 2),
+    add("Dynamic Structural Equation Model", paste0(paste(sprintf("%s = %s, 95%% CrI %s", lagged$Effect, num(lagged$Estimate, 2),
       vapply(seq_len(nrow(lagged)), function(i) ci(lagged$Lower[i], lagged$Upper[i]), "")), collapse = "; "), "."))
   }
   out

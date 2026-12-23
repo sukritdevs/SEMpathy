@@ -1935,6 +1935,9 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
   b_lines   <- character(0)
   def_lines <- character(0)
   def_counter <- 0L
+  # Readable name of each defined effect, for reports: "Support \u2192 Efficacy \u2192 Wellbeing".
+  effect_labels <- character(0)
+  chain <- function(...) paste(c(...), collapse = " \u2192 ")
   # One label per regression. Chains that share a path must share its label: lavaan keeps
   # only one label per parameter, and the others became "unknown label(s)" errors.
   labels <- character(0)
@@ -1963,6 +1966,8 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
         sprintf("ind%d := %s * %s", idx, a_lb, b_lb),
         sprintf("tot%d := %s * %s + %s", idx, a_lb, b_lb, c_lb)
       )
+      effect_labels[sprintf("ind%d", idx)] <- paste(chain(p$x, p$m, p$y), "(indirect)")
+      effect_labels[sprintf("tot%d", idx)] <- paste(chain(p$x, p$y), "(total)")
 
     } else if (ptype == "parallel") {
       ms <- p$ms
@@ -1980,12 +1985,15 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
         b_lines   <- c(b_lines, sprintf("%s ~ %s * %s", p$y,   b_lb, ms[j]))
         def_lines <- c(def_lines,
           sprintf("ind%d_%d := %s * %s", idx, j, a_lb, b_lb))
+        effect_labels[sprintf("ind%d_%d", idx, j)] <- paste(chain(p$x, ms[j], p$y), "(indirect)")
         ind_terms <- c(ind_terms, sprintf("%s * %s", a_lb, b_lb))
       }
       def_lines <- c(def_lines,
         sprintf("total_ind%d := %s", idx, paste(ind_terms, collapse = " + ")),
         sprintf("tot%d := %s + %s", idx, paste(ind_terms, collapse = " + "), c_lb)
       )
+      effect_labels[sprintf("total_ind%d", idx)] <- paste(chain(p$x, p$y), "(total indirect)")
+      effect_labels[sprintf("tot%d", idx)] <- paste(chain(p$x, p$y), "(total)")
 
     } else if (ptype == "serial") {
       def_counter <- def_counter + 1L
@@ -2002,6 +2010,8 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
         sprintf("ind_serial%d := %s * %s * %s", idx, a_lb, d_lb, b_lb),
         sprintf("tot%d := %s * %s * %s + %s",  idx, a_lb, d_lb, b_lb, c_lb)
       )
+      effect_labels[sprintf("ind_serial%d", idx)] <- paste(chain(p$x, p$m1, p$m2, p$y), "(indirect)")
+      effect_labels[sprintf("tot%d", idx)] <- paste(chain(p$x, p$y), "(total)")
     }
   }
 
@@ -2047,7 +2057,9 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
       check.names = FALSE, stringsAsFactors = FALSE
     )
     list(fit = fit, table = tbl, model_string = full, left_out = left_out,
-         estimator_note = estimator_note, use_bootstrap = use_bootstrap, workers = workers)
+         estimator_note = estimator_note, use_bootstrap = use_bootstrap, workers = workers,
+         effect_labels = effect_labels, n_bootstrap = if (use_bootstrap) n_bootstrap, estimator = med_estimator,
+         switched_from = if (!identical(med_estimator, estimator)) estimator)
   }, error = function(e) list(error = e$message))
 }
 
@@ -3456,11 +3468,28 @@ generate_apa_report <- function(rv, out_path) {
                              word_style = paste("heading", level))
     ))
   }
+  # APA 7: statistical symbols in Latin letters are italic (N, M, SD, SE, p, t, F, r, b, z, df);
+  # Greek letters and abbreviations (CFI, RMSEA, CI) are not.
+  stat_runs <- function(txt, size = 12, italic = FALSE) {
+    re <- "(?<![[:alpha:]\\p{L}])(N|n|M|SD|SE|p|t|F|r|b|B|z|df)(?=\\s?(=|<|>|\u2264|\u2265|\\())"
+    hits <- gregexpr(re, txt, perl = TRUE)[[1]]
+    plain <- officer::fp_text(font.size = size, font.family = BODY_FONT, italic = italic)
+    ital <- officer::fp_text(font.size = size, font.family = BODY_FONT, italic = TRUE)
+    if (hits[1] == -1) return(list(officer::ftext(txt, plain)))
+    runs <- list(); pos <- 1
+    for (k in seq_along(hits)) {
+      start <- hits[k]; len <- attr(hits, "match.length")[k]
+      if (start > pos) runs <- c(runs, list(officer::ftext(substr(txt, pos, start - 1), plain)))
+      runs <- c(runs, list(officer::ftext(substr(txt, start, start + len - 1), ital)))
+      pos <- start + len
+    }
+    if (pos <= nchar(txt)) runs <- c(runs, list(officer::ftext(substring(txt, pos), plain)))
+    runs
+  }
+  # Body paragraphs: double-spaced, first line indented 0.5 in (36 pt).
   body_text <- function(doc, txt)
-    officer::body_add_fpar(doc, officer::fpar(
-      officer::ftext(txt, officer::fp_text(font.size = 12, font.family = BODY_FONT)),
-      fp_p = DOUBLE
-    ))
+    officer::body_add_fpar(doc, do.call(officer::fpar, c(stat_runs(txt),
+      list(fp_p = officer::fp_par(line_spacing = 2, first_line = 36)))))
   bold_par <- function(doc, txt)
     officer::body_add_fpar(doc, officer::fpar(
       officer::ftext(txt, officer::fp_text(bold = TRUE, font.size = 12, font.family = BODY_FONT)),
@@ -3477,11 +3506,28 @@ generate_apa_report <- function(rv, out_path) {
   # against the installed officer 0.7.5: hanging alone leaves w:ind w:left="0",
   # which pushes the first line the wrong way — left and hanging both need to be
   # set to the same value for a real hanging indent). 36pt = 0.5in = 720 twips.
+  # APA 7: the journal name and volume (articles) or the book title (books, edited volumes)
+  # are italic. Split the formatted reference into runs at those places.
+  ref_runs <- function(txt) {
+    plain <- officer::fp_text(font.size = 12, font.family = BODY_FONT)
+    ital <- officer::fp_text(font.size = 12, font.family = BODY_FONT, italic = TRUE)
+    pieces <- function(...) { x <- c(...); lapply(seq_along(x), function(i) officer::ftext(x[i], if (names(x)[i] == "i") ital else plain)) }
+    head <- regmatches(txt, regexec("^(.*?\\([0-9]{4}[a-z]?\\)\\. )(.*)$", txt, perl = TRUE))[[1]]
+    if (length(head) != 3) return(list(officer::ftext(txt, plain)))
+    rest <- head[3]
+    chap <- regmatches(rest, regexec("^(.*?In .*?\\(Eds?\\.\\), )(.*?)( \\(pp\\..*)$", rest, perl = TRUE))[[1]]
+    if (length(chap) == 4) return(pieces(p = head[2], p = chap[2], i = chap[3], p = chap[4]))
+    art <- regmatches(rest, regexec("^(.*?[.?!] )([^.]+?)(, )([0-9]+)(.*)$", rest, perl = TRUE))[[1]]
+    if (length(art) == 6) return(pieces(p = head[2], p = art[2], i = art[3], p = art[4], i = art[5], p = art[6]))
+    online <- regmatches(rest, regexec("^(.*?[.?!] )([^.]+?)(\\. https://.*)$", rest, perl = TRUE))[[1]]
+    if (length(online) == 4) return(pieces(p = head[2], p = online[2], i = online[3], p = online[4]))
+    book <- regmatches(rest, regexec("^([^.]+?)( \\([0-9]+[a-z]{2} ed\\.\\))?(\\. .*)$", rest, perl = TRUE))[[1]]
+    if (length(book) == 4) return(pieces(p = head[2], i = book[2], p = book[3], p = book[4]))
+    list(officer::ftext(txt, plain))
+  }
   ref_par <- function(doc, txt)
-    officer::body_add_fpar(doc, officer::fpar(
-      officer::ftext(txt, officer::fp_text(font.size = 12, font.family = BODY_FONT)),
-      fp_p = officer::fp_par(line_spacing = 2, hanging = 36, padding.left = 36)
-    ))
+    officer::body_add_fpar(doc, do.call(officer::fpar, c(ref_runs(txt),
+      list(fp_p = officer::fp_par(line_spacing = 2, hanging = 36, padding.left = 36)))))
 
   refs_used <- character(0)
   cite <- function(key) refs_used <<- unique(c(refs_used, key))
@@ -3503,12 +3549,37 @@ generate_apa_report <- function(rv, out_path) {
   }
   apa_p <- function(p) if (is.na(p)) "—" else if (p < .001) "< .001" else apa_num(p, 3, bounded01 = TRUE)
 
+  # Numbers in tables as APA 7 asks: statistics bounded by 1 (p, r, beta, CFI, TLI, RMSEA,
+  # SRMR, alpha, omega, AVE, ECV) without a leading zero; counts as integers; minus signs, not
+  # hyphens; other numbers to `digits` decimals.
+  BOUNDED_COLS <- "^(p|r|CFI|TLI|RMSEA|SRMR|AVE|ECV|PUC|.*alpha.*|.*omega.*|\u03b1.*|\u03c9.*|\u0394CFI|\u0394RMSEA|\u0394TLI|\u0394SRMR)$"
+  COUNT_COLS <- "^(N|n|df|N items|\u0394df|Items|Parameters)$"
+  fmt_cell <- function(x, col, digits) {
+    if (is.na(x)) return("\u2014")
+    out <- if (grepl("^p$", col)) apa_p(x)
+           else if (grepl(COUNT_COLS, col, ignore.case = TRUE) && abs(x - round(x)) < 1e-9) format(round(x), big.mark = ",")
+           else if (grepl(BOUNDED_COLS, col, ignore.case = TRUE) && abs(x) <= 1) sub("^(-?)0\\.", "\\1.", sprintf(paste0("%.", digits, "f"), x))
+           else sprintf(paste0("%.", digits, "f"), x)
+    sub("^-", "\u2212", out)
+  }
+  apa_cells <- function(df, digits = 3) {
+    for (nm in names(df)) {
+      if (is.numeric(df[[nm]])) df[[nm]] <- vapply(df[[nm]], fmt_cell, "", col = nm, digits = digits)
+      else df[[nm]][is.na(df[[nm]])] <- "\u2014"
+    }
+    df
+  }
+  STAT_HEADERS <- c("B", "b", "SE", "p", "N", "n", "M", "SD", "z", "t", "F", "r", "df")
+
   tbl_n <- 0L
-  apa_table <- function(doc, df, title, note = NULL) {
+  apa_table <- function(doc, df, title, note = NULL, digits = 3) {
     tbl_n <<- tbl_n + 1L
     doc <- bold_par(doc, sprintf("Table %d", tbl_n))
     doc <- italic_par(doc, title)
-    df[] <- lapply(df, function(col) if (is.numeric(col)) col else as.character(col))
+    names(df)[names(df) %in% c("Beta", "Std.all")] <- "\u03b2"
+    df <- apa_cells(df, digits)
+    text_cols <- which(vapply(df, function(col) !is.numeric(col) && any(grepl("[[:alpha:]]{3}", col)), NA))
+    df[] <- lapply(df, as.character)
     ft <- flextable::flextable(df)
     # APA table style: plain black header (bold, no fill/shading), no vertical
     # rules, and the standard three-line convention — a rule above the header,
@@ -3520,6 +3591,9 @@ generate_apa_report <- function(rv, out_path) {
     ft <- flextable::align(ft, align = "center", part = "header")
     ft <- flextable::align(ft, align = "center", part = "body")
     if (ncol(df) > 0) ft <- flextable::align(ft, j = 1, align = "left", part = "all")
+    if (length(text_cols)) ft <- flextable::align(ft, j = text_cols, align = "left", part = "all")
+    stat_cols <- which(names(df) %in% STAT_HEADERS)
+    if (length(stat_cols)) ft <- flextable::italic(ft, j = stat_cols, italic = TRUE, part = "header")
     ft <- flextable::padding(ft, padding.top = 3, padding.bottom = 3,
                              padding.left = 6, padding.right = 6, part = "all")
     rule <- officer::fp_border(color = "#000000", width = 1)
@@ -3529,13 +3603,29 @@ generate_apa_report <- function(rv, out_path) {
     ft <- flextable::autofit(ft)
     doc <- flextable::body_add_flextable(doc, ft)
     if (!is.null(note)) {
-      doc <- officer::body_add_fpar(doc, officer::fpar(
-        officer::ftext("Note. ", officer::fp_text(italic = TRUE, font.size = 9, font.family = BODY_FONT)),
-        officer::ftext(note, officer::fp_text(italic = FALSE, font.size = 9, font.family = BODY_FONT))
-      ))
+      doc <- officer::body_add_fpar(doc, do.call(officer::fpar, c(
+        list(officer::ftext("Note. ", officer::fp_text(italic = TRUE, font.size = 10, font.family = BODY_FONT))),
+        stat_runs(note, size = 10), list(fp_p = officer::fp_par(line_spacing = 1)))))
     }
     doc <- officer::body_add_par(doc, "", style = "Normal")
     doc
+  }
+  # "[0.783, 0.842]" -> "[.78, .84]"; other text ("Not estimated") unchanged.
+  bounded_ci <- function(x) vapply(x, function(v) {
+    m <- regmatches(v, regexec("^\\[(-?[0-9.]+), (-?[0-9.]+)\\]$", v))[[1]]
+    if (length(m) != 3) return(v)
+    sprintf("[%s, %s]", apa_num(as.numeric(m[2]), 2, TRUE), apa_num(as.numeric(m[3]), 2, TRUE))
+  }, "", USE.NAMES = FALSE)
+  # A model's fit as one APA sentence: chi-square test and the indices, with the cutoffs' verdict.
+  fit_sentence <- function(fi, what) {
+    if (isFALSE(fi$converged)) return(sprintf("The %s did not converge, so its estimates are not reported.", what))
+    level <- tryCatch({
+      ok <- c(cfi = fi$cfi >= FIT_THRESHOLDS$cfi_good, rmsea = fi$rmsea <= FIT_THRESHOLDS$rmsea_good, srmr = fi$srmr <= FIT_THRESHOLDS$srmr_good)
+      acc <- c(fi$cfi >= FIT_THRESHOLDS$cfi_acceptable, fi$rmsea <= FIT_THRESHOLDS$rmsea_acceptable, fi$srmr <= FIT_THRESHOLDS$srmr_acceptable)
+      if (all(ok, na.rm = TRUE)) "well" else if (all(acc, na.rm = TRUE)) "acceptably" else "poorly"
+    }, error = function(e) NA)
+    if (isTRUE(fi$df == 0)) return(sprintf("The %s had zero degrees of freedom, so its fit could not be tested.", what))
+    sprintf("The %s fit the data %s, %s (Hu & Bentler, 1999).", what, if (is.na(level)) "as follows" else level, apa_fit(fi))
   }
   fmt_num_cols <- function(df, digits = 3) {
     for (nm in names(df)) if (is.numeric(df[[nm]])) df[[nm]] <- round(df[[nm]], digits)
@@ -3544,25 +3634,23 @@ generate_apa_report <- function(rv, out_path) {
 
   doc <- officer::read_docx()
   doc <- officer::body_set_default_section(doc, officer::prop_section(
+    # APA 7: page number in the header, flush right, on every page.
     page_margins = officer::page_mar(top = 1, bottom = 1, left = 1, right = 1),
-    footer_default = officer::block_list(officer::fpar(
+    header_default = officer::block_list(officer::fpar(
       officer::run_word_field(field = "PAGE"),
       fp_p = officer::fp_par(text.align = "right")
     ))
   ))
+  # The paper's title, bold and centred, then the text; the bracketed draft note is meant to be
+  # deleted (a title page, abstract and Introduction are the author's to write).
   doc <- officer::body_add_fpar(doc, officer::fpar(
-    officer::ftext("Results", officer::fp_text(bold = TRUE, font.size = 12, font.family = BODY_FONT)),
+    officer::ftext("Method and Results", officer::fp_text(bold = TRUE, font.size = 12, font.family = BODY_FONT)),
     fp_p = officer::fp_par(text.align = "center", line_spacing = 2)
   ))
-  doc <- italic_par(doc, "Generated by SEMpathy")
-  doc <- body_text(doc, paste0("Report generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")))
-  doc <- body_text(doc, paste(
-    "This report is an auto-drafted starting point, not a finished manuscript. Review every number,",
-    "statistical claim, and interpretive sentence against your own results before using this text.",
-    "Numbers, headings, tables, spacing, margins, and page numbers follow APA 7 reporting conventions;",
-    "this document does not include a title page, running head, or abstract, which your target journal",
-    "or instructor may still require."
-  ))
+  doc <- officer::body_add_fpar(doc, officer::fpar(officer::ftext(paste0(
+    "[Draft written by SEMpathy on ", format(Sys.Date(), "%B %d, %Y"), " from the analyses that were run. ",
+    "Check every number and sentence against your results, put the text in your own words, and delete this paragraph.]"),
+    officer::fp_text(italic = TRUE, font.size = 12, font.family = BODY_FONT)), fp_p = officer::fp_par(line_spacing = 2, first_line = 36)))
 
   n_obs <- if (!is.null(rv$df)) nrow(rv$df) else NA_integer_
   est   <- rv$estimator %||% "WLSMV"
@@ -3593,19 +3681,19 @@ generate_apa_report <- function(rv, out_path) {
     if (is.data.frame(rel) && is.null(rel$Error) && nrow(rel) > 0) {
       rel_disp <- data.frame(
         Factor      = rel$Factor,
-        `N items`   = rel$N_Items,
+        Items       = rel$N_Items,
         `Cronbach's alpha` = vapply(rel$Alpha, apa_num, character(1), digits = 2, bounded01 = TRUE),
-        `Alpha 95% CI` = rel$Alpha_95_CI %||% rep("Not available", nrow(rel)),
+        `Alpha 95% CI` = bounded_ci(rel$Alpha_95_CI %||% rep("Not available", nrow(rel))),
         `McDonald's omega` = vapply(rel$Omega, apa_num, character(1), digits = 2, bounded01 = TRUE),
-        `Omega 95% CI` = rel$Omega_95_CI %||% rep("Not available", nrow(rel)),
+        `Omega 95% CI` = bounded_ci(rel$Omega_95_CI %||% rep("Not available", nrow(rel))),
         check.names = FALSE, stringsAsFactors = FALSE
       )
       a_range <- if (any(!is.na(rel$Alpha)))
-        sprintf(" Cronbach's alpha ranged from %.2f to %.2f across scales.",
-                min(rel$Alpha, na.rm = TRUE), max(rel$Alpha, na.rm = TRUE))
+        sprintf(" Cronbach's alpha ranged from %s to %s across scales.",
+                apa_num(min(rel$Alpha, na.rm = TRUE), 2, TRUE), apa_num(max(rel$Alpha, na.rm = TRUE), 2, TRUE))
       else ""
       doc <- body_text(doc, paste0(
-        "Internal consistency reliability was estimated for each scale using Cronbach's alpha and ",
+        "Internal consistency reliability was estimated for each scale using Cronbach's alpha (Cronbach, 1951) and ",
         "McDonald's omega (see Table ", tbl_n + 1, ").", a_range))
       doc <- apa_table(doc, rel_disp, "Scale Reliability (Cronbach's Alpha and McDonald's Omega)")
     }
@@ -3678,25 +3766,34 @@ generate_apa_report <- function(rv, out_path) {
   if (!is.null(rv$cfa_fit)) {
     doc <- heading(doc, "Confirmatory Factor Analysis", 2)
     fi <- get_fit_indices(rv$cfa_fit)
-    doc <- body_text(doc, interpret_fit(fi))
+    cite("hubentler1999")
+    doc <- body_text(doc, fit_sentence(fi, "measurement model"))
 
     ld <- get_factor_loadings(rv$cfa_fit)
     if (!is.null(ld)) {
       ld_disp <- ld[, intersect(c("Factor","Item","B","SE","p","Beta"), names(ld)), drop = FALSE]
       ld_disp$Item <- display_variable_labels(ld_disp$Item, rv$variable_labels)
       ld_disp <- fmt_num_cols(ld_disp, 3)
+      # The marker loading is fixed to 1: no standard error or test.
+      fixed <- !is.na(ld_disp$SE) & ld_disp$SE == 0
+      ld_disp$SE[fixed] <- NA
+      if ("p" %in% names(ld_disp)) ld_disp$p[fixed] <- NA
       doc <- body_text(doc, paste0(
         "Standardized and unstandardized factor loadings are presented in Table ", tbl_n + 1, "."))
       doc <- apa_table(doc, ld_disp, "Standardized and Unstandardized Factor Loadings",
-                       note = "B = unstandardized loading. Beta = standardized loading (std.all).")
+                       note = "B = unstandardized loading; \u03b2 = standardized loading. The first loading of each factor was fixed to 1 to set its scale, so it has no standard error.")
     }
 
     mrel <- get_model_implied_reliability(rv$cfa_fit)
     if (is.data.frame(mrel)) {
       doc <- body_text(doc, paste0(
         "Model-implied reliability and convergent validity indices are presented in Table ", tbl_n + 1, "."))
+      mrel_note <- attr(mrel, "note")
+      rename <- c("\u03b1 (Cronbach)" = "\u03b1", "\u03c9_h (hierarchical)" = "\u03c9 (hierarchical)", "\u03c9_t (total)" = "\u03c9 (total)")
+      names(mrel) <- ifelse(names(mrel) %in% names(rename), rename[names(mrel)], names(mrel))
+      if (!is.null(mrel_note)) mrel_note <- gsub("\u03c9_h", "Hierarchical \u03c9", gsub("\u03c9_t", "total \u03c9", mrel_note))
       doc <- apa_table(doc, fmt_num_cols(mrel, 3), "Model-Implied Reliability and Convergent Validity",
-                       note = attr(mrel, "note"))
+                       note = paste(c(mrel_note, "AVE = average variance extracted."), collapse = " "), digits = 2)
     }
 
   }
@@ -3708,7 +3805,7 @@ generate_apa_report <- function(rv, out_path) {
     doc <- body_text(doc, paste0(
       "To evaluate the dimensionality of the scale, four competing measurement structures were ",
       "compared: unidimensional, correlated (oblique) multidimensional, second-order, and bifactor ",
-      "(Chen, West, & Sousa, 2006; Table ", tbl_n + 1, ")."))
+      "(Chen et al., 2006; see Table ", tbl_n + 1, ")."))
     doc <- apa_table(doc, fmt_num_cols(rv$dim_compare$fit_table, 3), "Fit Indices for Competing Dimensionality Models",
                      note = "AIC/BIC available only under ML/MLR estimation.")
     if (!is.null(rv$dim_compare$lrt_table) && nrow(rv$dim_compare$lrt_table) > 0) {
@@ -3716,7 +3813,7 @@ generate_apa_report <- function(rv, out_path) {
       doc <- apa_table(doc, rv$dim_compare$lrt_table, "Nested Chi-Square Difference Tests",
                        note = paste(
                          "Only nested pairs are tested. The second-order model is a proportionality-constrained",
-                         "bifactor model (Yung, Thissen, & McLeod, 1999; Chen, West, & Sousa, 2006), so the two",
+                         "bifactor model (Chen et al., 2006; Yung et al., 1999), so the two",
                          "are compared directly; the bifactor and correlated-factor models are not nested.",
                          "Rows marked not testable involve equivalent or unidentified models."))
     }
@@ -3730,17 +3827,17 @@ generate_apa_report <- function(rv, out_path) {
       essentially_unidimensional = sprintf(paste0(
         "Although a more complex structure fit significantly better statistically, the general factor",
         " accounted for the majority of common variance (ECV = %s, PUC = %s; ",
-        cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
+        "Rodriguez et al., 2016",
         "), consistent with essential unidimensionality; a single total score is likely",
-        " still defensible (Reise, Bonifay, & Haviland, 2013)."),
+        " still defensible (Reise et al., 2013)."),
         if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
         if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
       multidimensional = sprintf(paste0(
         "The multidimensional/bifactor structure fit meaningfully better than a single-factor model,",
         " and the general factor explained only a modest share of common variance (ECV = %s, PUC = %s; ",
-        cite_text("rodriguez2016", "Rodriguez, Reise, & Haviland, 2016", "Rodriguez et al., 2016"),
+        "Rodriguez et al., 2016",
         "), suggesting subscale scores should be reported and",
-        " interpreted separately rather than a single total score (Reise, Bonifay, & Haviland, 2013)."),
+        " interpreted separately rather than a single total score (Reise et al., 2013)."),
         if (is.na(ecv_o)) "NA" else apa_num(ecv_o, 2),
         if (is.na(puc_o)) "NA" else apa_num(puc_o, 2)),
       "Results were inconclusive; see the fit table above for details."
@@ -3752,30 +3849,51 @@ generate_apa_report <- function(rv, out_path) {
   if (!is.null(rv$sem_fit)) {
     doc <- heading(doc, "Structural Equation Model", 2)
     fi <- get_fit_indices(rv$sem_fit)
-    doc <- body_text(doc, interpret_fit(fi))
+    cite("hubentler1999")
+    doc <- body_text(doc, fit_sentence(fi, "structural model"))
     sp <- get_sem_paths(rv$sem_fit, names(rv$latent_vars %||% list()))
     if (!is.null(sp)) {
       sp_disp <- fmt_num_cols(sp[, intersect(c("Path","B","SE","p","Beta"), names(sp)), drop = FALSE], 3)
+      # lavaan's "Outcome ~ Predictor" as "Predictor \u2192 Outcome".
+      if ("Path" %in% names(sp_disp)) sp_disp$Path <- vapply(sp_disp$Path, function(x) {
+        parts <- trimws(strsplit(x, "~", fixed = TRUE)[[1]])
+        if (length(parts) == 2) paste(parts[2], "\u2192", parts[1]) else x }, "")
       doc <- body_text(doc, paste0(
         "Standardized and unstandardized structural path coefficients are presented in Table ", tbl_n + 1, "."))
       doc <- apa_table(doc, sp_disp, "Structural Path Coefficients",
-                       note = "B = unstandardized. Beta = standardized (std.all).")
+                       note = "B = unstandardized coefficient; \u03b2 = standardized coefficient.")
     }
   }
 
   # ── Mediation ──────────────────────────────────────────────────────────────
   if (!is.null(rv$med_result) && is.null(rv$med_result$error) && !is.null(rv$med_result$table)) {
     doc <- heading(doc, "Mediation Analysis", 2)
-    ci_desc <- if (isTRUE(rv$med_result$use_bootstrap))
-      "bootstrapped 95% bias-corrected and accelerated (BCa) confidence intervals"
-    else "delta-method 95% confidence intervals"
+    mres <- rv$med_result
+    # lavaan's parameterEstimates(boot.ci.type = "bca.simple"): bias-corrected, not accelerated.
+    ci_desc <- if (isTRUE(mres$use_bootstrap))
+      sprintf("95%% bias-corrected bootstrap confidence intervals (%s resamples)", format(mres$n_bootstrap %||% NA, big.mark = ","))
+    else "95% delta-method confidence intervals"
     doc <- body_text(doc, paste0(
-      "Indirect and total effects were estimated using ", ci_desc, "; effects with confidence ",
-      "intervals excluding zero are interpreted as statistically significant (Table ", tbl_n + 1, ")."))
-    med_disp <- rv$med_result$table
-    names(med_disp) <- gsub("`", "", names(med_disp))
-    doc <- apa_table(doc, med_disp, "Indirect and Total Effects")
-    if (!is.null(rv$med_result$estimator_note)) doc <- body_text(doc, rv$med_result$estimator_note)
+      "Indirect and total effects were estimated with ", ci_desc, "; an effect whose interval excludes zero ",
+      "is considered statistically significant. The estimates are presented in Table ", tbl_n + 1, "."))
+    params <- tryCatch(lavaan::parameterEstimates(mres$fit, boot.ci.type = if (isTRUE(mres$use_bootstrap)) "bca.simple" else "norm", level = .95),
+                       error = function(e) NULL)
+    rows <- if (!is.null(params)) params[params$op == ":=" & grepl("^(ind|tot|total_ind)", params$lhs), ] else NULL
+    if (!is.null(rows) && nrow(rows)) {
+      labs <- mres$effect_labels %||% character(0)
+      med_disp <- data.frame(Effect = ifelse(rows$lhs %in% names(labs), labs[rows$lhs], rows$lhs),
+                             b = rows$est, SE = rows$se,
+                             `95% CI` = sprintf("[%s, %s]", num(rows$ci.lower, 3), num(rows$ci.upper, 3)),
+                             p = rows$pvalue, check.names = FALSE, stringsAsFactors = FALSE)
+    } else {
+      med_disp <- mres$table[, setdiff(names(mres$table), "Sig"), drop = FALSE]
+      names(med_disp) <- gsub("`", "", names(med_disp))
+    }
+    est_note <- if (!is.null(mres$switched_from) && isTRUE(mres$use_bootstrap))
+      sprintf(" Because bootstrapping requires maximum likelihood estimation, this model was estimated by ML rather than %s%s.",
+              mres$switched_from, if (length(rv$ordinal_cols)) ", treating the indicators as continuous" else "") else ""
+    doc <- apa_table(doc, med_disp, "Indirect and Total Effects",
+                     note = paste0("Unstandardized estimates. CI = confidence interval.", est_note))
   }
 
   # ── Moderation ─────────────────────────────────────────────────────────────
@@ -3783,25 +3901,35 @@ generate_apa_report <- function(rv, out_path) {
     doc <- heading(doc, "Latent Moderation Analysis", 2)
     mr <- rv$modsem_result
     if (!is.null(rv$multipath_result) || !is.null(mr)) cite("slupphaug2024")
+    term <- tryCatch({
+      prm <- extract_modsem_params(mr$fit)
+      prm[prm$lhs == mr$y & prm$op == "~" & prm$rhs %in% interaction_terms(mr$x, mr$z), , drop = FALSE][1, ]
+    }, error = function(e) NULL)
+    est_txt <- if (!is.null(term) && nrow(term) && !is.na(term$est))
+      sprintf(", b = %s, SE = %s, %s", num(term$est, 3), num(term$se %||% NA, 3), pval(term$pvalue %||% NA)) else ""
+    used_txt <- if (!is.null(mr$n_total) && length(mr$n_used) == 1 && !is.na(mr$n_used) && mr$n_used < mr$n_total)
+      sprintf(" Because the estimator requires complete data, the analysis used the %s participants with no missing values on the model's indicators (%s excluded).",
+              format(mr$n_used, big.mark = ","), format(mr$n_total - mr$n_used, big.mark = ",")) else ""
     doc <- body_text(doc, sprintf(
-      "The interaction between %s and %s in predicting %s was tested using the %s estimation method.",
-      mr$x %||% "X", mr$z %||% "Z", mr$y %||% "Y", toupper(mr$method %||% "qml")))
-    if (!is.null(mr$n_total)) doc <- body_text(doc, describe_rows_used(mr$n_used, mr$n_total))
+      "The latent interaction of %s and %s on %s was estimated with the %s method%s.%s",
+      mr$x %||% "X", mr$z %||% "Z", mr$y %||% "Y", toupper(mr$method %||% "qml"), est_txt, used_txt))
 
     if (!is.null(rv$simple_slopes) && is.null(rv$simple_slopes$error)) {
       ss <- rv$simple_slopes
       bfmt <- function(v) if (is.na(v)) NA_character_ else apa_num(v, 3)
       pfmt <- apa_p
       ss_disp <- data.frame(
-        Level = c("Low (−1 SD)", "Mean (0 SD)", "High (+1 SD)"),
-        Slope = c(bfmt(ss$slope_low), bfmt(ss$slope_mean), bfmt(ss$slope_high)),
+        `Level of moderator` = c("Low (\u22121 SD)", "Mean", "High (+1 SD)"),
+        b     = c(bfmt(ss$slope_low), bfmt(ss$slope_mean), bfmt(ss$slope_high)),
         SE    = c(bfmt(ss$se_low), bfmt(ss$se_mean), bfmt(ss$se_high)),
         p     = c(pfmt(ss$p_low), pfmt(ss$p_mean), pfmt(ss$p_high)),
+        check.names = FALSE,
         stringsAsFactors = FALSE
       )
       doc <- body_text(doc, paste0(
         "Simple slopes at low, mean, and high levels of the moderator are presented in Table ", tbl_n + 1, "."))
-      doc <- apa_table(doc, ss_disp, "Simple Slopes of the Focal Predictor at Levels of the Moderator")
+      doc <- apa_table(doc, ss_disp, "Simple Slopes of the Focal Predictor at Levels of the Moderator",
+                       note = "Unstandardized simple slopes of the focal predictor; the moderator is a latent variable with a mean of 0.")
     }
 
     if (!is.null(rv$multipath_result) && is.data.frame(rv$multipath_result) && nrow(rv$multipath_result) > 0) {
@@ -3854,7 +3982,7 @@ generate_apa_report <- function(rv, out_path) {
       "Z_sig" %in% names(rv$normality_result)) cite("kim2013")
   if (!is.null(rv$reliability_results) && is.data.frame(rv$reliability_results) &&
       is.null(rv$reliability_results$Error)) {
-    cite("cronbach1951"); cite("nunnallybernstein1994")
+    cite("cronbach1951")
   }
 
   # Works cited in the Results (ref_pool) and in the Method (verified records), each once,

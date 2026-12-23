@@ -18,12 +18,12 @@ test_that("the Methods section describes the analyses that were run, in APA styl
   sections <- methods_sections(campus_state())
   text <- methods_text(sections)
   expect_equal(vapply(sections, `[[`, "", "heading"),
-               c("Software", "Sample and missing data", "Measurement model", "Model modification", "Structural model"))
-  expect_match(text, sprintf("lavaan %s (Rosseel, 2012)", utils::packageVersion("lavaan")), fixed = TRUE)
+               c("Software", "Sample and Missing Data", "Measurement Model", "Model Modification", "Structural Model"))
+  expect_match(text, sprintf("lavaan %s (Rosseel, 2012)", utils::packageDescription("lavaan", fields = "Version")), fixed = TRUE)
   expect_match(text, "four correlated factors")                      # APA: numbers below 10 in words
   expect_match(text, "One post hoc modification")
   expect_match(text, "WEL1 ~~ WEL2 (Shared wording)", fixed = TRUE)
-  expect_match(text, "WLSMV estimator (Muth\u00e9n, 1984; Flora & Curran, 2004)", fixed = TRUE)
+  expect_match(text, "WLSMV estimator (Flora & Curran, 2004; Muth\u00e9n, 1984)", fixed = TRUE)
   expect_match(text, "CFI = 1.000", fixed = TRUE)
   expect_match(text, "structural part is saturated")
   expect_false(grepl(") (", text, fixed = TRUE))                     # no back-to-back parentheses
@@ -49,7 +49,7 @@ test_that("each analysis adds its own paragraph and sources", {
                          Rhat = 1.001, Bulk_ESS = 800, Tail_ESS = 700, check.names = FALSE))
   sections <- methods_sections(rv)
   text <- methods_text(sections)
-  expect_true(all(c("Panel model", "Dynamic structural equation model") %in% vapply(sections, `[[`, "", "heading")))
+  expect_true(all(c("Panel Model", "Dynamic Structural Equation Model") %in% vapply(sections, `[[`, "", "heading")))
   expect_match(text, "following Mulder and Hamaker (2021)", fixed = TRUE) |> tryCatch(error = function(e) expect_match(text, "following Mulder & Hamaker (2021)", fixed = TRUE))
   expect_match(text, "four waves|4 waves")
   expect_true(all(c("hamaker_riclpm", "satorra_bentler", "asparouhov_dsem", "vehtari_rhat") %in% methods_keys(sections)))
@@ -76,7 +76,7 @@ test_that("fixed parameters show no standard error or interval, as in lavaan", {
 test_that("the Results section reports the numbers in APA style", {
   results <- results_sections(campus_state())
   text <- methods_text(results)
-  expect_equal(vapply(results, `[[`, "", "heading"), c("Measurement model", "Structural model"))
+  expect_equal(vapply(results, `[[`, "", "heading"), c("Measurement Model", "Structural Model"))
   expect_match(text, "The four-factor measurement model fit the data well, \u03c7\u00b2(98) = 94.14", fixed = TRUE)
   expect_match(text, "Standardized loadings ranged from .66 to .81", fixed = TRUE)
   expect_match(text, "All heterotrait-monotrait ratios were below .85 (maximum = .60), supporting discriminant validity (Henseler et al., 2015)", fixed = TRUE)
@@ -93,8 +93,8 @@ test_that("the Word report carries the same Method section and one merged refere
   rv$reliability_results <- suppressWarnings(run_reliability(rv$df, rv$latent_vars))
   generate_apa_report(rv, path)
   text <- officer::docx_summary(officer::read_docx(path))$text
-  expect_true(all(c("Method", "Software", "Measurement model", "Model modification", "References") %in% text))
-  expect_true(any(grepl("WLSMV estimator (Muth\u00e9n, 1984; Flora & Curran, 2004)", text, fixed = TRUE)))
+  expect_true(all(c("Method", "Software", "Measurement Model", "Model Modification", "References") %in% text))
+  expect_true(any(grepl("WLSMV estimator (Flora & Curran, 2004; Muth\u00e9n, 1984)", text, fixed = TRUE)))
   refs <- text[grepl("https://doi.org/", text, fixed = TRUE)]
   expect_true(any(startsWith(refs, "Raykov, T. (1997)")))
   expect_false(any(duplicated(tolower(sub(".*https://doi.org/", "", refs)))))     # each work once

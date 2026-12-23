@@ -16,7 +16,7 @@ REFS <- list(
                    "10.1037/amp0000191", "Software and reporting"),
   hu_bentler = .ref("Hu & Bentler, 1999", "Hu & Bentler (1999). Cutoff criteria for fit indexes in covariance structure analysis.",
                     "10.1080/10705519909540118", "Model fit"),
-  marsh = .ref("Marsh, Hau, & Wen, 2004", "Marsh, Hau, & Wen (2004). In search of golden rules: Comment on approaches to setting cutoff values for fit indexes.",
+  marsh = .ref("Marsh et al., 2004", "Marsh, Hau, & Wen (2004). In search of golden rules: Comment on approaches to setting cutoff values for fit indexes.",
                "10.1207/s15328007sem1103_2", "Model fit"),
   maccallum = .ref("MacCallum et al., 1992", "MacCallum, Roznowski, & Necowitz (1992). Model modifications in covariance structure analysis: The problem of capitalization on chance.",
                    "10.1037/0033-2909.111.3.490", "Model fit"),
@@ -107,6 +107,10 @@ REFS <- list(
                       "10.1214/ss/1177011136", "Bayesian estimation"),
   vehtari_rhat = .ref("Vehtari et al., 2021", "Vehtari, Gelman, Simpson, Carpenter, & B\u00fcrkner (2021). Rank-normalization, folding, and localization: An improved R-hat for assessing convergence of MCMC.",
                       "10.1214/20-BA1221", "Bayesian estimation"),
+  klein_muthen = .ref("Klein & Muth\u00e9n, 2007", "Klein & Muth\u00e9n (2007). Quasi-maximum likelihood estimation of structural equation models with multiple interaction and quadratic effects.",
+                      "10.1080/00273170701710205", "Moderation"),
+  slupphaug = .ref("Slupphaug et al., 2024", "Slupphaug, Mehmetoglu, & Mittner (2024). modsem: An R package for estimating latent interactions and quadratic effects.",
+                   "10.1080/10705511.2024.2417409", "Software and reporting"),
   klein = .ref("Klein & Moosbrugger, 2000", "Klein & Moosbrugger (2000). Maximum likelihood estimation of latent interaction effects with the LMS method.",
                "10.1007/BF02296338", "Mediation and moderation")
 )
@@ -128,6 +132,7 @@ cite_narrative <- function(key) {
 # "(Hu & Bentler, 1999; Marsh, Hau, & Wen, 2004)", every entry a link. `end`: punctuation that follows directly.
 cite <- function(..., end = "") {
   keys <- c(...)
+  keys <- keys[order(vapply(keys, function(k) tolower(REFS[[k]]$short %||% k), ""))]
   links <- vapply(keys, function(key) as.character(ref_link(key)), "")
   # One string: separate tags would be printed with spaces inside the brackets.
   HTML(paste0('<span class="sem-cite">(', paste(links, collapse = "; "), ")", end, "</span>"))
@@ -160,6 +165,42 @@ reference_records <- local({
   paste0(paste(utils::head(names, -1), collapse = ", "), ", & ", utils::tail(names, 1))
 }
 
+# APA reference titles are in sentence case; Crossref often stores them in title case.
+# Lower-cases every word except the first, the first after a colon, question mark or dash,
+# acronyms and names written with inner capitals (SEM, WLSMV, McDonald), and proper nouns.
+.TITLE_PROPER <- c("Bayesian", "Monte", "Carlo", "Markov", "Gibbs", "Likert", "Mplus", "Stan", "Hu", "Bentler's",
+                   "Bentler", "Cronbach's", "McDonald's", "R", "Pearson", "Fisher", "Johnson-Neyman", "Neyman", "Wald",
+                   "COGITO", "APA", "Publications", "Communications", "Board", "LMS", "QML", "CFA", "SEM", "VAR", "Ising", "Gaussian", "Wishart", "Satorra-Bentler")
+.TITLE_LOWER <- c("lavaan", "modsem", "semTools", "lavaan/semTools", "mlts", "psychonetrics", "qgraph", "bootnet")
+.sentence_case <- function(title) {
+  title <- gsub("\\bM [Pp]lus\\b", "Mplus", title)
+  words <- strsplit(title, " ", fixed = TRUE)[[1]]
+  proper <- function(core) {
+    core <- gsub("\u2019", "'", core)
+    core %in% .TITLE_PROPER || core %in% .TITLE_LOWER ||
+      grepl("[[:upper:]]", substring(core, 2)) || grepl("[0-9]", core) ||
+      grepl("^[B-HJ-Z][^a-z]*$", core)   # a capital letter alone or with a symbol (R, R-hat); not the article "A"
+  }
+  one <- function(part, first) {
+    core <- gsub("^[^[:alnum:]]+|[^[:alnum:]'\u2019]+$", "", part)
+    if (nzchar(core) && core %in% .TITLE_LOWER) return(part)
+    if (first) return(paste0(toupper(substr(part, 1, 1)), substring(part, 2)))
+    if (nzchar(core) && proper(core)) part else tolower(part)
+  }
+  cap_next <- TRUE
+  out <- character(length(words))
+  for (i in seq_along(words)) {
+    w <- words[i]
+    if (w %in% .TITLE_PROPER || gsub("\u2019", "'", gsub("[[:punct:]]+$", "", w)) %in% .TITLE_PROPER) { out[i] <- w }
+    else {
+      parts <- strsplit(w, "-", fixed = TRUE)[[1]]
+      out[i] <- paste(vapply(seq_along(parts), function(j) one(parts[j], cap_next && j == 1), ""), collapse = "-")
+    }
+    cap_next <- grepl("[:?.!\u2014]$", w) || w %in% c("\u2014", "-", "\u2013")
+  }
+  paste(out, collapse = " ")
+}
+
 # A full APA reference as plain text (for exports).
 # `doi`: the DOI as registered in REFS, which keeps its capitalisation (Crossref returns lower case).
 apa_reference_text <- function(r, doi = r$doi) {
@@ -167,6 +208,7 @@ apa_reference_text <- function(r, doi = r$doi) {
   vol <- if (nzchar(r$volume %||% "")) paste0(", ", r$volume, if (nzchar(r$issue %||% "")) paste0("(", r$issue, ")") else "") else ""
   pages <- if (nzchar(r$pages %||% "")) paste0(", ", gsub("-", "\u2013", r$pages)) else ""
   title <- gsub(" :", ":", gsub("\\s+", " ", gsub("<[^>]+>", "", r$title)))
+  title <- .sentence_case(title)
   sprintf("%s (%s). %s. %s%s%s. https://doi.org/%s", .apa_authors(r$authors), r$year, sub("\\.$", "", title),
           r$journal, vol, pages, doi)
 }
@@ -180,6 +222,7 @@ apa_reference <- function(key) {
   vol <- if (nzchar(r$volume %||% "")) paste0(", <em>", esc(r$volume), "</em>", if (nzchar(r$issue %||% "")) paste0("(", esc(r$issue), ")") else "") else ""
   pages <- if (nzchar(r$pages %||% "")) paste0(", ", esc(gsub("-", "\u2013", r$pages))) else ""
   title <- gsub(" :", ":", gsub("\\s+", " ", gsub("<[^>]+>", "", r$title)))
+  title <- .sentence_case(title)
   url <- paste0("https://doi.org/", REFS[[key]]$doi)
   HTML(sprintf('<span class="sem-apa-ref">%s (%s). %s. <em>%s</em>%s%s. <a href="%s" target="_blank" rel="noopener">%s</a></span>',
                esc(.apa_authors(r$authors)), r$year, esc(sub("\\.$", "", title)), esc(r$journal), vol, pages, url, url))
