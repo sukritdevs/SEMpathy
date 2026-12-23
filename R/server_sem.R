@@ -747,11 +747,11 @@ server_sem <- function(id, rv) {
   output$sem_struct_compare_ui <- renderUI({
     req(rv$invariance_result, rv$invariance_result$group_var)
     div(class = "result-card",
-      h6("Compare structural paths across groups (post-invariance moderation test)"),
+      h6("Compare structural paths across groups"),
       tags$p(class = "hint",
-        "Constrains structural (regression) paths to be equal across groups and tests against the metric model.",
-        " Significant LRT (p < .05) means structural paths differ — group acts as moderator."),
-      actionButton(session$ns("sem_run_struct_compare_btn"), "Run Structural Comparison",
+        "With loadings equal across groups (metric invariance), all paths are first constrained equal together, then each path on its own.",
+        " A significant test means that path differs between groups: the grouping variable moderates it."),
+      actionButton(session$ns("sem_run_struct_compare_btn"), "Compare paths across groups",
                    class = "btn-outline-primary btn-block"),
       br(),
       uiOutput(session$ns("sem_struct_compare_result_ui"))
@@ -806,7 +806,45 @@ server_sem <- function(id, rv) {
       )
     } else NULL
 
-    tagList(lrt_ui, br(), params_ui)
+    per_path_ui <- if (!is.null(sc$per_path)) tagList(
+      h6("Path by path: each path constrained equal on its own"),
+      finding_list(explain_path_comparison(sc$per_path)),
+      DTOutput(session$ns("sem_per_path_dt"))) else NULL
+
+    tagList(lrt_ui, br(), per_path_ui, br(), params_ui)
+  })
+
+  output$sem_per_path_dt <- renderDT({
+    pp <- rv$invariance_result$structural_comparison$per_path; req(pp)
+    tab <- pp
+    for (j in grep("^\u03b2", names(tab))) tab[[j]] <- num(tab[[j]], 3)
+    tab$ChiSq <- num(tab$ChiSq, 2); tab$df <- as.integer(tab$df)
+    tab$p <- vapply(tab$p, apa_p, ""); tab$p_holm <- vapply(tab$p_holm, apa_p, "")
+    names(tab)[names(tab) == "ChiSq"] <- "\u0394\u03c7\u00b2"; names(tab)[names(tab) == "p_holm"] <- "p (Holm)"
+    datatable(tab, options = list(dom = "t", ordering = FALSE, columnDefs = list(list(className = "dt-right", targets = seq_len(ncol(tab) - 1)))), rownames = FALSE)
+  })
+
+  # ── Latent means across groups (needs scalar invariance) ──
+  output$sem_latent_means_ui <- renderUI({
+    inv <- rv$invariance_result; req(inv, inv$group_var)
+    scalar <- inv$fits$Scalar
+    if (!inherits(scalar, "lavaan")) return(NULL)
+    lm <- tryCatch(compare_latent_means(scalar), error = function(e) NULL); req(lm)
+    status <- inv$inv_level_decisions$Scalar$status %||% "unknown"
+    div(class = "result-card",
+      h6("Latent means across groups"),
+      finding_list(c(
+        if (status %in% c("rejected", "untestable")) list(finding("attention", "Scalar invariance was not supported",
+          "Latent means are only comparable when intercepts (or thresholds) are equal across groups; free the non-invariant ones (partial invariance) before comparing.",
+          refs = "byrne_partial")),
+        explain_latent_means(lm))),
+      DTOutput(session$ns("sem_latent_means_dt")))
+  })
+  output$sem_latent_means_dt <- renderDT({
+    lm <- compare_latent_means(rv$invariance_result$fits$Scalar); req(lm)
+    tab <- data.frame(Factor = lm$Factor, Comparison = lm$Comparison, Difference = num(lm$Difference, 3), SE = num(lm$SE, 3),
+                      z = num(lm$z, 2), p = vapply(lm$p, apa_p, ""), d = num(lm$d, 2), check.names = FALSE)
+    datatable(tab, options = list(dom = "t", ordering = FALSE, columnDefs = list(list(className = "dt-right", targets = 2:6))), rownames = FALSE)
   })
 
   output$sem_struct_compare_lrt_table <- renderTable({

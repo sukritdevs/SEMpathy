@@ -133,7 +133,8 @@ semUI <- function(id) {
             uiOutput(ns("sem_inv_interpret_ui")),
             uiOutput(ns("sem_inv_fit_ui")),
             uiOutput(ns("sem_inv_diff_ui")),
-            uiOutput(ns("sem_struct_compare_ui"))))
+            uiOutput(ns("sem_struct_compare_ui")),
+            uiOutput(ns("sem_latent_means_ui"))))
       )
     )
   )

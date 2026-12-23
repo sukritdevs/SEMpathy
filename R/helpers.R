@@ -2799,8 +2799,79 @@ run_structural_comparison <- function(sem_model, df, group_var, ordinal_cols,
   params <- tryCatch(lavaan::parameterEstimates(fit_free, standardized = TRUE),
                      error = function(e) NULL)
 
+  per_path <- tryCatch(compare_paths_across_groups(fit_free, sem_model, df, group_var, ord, estimator, missing_method),
+                       error = function(e) NULL)
   list(fit_free = fit_free, fit_constrained = fit_constrained,
-       lrt = lrt, params = params, group_var = group_var)
+       lrt = lrt, params = params, group_var = group_var, per_path = per_path)
+}
+
+# Each structural path tested for equality across groups on its own: the model with only that path
+# constrained equal (every other path free, loadings equal) against the model with all paths free.
+# A likelihood-ratio test with G - 1 df; Holm-adjusted across paths.
+compare_paths_across_groups <- function(fit_free, sem_model, df, group_var, ord, estimator, missing_method) {
+  pt <- lavaan::parTable(fit_free)
+  paths <- unique(paste0(pt$lhs[pt$op == "~"], "~", pt$rhs[pt$op == "~"]))
+  if (!length(paths)) return(NULL)
+  groups <- lavaan::lavInspect(fit_free, "group.label")
+  std <- lavaan::standardizedSolution(fit_free)
+  rows <- lapply(paths, function(path) {
+    fit_p <- tryCatch(suppressWarnings(lavaan::sem(sem_model, data = df, group = group_var, estimator = estimator, ordered = ord,
+                                                    missing = missing_method, group.equal = c("loadings", "regressions"),
+                                                    group.partial = setdiff(paths, path))), error = function(e) NULL)
+    lrt <- if (!is.null(fit_p)) tryCatch(lavaan::lavTestLRT(fit_free, fit_p), error = function(e) NULL) else NULL
+    parts <- strsplit(path, "~", fixed = TRUE)[[1]]
+    b <- std[std$op == "~" & std$lhs == parts[1] & std$rhs == parts[2], ]
+    row <- data.frame(Path = sprintf("%s \u2192 %s", parts[2], parts[1]), stringsAsFactors = FALSE, check.names = FALSE)
+    for (g in seq_along(groups)) row[[paste0("\u03b2 (", groups[g], ")")]] <- b$est.std[b$group == g][1]
+    row$ChiSq <- if (!is.null(lrt)) utils::tail(lrt[["Chisq diff"]], 1) else NA_real_
+    row$df <- if (!is.null(lrt)) utils::tail(lrt[["Df diff"]], 1) else NA_real_
+    row$p <- if (!is.null(lrt)) utils::tail(lrt[["Pr(>Chisq)"]], 1) else NA_real_
+    row
+  })
+  out <- do.call(rbind, rows)
+  out$p_holm <- stats::p.adjust(out$p, "holm")
+  out
+}
+
+explain_path_comparison <- function(pp) {
+  differ <- pp[!is.na(pp$p_holm) & pp$p_holm < .05, ]
+  list(finding(if (nrow(differ)) "ok" else "info",
+    if (nrow(differ)) paste0("Differs across groups: ", paste(sprintf("%s, \u0394\u03c7\u00b2(%d) = %s, Holm-adjusted %s", differ$Path, as.integer(differ$df), num(differ$ChiSq), vapply(differ$p_holm, pval, "")), collapse = "; "))
+    else sprintf("No path differs clearly across groups (all %d Holm-adjusted p \u2265 .05)", nrow(pp)),
+    "Each path is tested with the others free, so the tests do not depend on each other's constraints.",
+    plain = if (nrow(differ)) "These relations are stronger or weaker in some groups." else "The relations look the same in every group."))
+}
+
+explain_latent_means <- function(lm) {
+  clear <- lm[!is.na(lm$p) & lm$p < .05, ]
+  list(finding(if (nrow(clear)) "ok" else "info",
+    if (nrow(clear)) paste0("Latent mean differences: ", paste(sprintf("%s, %s: d = %s, %s", clear$Factor, clear$Comparison, num(clear$d, 2), vapply(clear$p, pval, "")), collapse = "; "))
+    else "No latent mean differs clearly between groups",
+    "From the scalar-invariant model; d is the difference in units of the first group's latent SD.",
+    plain = "Whether groups differ on the constructs themselves, free of measurement differences."))
+}
+
+# Latent means of every group against the first (fixed at 0), from the scalar-invariant model:
+# the comparison is meaningful only if (partial) scalar invariance holds. The standardised
+# difference divides by the latent SD in the first group. In a structural model only exogenous
+# factors have means; the others have intercepts and are left out.
+compare_latent_means <- function(scalar_fit) {
+  if (!inherits(scalar_fit, "lavaan")) return(NULL)
+  pe <- lavaan::parameterEstimates(scalar_fit)
+  lvs <- lavaan::lavNames(scalar_fit, "lv.x")
+  if (!length(lvs)) lvs <- lavaan::lavNames(scalar_fit, "lv")
+  groups <- lavaan::lavInspect(scalar_fit, "group.label")
+  if (length(groups) < 2) return(NULL)
+  rows <- list()
+  for (f in lvs) {
+    ref_var <- pe$est[pe$op == "~~" & pe$lhs == f & pe$rhs == f & pe$group == 1][1]
+    for (g in 2:length(groups)) {
+      m <- pe[pe$op == "~1" & pe$lhs == f & pe$group == g, ][1, ]
+      rows[[length(rows) + 1]] <- data.frame(Factor = f, Comparison = sprintf("%s vs %s", groups[g], groups[1]),
+        Difference = m$est, SE = m$se, z = m$z, p = m$pvalue, d = m$est / sqrt(ref_var), stringsAsFactors = FALSE)
+    }
+  }
+  do.call(rbind, rows)
 }
 
 # ── Dimensionality / model comparison ─────────────────────────────────────────

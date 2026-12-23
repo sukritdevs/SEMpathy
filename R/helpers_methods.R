@@ -146,7 +146,11 @@ methods_sections <- function(rv) {
             if (isTRUE(rv$invariance_result$categorical)) ", with identification constraints for ordered-categorical indicators {wu_estabrook; svetina}" else ""),
     "A level was retained when CFI decreased by no more than .01 {cheung} and RMSEA increased by no more than .015 {chen}.",
     if (any(vapply(rv$invariance_result$inv_level_decisions %||% list(), function(d) identical(d$status, "rejected"), NA)))
-      "Where a level was rejected, non-invariant parameters were located with univariate score tests of the equality constraints, Holm-adjusted for multiple testing {byrne_partial}.")
+      "Where a level was rejected, non-invariant parameters were located with univariate score tests of the equality constraints, Holm-adjusted for multiple testing {byrne_partial}.",
+    if (!is.null(rv$invariance_result$structural_comparison$per_path))
+      "With loadings held equal across groups, structural paths were compared by likelihood-ratio tests, first all paths jointly and then each path on its own with the others free; the path-wise tests were Holm-adjusted.",
+    if (inherits(rv$invariance_result$fits$Scalar, "lavaan") && !is.null(rv$invariance_result$structural_comparison))
+      "Latent means were compared in the scalar-invariant model, with the first group as reference; standardised differences are expressed in units of the reference group's latent standard deviation.")
 
   # Longitudinal
   if (!is.null(rv$panel_result$series)) {
