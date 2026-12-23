@@ -390,52 +390,54 @@ dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick", s
   data <- df[, c(id, time, vars)]
   names(data)[1:2] <- c("id", "time")
   data <- data[order(data$id, data$time), ]
-  # Taken here, in the app's own process: the job runs in a fresh R process without SEMpathy's helpers.
   c(list(data = data, vars = vars, preset = dsem_preset_of(length(vars), structure), structure = structure,
-         model_args = dsem_model_args(length(vars), structure), sd_ratio = within_sd_ratio(data, vars)),
+         model_args = dsem_model_args(length(vars), structure), tinterval = dsem_tinterval(data$time)),
     length_of_run[c("chains", "iter")])
+}
+
+# Whole-number order columns (day 1, 2, 3 or beep 1, 2, 3) get a grid of 1: a skipped day becomes
+# a missing row, so a lag always spans the same time (Asparouhov et al., 2018; Hamaker et al., 2018).
+# Other time stamps are only sorted, as before.
+dsem_tinterval <- function(time) {
+  t <- suppressWarnings(as.numeric(time))
+  if (length(t) && all(is.finite(t[!is.na(time)])) && all(t == round(t), na.rm = TRUE)) 1 else NULL
+}
+
+# Rows that the grid adds: skipped values of the order column within each person's range.
+dsem_skipped <- function(df, id, time) {
+  if (is.null(dsem_tinterval(df[[time]]))) return(0L)
+  span <- tapply(as.numeric(df[[time]]), df[[id]], function(t) { t <- t[!is.na(t)]; if (length(t)) max(t) - min(t) + 1 - length(unique(t)) else 0 })
+  as.integer(sum(span))
 }
 
 # Runs in a separate R process (callr), so the app stays usable and the run can be cancelled.
 run_dsem_job <- function(spec) {
   model <- do.call(mlts::mlts_model, Filter(Negate(is.null), spec$model_args))
-  fit <- mlts::mlts_fit(model = model, data = spec$data, id = "id", ts = spec$vars, time = "time",
+  fit <- mlts::mlts_fit(model = model, data = spec$data, id = "id", ts = spec$vars, time = "time", tinterval = spec$tinterval,
                         iter = spec$iter, chains = spec$chains, cores = min(spec$chains, max(1, parallel::detectCores() - 1)),
-                        refresh = max(1, spec$iter %/% 20), seed = 2026, print_message = FALSE, print_warning = FALSE)
+                        refresh = max(1, spec$iter %/% 20), seed = 2026, monitor_person_pars = TRUE,
+                        print_message = FALSE, print_warning = FALSE)
   divergent <- tryCatch(sum(rstan::get_divergent_iterations(fit$stanfit)), error = function(e) NA_integer_)
+  # Within-person standardised lagged effects: standardised per person in every draw, then averaged
+  # over persons (Schuurman et al., 2016), as mlts computes them. Needs the person parameters.
+  std <- tryCatch(mlts::mlts_standardized(fit, what = "within")[[1]], error = function(e) NULL)
   # The Stan object is large and only needed for diagnostics already taken.
   list(summary = fit$pop.pars.summary, divergent = divergent, vars = spec$vars, preset = spec$preset, structure = spec$structure,
        chains = spec$chains, iter = spec$iter, people = length(unique(spec$data$id)), rows = nrow(spec$data),
-       sd_ratio = spec$sd_ratio)
+       tinterval = spec$tinterval, std_within = std)
 }
 
-# For standardising cross-lagged effects within persons (Schuurman et al., 2016): entry [k, l] is
-# the average over persons of SD(l) / SD(k), each SD taken over that person's own measurements.
-# Persons with fewer than 3 values or no variation in a variable are left out.
-within_sd_ratio <- function(data, vars, id = "id") {
-  sds <- do.call(rbind, lapply(split(data[vars], data[[id]]), function(d)
-    vapply(d, function(x) if (sum(!is.na(x)) >= 3) stats::sd(x, na.rm = TRUE) else NA_real_, 0)))
-  sds <- matrix(sds, ncol = length(vars), dimnames = list(NULL, vars))
-  q <- length(vars)
-  out <- matrix(NA_real_, q, q, dimnames = list(vars, vars))
-  for (k in seq_len(q)) for (l in seq_len(q)) {
-    ok <- is.finite(sds[, k]) & is.finite(sds[, l]) & sds[, k] > 0
-    if (any(ok)) out[k, l] <- mean(sds[ok, l] / sds[ok, k])
-  }
-  out
-}
-
-# Cross-lagged effects on a within-person standardised scale: the fixed effect phi_kl (and its
-# credible limits) times the average SD(l) / SD(k). NULL for results saved before this existed.
+# Cross-lagged effects on the within-person standardised scale, as mlts computes them (each
+# person's effect standardised with their own model-implied SDs in every draw, then averaged).
+# NULL for results saved before SEMpathy kept them.
 dsem_standardised <- function(result) {
-  r <- result$sd_ratio
-  if (is.null(r)) return(NULL)
+  s <- result$std_within
+  if (is.null(s) || !nrow(s)) return(NULL)
   e <- dsem_effects(result)
-  cross <- e[e$Type == "phi_cross", ]
+  cross <- s[s$Param %in% e$Param[e$Type == "phi_cross"], ]
   if (!nrow(cross)) return(NULL)
-  f <- vapply(cross$Param, function(p) { ij <- as.integer(strsplit(sub(".*_", "", p), "")[[1]]); r[ij[1], ij[2]] }, 0)
-  data.frame(Effect = cross$Effect, Param = cross$Param, Estimate = cross$Estimate * f,
-             Lower = cross$Lower * f, Upper = cross$Upper * f, stringsAsFactors = FALSE, row.names = NULL)
+  data.frame(Effect = e$Effect[match(cross$Param, e$Param)], Param = cross$Param, Estimate = cross$Std.Est,
+             Lower = cross[["2.5%"]], Upper = cross[["97.5%"]], stringsAsFactors = FALSE, row.names = NULL)
 }
 
 # Stan prints "Chain 1: Iteration: 200 / 1000"; the share of all iterations done so far.
@@ -516,7 +518,7 @@ explain_dsem <- function(result) {
   if (!is.null(std) && nrow(std) > 1) out$standardised <- finding("info",
     paste0("Standardised cross-lagged effects (within person): ",
            paste(sprintf("%s = %s %s", vapply(std$Param, dsem_symbol, "", html = FALSE), num(std$Estimate, 2), ci(std$Lower, std$Upper, 2)), collapse = "; ")),
-    "Each fixed cross-lag times the average ratio of the predictor's to the outcome's within-person SD, so effects on different scales can be compared.",
+    "Each person's cross-lag is standardised with that person's own within-person SDs in every draw, then averaged over persons, so effects on different scales can be compared.",
     refs = "schuurman",
     plain = "Puts both cross-lagged effects in the same units, to see which is larger.")
   spread <- effects[effects$Type == "sigma_phi", ]
@@ -540,6 +542,18 @@ diary_readiness <- function(df, id, time, vars) {
   few <- sum(per_person < 10)
   if (few) out$few <- finding("info", sprintf("%d %s fewer than 10 measurements", few, if (few == 1) "person has" else "people have"),
     "They are kept; their own carry-over is estimated mostly from everyone else's.")
+  skipped <- dsem_skipped(df, id, time)
+  if (skipped) out$skipped <- finding("info", sprintf("%d skipped %s in the order column", skipped, if (skipped == 1) "value" else "values"),
+    sprintf("Each gap in %s is filled with a missing row before fitting, so that one lag is always one step of %s.", time, time),
+    refs = "asparouhov_dsem")
+  icc <- vapply(vars, function(v) {
+    x <- df[[v]]; g <- df[[id]]; m <- stats::ave(x, g, FUN = function(z) mean(z, na.rm = TRUE))
+    vb <- stats::var(tapply(x, g, mean, na.rm = TRUE), na.rm = TRUE); vw <- mean((x - m)^2, na.rm = TRUE)
+    vb / (vb + vw) }, 0)
+  if (all(is.finite(icc))) out$icc <- finding("info",
+    paste0("Between-person share of variance (ICC): ", paste(sprintf("%s %.2f", vars, icc), collapse = ", ")),
+    "The rest is within-person variation over time, which is what the lagged effects describe.",
+    plain = "How much of each measure is about who someone is, rather than how their day went.")
   miss <- mean(is.na(df[vars]))
   out$missing <- finding(if (miss > .3) "attention" else if (miss > 0) "info" else "ok",
     if (miss) sprintf("%.0f%% of measurements are missing", 100 * miss) else "No missing measurements",
@@ -580,9 +594,11 @@ longitudinal_script <- function(rv) {
       "# ranef_zero: parameters fixed to be the same for every person; fixef_zero: effects omitted",
       sprintf("dsem_model <- mlts::mlts_model(%s)", paste(sprintf("%s = %s", names(args), vapply(args, function(a)
         if (is.character(a)) if (length(a) == 1) sprintf('"%s"', a) else sprintf("c(%s)", paste0('"', a, '"', collapse = ", ")) else format(a), "")), collapse = ", ")),
-      sprintf("dsem <- mlts::mlts_fit(model = dsem_model, data = df, id = \"%s\", ts = c(%s), time = \"%s\", iter = %d, chains = %d, seed = 2026)",
-              rv$lon$id %||% "id", paste0('"', r$vars, '"', collapse = ", "), rv$lon$time %||% "time", r$iter, r$chains),
-      "summary(dsem)", "")
+      sprintf("dsem <- mlts::mlts_fit(model = dsem_model, data = df, id = \"%s\", ts = c(%s), time = \"%s\",%s iter = %d, chains = %d,\n                       monitor_person_pars = TRUE, seed = 2026)",
+              rv$lon$id %||% "id", paste0('"', r$vars, '"', collapse = ", "), rv$lon$time %||% "time",
+              if (identical(r$tinterval, 1)) " tinterval = 1," else "", r$iter, r$chains),
+      "summary(dsem)",
+      "mlts::mlts_standardized(dsem, what = \"within\")   # within-person standardised effects (Schuurman et al., 2016)", "")
   }
   out
 }

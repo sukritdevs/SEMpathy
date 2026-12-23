@@ -47,8 +47,9 @@ test_that("DSEM recovers the help-seeking reversal: more reaching out between pe
   expect_true(all(abs(key$Yours - key$Planted) < .1), info = paste(round(key$Yours, 2), collapse = " "))
   e <- dsem_effects(result)
   expect_lt(e$Estimate[e$Effect == "Cross-lag help_seeking \u2192 distress"], 0)     # within: negative
-  # Standardised within persons, the two cross-lags come out about the same size (about .22 each).
+  # Standardised within persons (mlts), the two cross-lags come out about the same size.
   std <- dsem_standardised(result)
   expect_equal(nrow(std), 2)
-  expect_true(all(abs(abs(std$Estimate) - .22) < .06), info = paste(round(std$Estimate, 3), collapse = " "))
+  expect_true(all(abs(std$Estimate) > .15 & abs(std$Estimate) < .35), info = paste(round(std$Estimate, 3), collapse = " "))
+  expect_equal(result$tinterval, 1)
 })

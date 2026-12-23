@@ -238,19 +238,26 @@ test_that("the user's parameter-level choices become the matching mlts model", {
                                               lon = list(id = "p", time = "t"))), collapse = "\n"), 'fixef_zero = "phi(1)_21"', fixed = TRUE)
 })
 
-test_that("cross-lags are standardised with within-person SDs (Schuurman et al., 2016)", {
-  # Rumination varies the same for both people; mood varies twice as much for person b.
-  d <- data.frame(id = rep(c("a", "b"), each = 4), mood = c(0, 1, 0, 1, 1, 3, 1, 3),
-                  rumination = c(0, 2, 0, 2, 0, 2, 0, 2))
-  r <- within_sd_ratio(d, c("mood", "rumination"))
-  sa <- stats::sd(c(0, 1, 0, 1)); sb <- stats::sd(c(1, 3, 1, 3)); sr <- stats::sd(c(0, 2, 0, 2))
-  expect_equal(r["mood", "rumination"], mean(c(sr / sa, sr / sb)))
-  expect_equal(r["mood", "mood"], 1)
-  res <- fake_dsem(); res$sd_ratio <- r
+test_that("standardised cross-lags come from mlts, and old results without them still read", {
+  res <- fake_dsem()
+  res$std_within <- data.frame(Type = "Fixed effect", Param = c("phi(1)_11", "phi(1)_12", "phi(1)_21", "phi(1)_22"),
+    Std.Est = c(.4, .25, .02, .3), SD = .02, `2.5%` = c(.36, .21, -.02, .26), `97.5%` = c(.44, .29, .06, .34), check.names = FALSE)
   s <- dsem_standardised(res)
-  # phi(1)_12: rumination (2) at t-1 -> mood (1) at t, scaled by SD(rumination) / SD(mood).
-  expect_equal(s$Estimate[s$Param == "phi(1)_12"], .2 * r[1, 2])
-  expect_equal(s$Lower[s$Param == "phi(1)_21"], -.04 * r[2, 1])
+  expect_equal(s$Param, c("phi(1)_12", "phi(1)_21"))                     # cross-lags only
+  expect_equal(s$Effect[1], "Cross-lag rumination \u2192 mood")
+  expect_equal(s$Upper[2], .06)
   expect_true(any(grepl("^Standardised cross-lagged", vapply(explain_dsem(res), `[[`, "", "title"))))
-  expect_null(dsem_standardised(fake_dsem()))           # results saved before the ratio existed
+  expect_null(dsem_standardised(fake_dsem()))
+})
+
+test_that("whole-number order columns get a grid of 1, and skipped days are counted", {
+  expect_equal(dsem_tinterval(c(1, 2, 4, NA)), 1)
+  expect_null(dsem_tinterval(c(1.5, 2.25)))
+  d <- data.frame(p = c("a", "a", "a", "b", "b"), day = c(1, 2, 5, 1, 2), y = 1:5)
+  expect_equal(dsem_skipped(d, "p", "day"), 2L)                          # days 3 and 4 for person a
+  r <- diary_readiness(d, "p", "day", "y")
+  expect_match(r$skipped$title, "^2 skipped values")
+  expect_match(r$icc$title, "ICC")
+  spec <- dsem_job_spec(d, "p", "day", "y", "means", "quick")
+  expect_equal(spec$tinterval, 1)
 })
