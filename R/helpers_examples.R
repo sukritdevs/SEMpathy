@@ -121,8 +121,8 @@ EXAMPLES <- c(EXAMPLES, list(
       "Fit the panel models and compare the RI-CLPM with the classic CLPM: which effect does the CLPM invent?",
       "Look at the same data as three networks."),
     truth = list(
-      .planted("Stress \u2192 sleep problems (within person)", .20, "Change over time", function(rv) .panel_beta(rv, "stress", "sleep")),
-      .planted("Sleep problems \u2192 stress (within person)", 0, "Change over time", function(rv) .panel_beta(rv, "sleep", "stress")))),
+      .planted("Stress \u2192 sleep problems (within person)", .20, "Longitudinal models", function(rv) .panel_beta(rv, "stress", "sleep")),
+      .planted("Sleep problems \u2192 stress (within person)", 0, "Longitudinal models", function(rv) .panel_beta(rv, "sleep", "stress")))),
   diary = list(
     title = "A 45-day mood diary",
     meta = "80 people, 45 days. DSEM",
@@ -135,9 +135,9 @@ EXAMPLES <- c(EXAMPLES, list(
       "Run a quick DSEM with \u201cUsual levels only\u201d first; it takes about a minute.",
       "Read the carry-over and spill-over, then check the sampler converged."),
     truth = list(
-      .planted("Carry-over of mood", .35, "Change over time", function(rv) .dsem_effect(rv, "Autoregression mood")),
-      .planted("Rumination \u2192 mood (spill-over)", .20, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag rumination \u2192 mood")),
-      .planted("Mood \u2192 rumination (spill-over)", 0, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag mood \u2192 rumination")))),
+      .planted("Carry-over of mood", .35, "Longitudinal models", function(rv) .dsem_effect(rv, "Autoregression mood")),
+      .planted("Rumination \u2192 mood (spill-over)", .20, "Longitudinal models", function(rv) .dsem_effect(rv, "Cross-lag rumination \u2192 mood")),
+      .planted("Mood \u2192 rumination (spill-over)", 0, "Longitudinal models", function(rv) .dsem_effect(rv, "Cross-lag mood \u2192 rumination")))),
   helpseeking = list(
     title = "Reaching out for support",
     meta = "100 people, 60 days. DSEM with random effects",
@@ -153,9 +153,9 @@ EXAMPLES <- c(EXAMPLES, list(
       "Then choose Custom and let only the carry-over of distress vary across people: how much do people differ in how long distress lingers?",
       "Try making every lagged effect random too. Do the chains still converge? Most of those effects barely differ between people."),
     truth = list(
-      .planted("Carry-over of distress", .40, "Change over time", function(rv) .dsem_effect(rv, "Autoregression distress")),
-      .planted("Reaching out \u2192 distress the next day", -.25, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag help_seeking \u2192 distress")),
-      .planted("Distress \u2192 reaching out the next day", .20, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag distress \u2192 help_seeking"))))
+      .planted("Carry-over of distress", .40, "Longitudinal models", function(rv) .dsem_effect(rv, "Autoregression distress")),
+      .planted("Reaching out \u2192 distress the next day", -.25, "Longitudinal models", function(rv) .dsem_effect(rv, "Cross-lag help_seeking \u2192 distress")),
+      .planted("Distress \u2192 reaching out the next day", .20, "Longitudinal models", function(rv) .dsem_effect(rv, "Cross-lag distress \u2192 help_seeking"))))
 ))
 
 example_path <- function(key) {

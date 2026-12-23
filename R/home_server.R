@@ -70,7 +70,7 @@ home_welcome_ui <- function() {
       h2("Workflow"),
       tags$ol(class = "sem-journey", lapply(c("tab_data", "tab_scales", "tab_cfa", "tab_sem", "tab_export"), function(page)
         tags$li(tags$strong(NAV_PAGES[[page]]$label), span(NAV_PAGES[[page]]$description)))),
-      p(class = "hint", "Measured the same people more than once? ", go_button("tab_longitudinal", "Change over time", "btn-link btn-sm"),
+      p(class = "hint", "Measured the same people more than once? ", go_button("tab_longitudinal", "Longitudinal models", "btn-link btn-sm"),
         " handles panel and diary data."),
       p(class = "hint sem-plain", "New to SEM? ", go_button("tab_learn", "Start with the glossary", "btn-link btn-sm")))
   )

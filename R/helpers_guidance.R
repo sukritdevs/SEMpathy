@@ -52,7 +52,7 @@ PAGE_GATES <- list(
     text = "Moderation asks whether one construct changes the effect of another. It builds on your joint CFA.",
     page = "tab_cfa", cta = "Go to CFA"),
   tab_longitudinal = list(title = "Bring in your data first",
-    text = "Change over time needs repeated measurements: a few waves per person, or many diary entries.",
+    text = "Longitudinal models need repeated measurements: a few waves per person, or many diary entries.",
     page = "tab_data", cta = "Go to Data"),
   tab_export = list(title = "Nothing to export yet",
     text = "Reports are assembled from the analyses you have run. Load a dataset to begin.",
@@ -102,7 +102,7 @@ next_step <- function(rv) {
     done <- flags$has_panel || flags$has_dsem
     if (done) return(step("tab_export", "Write it up", "Download a script that reproduces the model, and the results.", "Go to Report"))
     return(step("tab_longitudinal", if (identical(lon_shape, "diary")) "Model the ups and downs" else "Separate stable differences from change",
-      "Your data has repeated measurements, so the Change over time page is the place to start.", "Open Change over time"))
+      "Your data has repeated measurements, so the Longitudinal models page is the place to start.", "Open Longitudinal models"))
   }
   if (!flags$has_scales && !flags$has_cfa)
     return(step("tab_scales", "Say which items belong together",

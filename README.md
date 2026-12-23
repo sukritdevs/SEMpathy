@@ -21,9 +21,11 @@ source("install_dependencies.R")
 source("app.R")
 ```
 
-R 4.1 or newer is required## Workflow
+R 4.1 or newer is required.
 
-1. **Data.** Upload a CSV or Excel file, or start with one of three practice datasets. SEMpathy checks sample size, missing answers and how each column was read.
+## Workflow
+
+1. **Data.** Upload a CSV or Excel file, or start with one of six practice datasets. SEMpathy checks sample size, missing answers and how each column was read.
 2. **Scales.** Confirm which questions belong together, reverse negatively worded items, and check reliability.
 3. **Measurement (CFA).** Use the recommended estimator, fit each scale, then the joint model. Results come with a plain reading and the items to look at.
 4. **Structure (SEM).** Draw your hypotheses as paths, test mediation, and compare rival models or groups.
