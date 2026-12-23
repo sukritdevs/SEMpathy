@@ -11,9 +11,9 @@ NULL
 
 REFS <- list(
   rosseel = .ref("Rosseel, 2012", "Rosseel (2012). lavaan: An R package for structural equation modeling.",
-                 "10.18637/jss.v048.i02", "Start here"),
+                 "10.18637/jss.v048.i02", "Software and reporting"),
   appelbaum = .ref("Appelbaum et al., 2018", "Appelbaum et al. (2018). Journal article reporting standards for quantitative research in psychology.",
-                   "10.1037/amp0000191", "Start here"),
+                   "10.1037/amp0000191", "Software and reporting"),
   hu_bentler = .ref("Hu & Bentler, 1999", "Hu & Bentler (1999). Cutoff criteria for fit indexes in covariance structure analysis.",
                     "10.1080/10705519909540118", "Model fit"),
   marsh = .ref("Marsh, Hau, & Wen, 2004", "Marsh, Hau, & Wen (2004). In search of golden rules: Comment on approaches to setting cutoff values for fit indexes.",

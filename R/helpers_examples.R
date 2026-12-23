@@ -30,9 +30,8 @@ NULL
 EXAMPLES <- list(
   campus = list(
     title = "Support and wellbeing at university",
-    teaches = "The full journey: scales, CFA, paths and mediation",
+    meta = "420 students, 16 items. CFA, SEM, mediation",
     description = "420 students answered 16 questions from 1 (strongly disagree) to 5 (strongly agree). Does support raise wellbeing because it builds confidence?",
-    level = "Start here",
     file = "campus_wellbeing.csv",
     scales = c(SUP = "Support", EFF = "Efficacy", STR = "Stress", WEL = "Wellbeing"),
     labels = c(
@@ -55,9 +54,8 @@ EXAMPLES <- list(
       .planted("Stress \u2192 wellbeing", -.35, "SEM", function(rv) .std_path(rv$sem_fit, "STR1", "WEL1")))),
   motivation = list(
     title = "A questionnaire with something wrong",
-    teaches = "Diagnosing misfit without guessing",
+    meta = "400 people, 12 items. Finding misfit",
     description = "400 people answered a 12-item study motivation questionnaire meant to have three subscales. Two things are wrong with it. Can you find them?",
-    level = "Practise",
     file = "study_motivation.csv",
     scales = c(INT = "Interest", VAL = "Value", COS = "Cost"),
     labels = c(
@@ -78,9 +76,8 @@ EXAMPLES <- list(
       }))),
   workload = list(
     title = "When does workload wear people out?",
-    teaches = "Moderation, with continuous items",
+    meta = "500 employees, 9 slider items. Latent moderation",
     description = "500 employees rated workload, control over their work, and engagement on sliders. Does having control protect engagement when workload is high?",
-    level = "Go further",
     file = "workload_engagement.csv",
     scales = c(LOAD = "Workload", CTRL = "Control", ENG = "Engagement"),
     labels = c(
@@ -113,9 +110,9 @@ EXAMPLES <- list(
 EXAMPLES <- c(EXAMPLES, list(
   panel = list(
     title = "Stress and sleep over two years",
-    teaches = "Panel data: what the classic cross-lagged model gets wrong",
+    meta = "450 people, 4 waves. RI-CLPM, CLPM, panel networks",
     description = "450 people reported stress and sleep problems every six months, four times. Does stress lead to poor sleep, or the other way round?",
-    level = "Over time", track = "longitudinal",
+    track = "longitudinal",
     file = "stress_sleep_panel.csv",
     labels = c(stress_t1 = "Stress, wave 1", stress_t2 = "Stress, wave 2", stress_t3 = "Stress, wave 3", stress_t4 = "Stress, wave 4",
                sleep_t1 = "Sleep problems, wave 1", sleep_t2 = "Sleep problems, wave 2", sleep_t3 = "Sleep problems, wave 3", sleep_t4 = "Sleep problems, wave 4"),
@@ -128,9 +125,9 @@ EXAMPLES <- c(EXAMPLES, list(
       .planted("Sleep problems \u2192 stress (within person)", 0, "Change over time", function(rv) .panel_beta(rv, "sleep", "stress")))),
   diary = list(
     title = "A 45-day mood diary",
-    teaches = "Diary data: dynamic SEM",
+    meta = "80 people, 45 days. DSEM",
     description = "80 people rated their mood and how much they ruminated every evening for 45 days, missing some days. Does rumination today make tomorrow's mood worse?",
-    level = "Over time", track = "longitudinal",
+    track = "longitudinal",
     file = "mood_diary.csv",
     labels = c(person = "Person", day = "Day", mood = "Negative mood", rumination = "Rumination"),
     try_this = c(
@@ -140,7 +137,25 @@ EXAMPLES <- c(EXAMPLES, list(
     truth = list(
       .planted("Carry-over of mood", .35, "Change over time", function(rv) .dsem_effect(rv, "Autoregression mood")),
       .planted("Rumination \u2192 mood (spill-over)", .20, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag rumination \u2192 mood")),
-      .planted("Mood \u2192 rumination (spill-over)", 0, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag mood \u2192 rumination"))))
+      .planted("Mood \u2192 rumination (spill-over)", 0, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag mood \u2192 rumination")))),
+  helpseeking = list(
+    title = "Reaching out for support",
+    meta = "100 people, 60 days. DSEM with random effects",
+    description = "100 people rated their distress and how much they reached out to someone for support every evening for 60 days, and answered a neuroticism questionnaire once. People who reach out more are more distressed. Does reaching out make tomorrow worse, or better?",
+    track = "longitudinal",
+    file = "helpseeking_diary.csv",
+    labels = c(person = "Person", day = "Day", distress = "Distress", help_seeking = "Reaching out for support",
+               neuroticism = "Neuroticism (measured once)"),
+    try_this = c(
+      "Check that person, day, distress and reaching out were recognised. Neuroticism was measured once, so leave it out of the daily measures.",
+      "Run a quick DSEM with random intercepts and read the spill-over from reaching out to the next day's distress.",
+      "Compare it with the person means: people who reach out more are more distressed overall. Why do the two answers differ?",
+      "Then choose Custom and let only the carry-over of distress vary across people: how much do people differ in how long distress lingers?",
+      "Try making every lagged effect random too. Do the chains still converge? Most of those effects barely differ between people."),
+    truth = list(
+      .planted("Carry-over of distress", .40, "Change over time", function(rv) .dsem_effect(rv, "Autoregression distress")),
+      .planted("Reaching out \u2192 distress the next day", -.25, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag help_seeking \u2192 distress")),
+      .planted("Distress \u2192 reaching out the next day", .20, "Change over time", function(rv) .dsem_effect(rv, "Cross-lag distress \u2192 help_seeking"))))
 ))
 
 example_path <- function(key) {

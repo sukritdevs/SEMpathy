@@ -64,7 +64,6 @@ example_button <- function(key) {
   example <- EXAMPLES[[key]]
   tags$button(type = "button", class = "sem-example",
     onclick = sprintf("SEMpathy.loadExample('%s')", key),
-    span(class = "sem-example-level", example$level),
     tags$strong(example$title),
-    span(class = "sem-example-teaches", example$teaches))
+    span(class = "sem-example-meta", example$meta))
 }

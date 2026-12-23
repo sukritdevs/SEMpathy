@@ -20,6 +20,8 @@ test_that("each practice dataset is recognised as what it is", {
   expect_equal(detect_data_shape(panel())$shape, "panel")
   diary <- detect_data_shape(load_example("diary")$df)
   expect_equal(c(diary$shape, diary$id, diary$time), c("diary", "person", "day"))
+  help <- detect_data_shape(load_example("helpseeking")$df)
+  expect_equal(c(help$shape, help$id, help$time), c("diary", "person", "day"))
   for (key in c("campus", "motivation", "workload")) expect_equal(detect_data_shape(load_example(key)$df)$shape, "cross_sectional", info = key)
 })
 
