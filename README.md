@@ -77,3 +77,22 @@ The same page can download SEM/CFA result bundles, a runnable R replication scri
 ## Deploy to shinyapps.io
 
 Install and configure `rsconnect`, then deploy this folder with `rsconnect::deployApp()`. The package metadata lists the runtime dependencies, and the root `app.R` loads the golem-structured package before starting the app.
+
+## Browser version (lite)
+
+A copy of SEMpathy that runs entirely in the web browser through WebAssembly (shinylive), with nothing to install. Data never leaves the computer. It is marked LITE, and what it cannot do is crossed out with a short explanation and a link to this full version:
+
+- **No DSEM.** The mlts/Stan sampler does not run in the browser, and the run needs a separate R process. Panel models (RI-CLPM, CLPM, panel networks) work.
+- **No Word (.docx) report.** The officer package does not finish inside the browser yet; the Method and Results text, the script and the tables still download.
+- **One processor core**, so bootstrapped mediation and other resampling are slower.
+- **Saved projects last until the tab is closed.** Download a `.sempathy` file to keep one.
+- The first visit downloads about 190 MB of R and packages; later visits load them from the browser's storage.
+
+Build it from the repository root:
+
+```
+Rscript dev/export_lite.R ../sempathy-lite-site     # build, export and add the loading screen
+python -m http.server 8000 -d ../sempathy-lite-site  # try it locally
+```
+
+`dev/build_lite.R` copies the app and patches the copy for the browser (the source in `R/` is not changed); `dev/lite/` holds the banner, the crossed-out options and the loading screen.

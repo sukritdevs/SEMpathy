@@ -1,0 +1,59 @@
+/* Browser-version ("lite") additions for SEMpathy. Loaded only by the lite build.
+   Colours from the app's own tokens: slate for the tag and buttons, the latent-violet
+   accent for "Full version only" (rust stays reserved for warnings). */
+#lite-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .8rem;
+  padding: .4rem 1rem; font-size: .85rem; line-height: 1.3;
+  background: #eef1f5; color: #1A1F2B; border-bottom: 1px solid var(--sem-line, #d9dde4);
+}
+#lite-bar .lite-spacer { flex: 1 1 auto; }
+.lite-pill {
+  background: var(--sem-brand, #33526B); color: #fff; border-radius: 99px;
+  padding: .05rem .55rem; font-weight: 600; font-size: .75rem; letter-spacing: .06em;
+  font-family: var(--sem-font-body, "Public Sans", system-ui, sans-serif);
+}
+/* on the dark sidebar: light tag, slate text */
+.lite-pill-nav { margin-left: .45rem; font-size: .75rem; padding: .05rem .45rem; vertical-align: middle; background: #e8edf3; color: #23384a; }
+.lite-link {
+  background: none; border: 0; padding: 0; font: inherit; color: inherit;
+  text-decoration: underline; cursor: pointer;
+}
+.lite-cta {
+  display: inline-block; background: var(--sem-brand, #33526B); color: #fff !important;
+  border-radius: .4rem; padding: .28rem .75rem; font-weight: 600; text-decoration: none;
+}
+.lite-cta:hover { filter: brightness(1.12); }
+.lite-btn-quiet {
+  background: none; border: 1px solid currentColor; color: inherit; opacity: .8;
+  border-radius: .4rem; padding: .26rem .75rem; font: inherit; cursor: pointer;
+}
+
+/* crossed-out options */
+.lite-locked { cursor: not-allowed !important; }
+.lite-strike { text-decoration: line-through; opacity: .55; }
+.lite-badge {
+  display: inline-block; margin-left: .5rem; padding: 0 .5rem; border-radius: 99px;
+  border: 1px solid #b7add6; color: #4f4380; background: #f1eefa;
+  font-size: .75rem; font-weight: 600; text-decoration: none; vertical-align: middle; white-space: nowrap;
+  font-family: var(--sem-font-body, "Public Sans", system-ui, sans-serif);
+}
+.lite-locked-card .lite-badge-card { display: block; width: fit-content; margin: .2rem 0 .1rem; }
+
+/* dialog */
+.lite-backdrop {
+  position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center;
+  padding: 1rem; background: rgba(26, 31, 43, .5);
+}
+.lite-dialog {
+  max-width: 34rem; width: 100%; max-height: 90vh; overflow: auto; padding: 1.25rem 1.4rem;
+  border-radius: .75rem; background: #fff; color: #1A1F2B;
+  box-shadow: var(--sem-shadow-float, 0 18px 50px rgba(0, 0, 0, .3));
+}
+.lite-dialog h2 { font-size: 1.25rem; margin: 0 0 .7rem; }
+.lite-dialog p { margin: 0 0 .7rem; }
+.lite-label { font-weight: 600; margin-bottom: .2rem !important; }
+.lite-list { margin: 0 0 .7rem; padding-left: 1.2rem; }
+.lite-small { font-size: .82rem; opacity: .8; }
+.lite-actions { display: flex; justify-content: flex-end; align-items: center; gap: .6rem; margin-top: .4rem; }
+/* inside a stacked option (radio with a description), keep the tag to its own width */
+.sem-option .lite-badge { align-self: flex-start; width: fit-content; margin: .1rem 0 .15rem; }

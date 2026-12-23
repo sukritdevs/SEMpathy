@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SEMpathy lite</title>
+    <script>
+      // Tell the service worker a new page load is starting, so its byte counter restarts.
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.ready.then(function (r) {
+          if (r.active) r.active.postMessage({ type: "sempathy-reset" });
+        });
+      }
+    </script>
+    <script src="./shinylive/load-shinylive-sw.js" type="module"></script>
+    <script type="module">
+      import { runExportedApp } from "./shinylive/shinylive.js";
+      runExportedApp({
+        id: "root",
+        appEngine: "r",
+        relPath: "",
+      });
+    </script>
+    <link rel="stylesheet" href="./shinylive/style-resets.css" />
+    <link rel="stylesheet" href="./shinylive/shinylive.css" />
+    <style>
+      #cl-loader {
+        position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+        padding: 1rem; background: #f3f4f7; color: #232a3d; transition: opacity .4s ease;
+        font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+      }
+      #cl-loader.cl-done { opacity: 0; pointer-events: none; }
+      .cl-card {
+        width: 100%; max-width: 30rem; background: #fff; border-radius: 14px; padding: 1.8rem 1.9rem;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, .10);
+      }
+      .cl-brand { font-family: Georgia, "Times New Roman", serif; font-size: 1.5rem; font-weight: 700; color: #33526B; }
+      .cl-brand span {
+        font-family: inherit; font-size: .75rem; vertical-align: middle; margin-left: .4rem; padding: .08rem .5rem;
+        border-radius: 99px; background: #33526B; color: #fff; letter-spacing: .05em;
+      }
+      .cl-card h1 { font-size: 1.05rem; margin: 1.1rem 0 .4rem; }
+      .cl-card p { margin: 0 0 .8rem; font-size: .9rem; line-height: 1.45; color: #4a5268; }
+      .cl-bar { height: 12px; border-radius: 99px; background: #e3e7f1; overflow: hidden; position: relative; }
+      .cl-fill { height: 100%; width: 0; border-radius: 99px; background: #33526B; transition: width .25s ease; }
+      .cl-bar.cl-wait .cl-fill {
+        width: 35%; position: absolute; animation: cl-slide 1.3s ease-in-out infinite;
+      }
+      @keyframes cl-slide { 0% { left: -35%; } 100% { left: 100%; } }
+      .cl-status { margin: .5rem 0 1rem; font-size: .85rem; color: #232a3d; font-variant-numeric: tabular-nums; }
+      .cl-full { margin: 1.1rem 0 0 !important; padding-top: .9rem; border-top: 1px solid #e6e9f1; font-size: .85rem !important; }
+      .cl-full a { color: #33526B; font-weight: 600; }
+      @media (prefers-reduced-motion: reduce) { .cl-bar.cl-wait .cl-fill { animation: none; left: 0; width: 100%; opacity: .4; } }
+    </style>
+  </head>
+  <body>
+    <div style="height: 100vh; width: 100vw" id="root"></div>
+
+    <div id="cl-loader" role="status" aria-live="polite">
+      <div class="cl-card">
+        <div class="cl-brand">SEMpathy<span>LITE</span></div>
+        <h1>Getting SEMpathy ready</h1>
+        <p>This is a one-time download. After that, everything runs on your own computer, so your data never leaves it. Later visits are much faster.</p>
+        <div class="cl-bar cl-wait" id="cl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Download progress">
+          <div class="cl-fill" id="cl-fill"></div>
+        </div>
+        <div class="cl-status" id="cl-status">Preparing…</div>
+        <p class="cl-full">Rather not wait? The full version is <strong>free</strong> and runs on your own computer. <a href="__FULL_URL__" target="_blank" rel="noopener">Get the full version</a></p>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var TOTAL = __TOTAL_BYTES__;
+        var loader = document.getElementById("cl-loader");
+        var bar = document.getElementById("cl-bar");
+        var fill = document.getElementById("cl-fill");
+        var status = document.getElementById("cl-status");
+        var finished = false;
+
+        function mb(n) { return (n / 1048576).toFixed(0); }
+        function finish() {
+          if (finished) return;
+          finished = true;
+          loader.classList.add("cl-done");
+          // Ask the browser to keep the saved files, so it does not clear them when disk space runs low.
+          try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+          setTimeout(function () { loader.style.display = "none"; }, 500);
+        }
+        var lastLoaded = 0, lastChange = Date.now();
+        var started = false;
+        function startingUp() {
+          started = true;
+          bar.classList.add("cl-wait");
+          status.textContent = "Download finished. Starting up the statistics engine (about a minute)…";
+        }
+        // If the count stops near the end, the download is done even if the estimate was a bit off.
+        setInterval(function () {
+          if (!finished && lastLoaded / TOTAL >= 0.9 && Date.now() - lastChange > 4000) startingUp();
+        }, 1000);
+        function render(loaded, stored) {
+          if (finished || started) return;
+          if (loaded !== lastLoaded) { lastLoaded = loaded; lastChange = Date.now(); }
+          var pct = Math.min(100, Math.round((loaded / TOTAL) * 100));
+          if (loaded <= 0) return;
+          if (pct < 99) {
+            bar.classList.remove("cl-wait");
+            fill.style.width = pct + "%";
+            bar.setAttribute("aria-valuenow", String(pct));
+            // almost everything coming from this device: say so instead of "downloading"
+            var local = stored >= 0.9 * loaded;
+            status.textContent = (local ? "Loading from this device (saved on your last visit) " : "Downloading ") +
+              mb(loaded) + " of about " + mb(TOTAL) + " MB (" + pct + "%)";
+          } else {
+            startingUp();
+          }
+        }
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.addEventListener("message", function (e) {
+            if (e.data && e.data.type === "sempathy-dl") render(e.data.loaded, e.data.stored || 0);
+          });
+        }
+        window.addEventListener("message", function (e) {
+          if (e.data && e.data.type === "sempathy-ready") finish();
+        });
+        // Safety net: never leave the loading screen up forever.
+        setTimeout(finish, 20 * 60 * 1000);
+      })();
+    </script>
+  </body>
+</html>
