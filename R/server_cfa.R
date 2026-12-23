@@ -645,7 +645,9 @@ server_cfa <- function(id, rv) {
 
   # Helper: build invariance DTs with yellow for failed/problematic rows
   render_cfa_inv_fit_dt <- function(fit_tbl) {
-    dt <- datatable(fit_tbl, options = list(dom = "t", pageLength = 6), rownames = FALSE)
+    fit_tbl <- inv_display_table(fit_tbl)
+    dt <- datatable(fit_tbl, options = list(dom = "t", pageLength = 6, ordering = FALSE,
+                    columnDefs = list(list(className = "dt-right", targets = 1:7))), rownames = FALSE)
     if ("Status" %in% names(fit_tbl)) {
       dt <- formatStyle(dt, "Status",
         backgroundColor = styleEqual(c("FAILED"), c("#fff3cd")),
@@ -654,7 +656,8 @@ server_cfa <- function(id, rv) {
     dt
   }
   render_cfa_inv_diff_dt <- function(diff_tbl) {
-    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4, scrollX = TRUE),
+    diff_tbl <- inv_display_table(diff_tbl)
+    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4, scrollX = TRUE, ordering = FALSE),
                     rownames = FALSE)
     color_verdict_col <- function(dt, col) {
       if (!col %in% names(diff_tbl)) return(dt)
@@ -825,7 +828,7 @@ server_cfa <- function(id, rv) {
     decisions <- rv$invariance_result$inv_level_decisions
     req(decisions)
     rejected <- names(decisions)[vapply(decisions, function(d) identical(d$status, "rejected"), NA)]
-    req(length(rejected))
+    req(length(rejected) > 0)
     rejected[1]
   })
   partial_candidates <- reactive({

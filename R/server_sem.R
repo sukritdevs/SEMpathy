@@ -562,7 +562,9 @@ server_sem <- function(id, rv) {
   # keeps its own copies rather than reaching across module boundaries for them.
 
   render_sem_inv_fit_dt <- function(fit_tbl) {
-    dt <- datatable(fit_tbl, options = list(dom = "t", pageLength = 6), rownames = FALSE)
+    fit_tbl <- inv_display_table(fit_tbl)
+    dt <- datatable(fit_tbl, options = list(dom = "t", pageLength = 6, ordering = FALSE,
+                    columnDefs = list(list(className = "dt-right", targets = 1:7))), rownames = FALSE)
     if ("Status" %in% names(fit_tbl)) {
       dt <- formatStyle(dt, "Status",
         backgroundColor = styleEqual(c("FAILED"), c("#fff3cd")),
@@ -571,7 +573,8 @@ server_sem <- function(id, rv) {
     dt
   }
   render_sem_inv_diff_dt <- function(diff_tbl) {
-    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4, scrollX = TRUE),
+    diff_tbl <- inv_display_table(diff_tbl)
+    dt <- datatable(diff_tbl, options = list(dom = "t", pageLength = 4, scrollX = TRUE, ordering = FALSE),
                     rownames = FALSE)
     color_verdict_col <- function(dt, col) {
       if (!col %in% names(diff_tbl)) return(dt)
@@ -786,22 +789,20 @@ server_sem <- function(id, rv) {
 
     lrt_ui <- if (!is.null(sc$lrt)) {
       lrt_df <- as.data.frame(sc$lrt)
-      p_val2 <- tryCatch(lrt_df[["Pr(>Chisq)"]][2], error = function(e) NA)
+      chi <- lrt_df[["Chisq diff"]][2]; ddf <- lrt_df[["Df diff"]][2]; p_val2 <- lrt_df[["Pr(>Chisq)"]][2]
       tagList(
-        h6("LRT: metric model vs. structurally constrained model"),
-        tableOutput(session$ns("sem_struct_compare_lrt_table")),
-        if (!is.na(p_val2) && p_val2 < .05)
-          div(class = "alert alert-warning",
-              "Significant difference (p < .05): structural paths differ across groups — the grouping variable acts as a moderator.")
-        else
-          div(class = "alert alert-success",
-              "No significant difference: structural paths do not significantly differ across groups.")
-      )
-    } else p("LRT could not be computed.")
+        h6("All paths at once"),
+        finding_list(list(finding(if (isTRUE(p_val2 < .05)) "ok" else "info",
+          sprintf("%s: \u0394\u03c7\u00b2(%d) = %s, %s",
+                  if (isTRUE(p_val2 < .05)) "The structural paths differ across groups" else "The structural paths do not differ clearly across groups",
+                  as.integer(ddf), num(chi, 2), pval(p_val2)),
+          "Model with every path equal across groups against the model with paths free (loadings equal in both).",
+          plain = if (isTRUE(p_val2 < .05)) "At least one relation is stronger or weaker in some groups: the grouping variable moderates it." else NULL))))
+    } else p("The likelihood-ratio test could not be computed.")
 
     params_ui <- if (!is.null(sc$params)) {
       tagList(
-        h6("Group-specific structural path coefficients (standardised):"),
+        h6("Paths in each group"),
         DTOutput(session$ns("sem_struct_compare_params_dt"))
       )
     } else NULL
@@ -847,18 +848,18 @@ server_sem <- function(id, rv) {
     datatable(tab, options = list(dom = "t", ordering = FALSE, columnDefs = list(list(className = "dt-right", targets = 2:6))), rownames = FALSE)
   })
 
-  output$sem_struct_compare_lrt_table <- renderTable({
-    sc <- rv$invariance_result$structural_comparison
-    req(!is.null(sc), !is.null(sc$lrt))
-    as.data.frame(sc$lrt)
-  }, rownames = TRUE)
-
   output$sem_struct_compare_params_dt <- renderDT({
     sc <- rv$invariance_result$structural_comparison
     req(!is.null(sc), !is.null(sc$params))
-    params <- sc$params[sc$params$op == "~", ]
-    params <- apa_format_table(params)
-    datatable(params, options = list(dom = "t", pageLength = 20), rownames = FALSE)
+    pe <- sc$params[sc$params$op == "~", ]
+    groups <- lavaan::lavInspect(sc$fit_free, "group.label")
+    tab <- data.frame(Group = groups[pe$group], Path = sprintf("%s \u2192 %s", pe$rhs, pe$lhs),
+                      b = num(pe$est, 3), SE = num(pe$se, 3), z = num(pe$z, 2), p = vapply(pe$pvalue, apa_p, ""),
+                      `95% CI` = sprintf("[%s, %s]", num(pe$ci.lower, 2), num(pe$ci.upper, 2)),
+                      check.names = FALSE)
+    tab[["\u03b2"]] <- num(pe$std.all, 2)
+    datatable(tab, options = list(dom = "t", ordering = FALSE, pageLength = 100,
+              columnDefs = list(list(className = "dt-right", targets = 2:7))), rownames = FALSE)
   })
 
   })

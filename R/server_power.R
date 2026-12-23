@@ -19,7 +19,7 @@ server_power <- function(id, rv) {
     out
   })
   output$rmsea_df_from_model_ui <- renderUI({
-    m <- fitted_models(); req(length(m))
+    m <- fitted_models(); req(length(m) > 0)
     df <- vapply(m, function(x) as.numeric(lavaan::fitMeasures(x$fit, "df")), 0)
     p(class = "hint", "Your fitted models: ", paste(sprintf("%s, df = %d", vapply(m, `[[`, "", "label"), as.integer(df)), collapse = "; "), ".")
   })
@@ -57,8 +57,9 @@ server_power <- function(id, rv) {
   # ── Paths and effects ──
   output$pop_source_ui <- renderUI({
     m <- fitted_models()
-    selectInput(session$ns("pop_source"), "Start from", c("The example below" = "example",
-      stats::setNames(names(m), vapply(m, `[[`, "", "label"))), "example")
+    choices <- c("The example below" = "example")
+    if (length(m)) choices <- c(choices, stats::setNames(names(m), vapply(m, `[[`, "", "label")))
+    selectInput(session$ns("pop_source"), "Start from", choices, "example")
   })
   observeEvent(input$pop_source, {
     src <- input$pop_source
@@ -103,7 +104,7 @@ server_power <- function(id, rv) {
     } else {
       bad <- ids[grepl(":=", ids, fixed = TRUE)]
       if (length(bad)) showNotification("Defined effects (such as indirect effects) need the Monte Carlo method; they are left out here.", type = "warning")
-      ids <- setdiff(ids, bad); req(length(ids))
+      ids <- setdiff(ids, bad); req(length(ids) > 0)
       n <- if (identical(input$param_find, "power")) as.integer(input$param_n) else NULL
       rows <- tryCatch(withProgress(message = "Calculating", value = .3,
         lapply(ids, function(id) power_parameter(pop, id, a, target, n))),
@@ -160,7 +161,8 @@ power_curve_plot <- function(series, target = .80, mark = NA) {
   colours <- rep(c("#33526B", "#A65A34", "#6F5F9E", "#5E8A6A", "#8A7A3D"), length.out = length(series))
   rng <- range(unlist(lapply(series, `[[`, "n")))
   graphics::par(mar = c(4, 4.2, 1, 1), family = "sans", cex.axis = .9)
-  graphics::plot(NA, xlim = rng, ylim = c(0, 1), xlab = "Sample size (N)", ylab = "Power", bty = "l", las = 1)
+  graphics::plot(NA, xlim = rng, ylim = c(0, 1), xlab = "Sample size (N)", ylab = "Power", bty = "l", las = 1, yaxt = "n")
+  graphics::axis(2, at = seq(0, 1, .2), labels = c("0", ".2", ".4", ".6", ".8", "1"), las = 1)   # no leading zero (APA)
   graphics::abline(h = target, lty = 2, col = "#8A8F99")
   if (!is.na(mark)) graphics::abline(v = mark, lty = 3, col = "#8A8F99")
   for (i in seq_along(series)) graphics::lines(series[[i]]$n, series[[i]]$power, col = colours[i], lwd = 2, type = if (nrow(series[[i]]) < 20) "b" else "l", pch = 19)

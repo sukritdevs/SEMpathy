@@ -93,8 +93,10 @@ explain_efa <- function(res, k) {
   a <- efa_assignment(res)
   out <- list(finding("info", sprintf("Number of factors: parallel analysis suggests %s, the MAP test %s",
       if (is.na(k$parallel)) "none" else k$parallel, if (is.na(k$map)) "none" else k$map),
-    sprintf("%s eigenvalues are above 1, but that rule tends to suggest too many factors. %s factor%s extracted.",
-            k$kaiser, res$nfactors, if (res$nfactors == 1) " was" else "s were"),
+    sprintf("%s eigenvalue%s above 1%s. %s factor%s extracted.",
+            k$kaiser, if (k$kaiser == 1) " is" else "s are",
+            if (isTRUE(k$kaiser > suppressWarnings(max(k$parallel, k$map, na.rm = TRUE)))) " (that rule tends to suggest too many factors)" else "",
+            res$nfactors, if (res$nfactors == 1) " was" else "s were"),
     refs = c("horn_1965", "velicer_1976"),
     plain = "Parallel analysis keeps factors that explain more than factors from random data would."))
   if (!is.na(res$rmsea[1])) out$fit <- finding(if (res$rmsea[1] <= .08) "ok" else "info",

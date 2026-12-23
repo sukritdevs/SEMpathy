@@ -2279,7 +2279,7 @@ generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
 apa_p <- function(p) {
   if (is.na(p)) return("—")
   if (p < .001) return("< .001")
-  sprintf(".%s", sub("^0\\.", "", sprintf("%.3f", p)))
+  num0(p, 3)   # 1.000 when p rounds to 1
 }
 
 apa_format_table <- function(df) {
@@ -2558,6 +2558,18 @@ run_invariance_tests <- function(model, df, group_var, ordinal_cols, estimator,
        group_var = group_var, model = model, type = type, categorical = is_categorical)
 }
 
+# Invariance tables as shown on screen: fit indices without a leading zero, chi-square to two decimals
+# (APA 7). The stored tables stay numeric for the exports.
+inv_display_table <- function(tbl) {
+  for (col in intersect(c("CFI", "TLI", "RMSEA", "SRMR", "\u0394CFI", "\u0394RMSEA"), names(tbl)))
+    if (is.numeric(tbl[[col]])) tbl[[col]] <- num0(tbl[[col]], 3)
+  for (col in intersect(c("ChiSq", "\u0394\u03c7\u00b2"), names(tbl)))
+    if (is.numeric(tbl[[col]])) tbl[[col]] <- num(tbl[[col]], 2)
+  names(tbl)[names(tbl) == "ChiSq"] <- "\u03c7\u00b2"
+  if ("Error" %in% names(tbl) && all(!nzchar(tbl$Error %||% ""))) tbl$Error <- NULL
+  tbl
+}
+
 summarise_invariance <- function(inv_fits) {
   fits_named <- list(Configural = inv_fits$config, Metric = inv_fits$metric,
                      Scalar = inv_fits$scalar, Strict = inv_fits$strict)
@@ -2629,17 +2641,17 @@ summarise_invariance <- function(inv_fits) {
     } else { dchisq <- NA_real_; ddf <- NA_integer_; p_val <- NA_real_ }
 
     chi_verdict  <- if (is.na(p_val))  "—"
-                    else if (p_val < .05) sprintf("FAIL p=%s (N-sensitive)", apa_p(p_val))
-                    else sprintf("PASS p=%s", apa_p(p_val))
+                    else if (p_val < .05) sprintf("FAIL p = %s (N-sensitive)", apa_p(p_val))
+                    else sprintf("PASS p = %s", apa_p(p_val))
     # ΔCFI: reject if CFI drops by more than .01 (Cheung & Rensvold 2002). A rise is
     # not evidence against invariance.
     cfi_verdict  <- if (is.na(dcfi))   "—"
-                    else if (dcfi < -.01) sprintf("FAIL ΔCFI=%.3f (below −.01)", dcfi)
-                    else sprintf("PASS ΔCFI=%.3f (not below −.01)", dcfi)
+                    else if (dcfi < -.01) sprintf("FAIL ΔCFI = %s (below −.01)", num0(dcfi, 3))
+                    else sprintf("PASS ΔCFI = %s (not below −.01)", num0(dcfi, 3))
     # ΔRMSEA: reject if ΔRMSEA > .015 (Chen 2007)
     rmsea_verdict <- if (is.na(drmsea)) "—"
-                     else if (drmsea > .015) sprintf("FAIL ΔRMSEA=%.3f (>.015)", drmsea)
-                     else sprintf("PASS ΔRMSEA=%.3f (≤.015)", drmsea)
+                     else if (drmsea > .015) sprintf("FAIL ΔRMSEA = %s (>.015)", num0(drmsea, 3))
+                     else sprintf("PASS ΔRMSEA = %s (≤.015)", num0(drmsea, 3))
 
     cfi_fail   <- !is.na(dcfi)   && dcfi        < -.01
     rmsea_fail <- !is.na(drmsea) && drmsea      > .015
@@ -2706,12 +2718,12 @@ interpret_invariance <- function(diff_table) {
     reason_parts <- character(0)
     if (!is.na(dcfi))
       reason_parts <- c(reason_parts,
-        if (cfi_fail) sprintf("ΔCFI = %.3f (−.01 threshold) → REJECT", dcfi)
-        else          sprintf("ΔCFI = %.3f (−.01 threshold) → PASS",   dcfi))
+        if (cfi_fail) sprintf("ΔCFI = %s (−.01 threshold) → REJECT", num0(dcfi, 3))
+        else          sprintf("ΔCFI = %s (−.01 threshold) → PASS",   num0(dcfi, 3)))
     if (!is.na(drmsea))
       reason_parts <- c(reason_parts,
-        if (rmsea_fail) sprintf("ΔRMSEA = %.3f (.015 threshold) → REJECT", drmsea)
-        else            sprintf("ΔRMSEA = %.3f (.015 threshold) → PASS",   drmsea))
+        if (rmsea_fail) sprintf("ΔRMSEA = %s (.015 threshold) → REJECT", num0(drmsea, 3))
+        else            sprintf("ΔRMSEA = %s (.015 threshold) → PASS",   num0(drmsea, 3)))
 
     p_col <- if ("p(Δχ²)" %in% names(row)) row[["p(Δχ²)"]] else row[["p_dChiSq"]]
     p_text <- trimws(p_col %||% "")

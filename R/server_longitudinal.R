@@ -488,7 +488,7 @@ server_longitudinal <- function(id, rv) {
     req(rv$dsem_result$trace)
     e <- rbind(dsem_effects(rv$dsem_result), dsem_effects(rv$dsem_result, correlations = TRUE))
     params <- intersect(e$Param, dimnames(rv$dsem_result$trace)[[3]])
-    req(length(params))
+    req(length(params) > 0)
     first <- e$Param[e$Type %in% c("phi_auto", "phi_cross")][1] %||% params[1]
     selectInput(session$ns("dsem_trace_param"), "Parameter", choices = stats::setNames(params, e$Effect[match(params, e$Param)]),
                 selected = isolate(input$dsem_trace_param) %||% first, width = "100%")

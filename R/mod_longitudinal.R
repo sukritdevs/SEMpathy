@@ -5,7 +5,7 @@ longitudinalUI <- function(id) {
   ns <- NS(id)
   tagList(
     step_intro("LONGITUDINAL", "Longitudinal models",
-      "Panel data: RI-CLPM against the CLPM, and the panel GVAR. Intensive longitudinal data: DSEM (multilevel VAR with latent centring)."),
+      "Panel data: RI-CLPM against the CLPM, latent growth curves and the panel GVAR. Intensive longitudinal data: DSEM (multilevel VAR with latent centring)."),
     tabsetPanel(id = ns("lon_tabs"), type = "pills",
 
       tabPanel("1. Your data", value = "lon_setup",

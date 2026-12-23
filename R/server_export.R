@@ -51,7 +51,7 @@ server_export <- function(id, rv) {
   }
   output$methods_ui <- renderUI({
     sections <- methods_now()
-    req(length(sections))
+    req(length(sections) > 0)
     results <- results_now()
     tagList(h2(class = "sem-methods-part", "Method"), methods_html(sections),
             if (length(results)) tagList(h2(class = "sem-methods-part", "Results"), methods_html(results)),

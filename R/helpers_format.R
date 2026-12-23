@@ -9,14 +9,14 @@ NULL
 num0 <- function(x, digits = 3) {
   if (length(x) != 1) return(vapply(x, num0, "", digits = digits))
   if (is.null(x) || is.na(x)) return("\u2014")
-  s <- formatC(x, format = "f", digits = digits)
+  s <- formatC(round(x, digits) + 0, format = "f", digits = digits)   # + 0 turns -0 into 0
   s <- sub("^(-?)0\\.", "\\1.", s)
   sub("^-", "\u2212", s)
 }
 num <- function(x, digits = 2) {
   if (length(x) != 1) return(vapply(x, num, "", digits = digits))
   if (is.null(x) || is.na(x)) return("\u2014")
-  sub("^-", "\u2212", formatC(x, format = "f", digits = digits, big.mark = ","))
+  sub("^-", "\u2212", formatC(round(x, digits) + 0, format = "f", digits = digits, big.mark = ","))
 }
 # "p < .001", "p = .042"
 pval <- function(p) {

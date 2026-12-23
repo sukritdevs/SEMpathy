@@ -992,7 +992,10 @@ server_scales <- function(id, rv) {
     old <- rv$latent_vars %||% list()
     nm <- vapply(names(sc), function(f) {
       overlap <- vapply(old, function(items) length(intersect(items, sc[[f]])), 0)
-      if (length(overlap) && max(overlap) >= length(sc[[f]]) / 2) names(old)[which.max(overlap)] else paste0("Factor", sub("^F", "", f))
+      if (length(overlap) && max(overlap) >= length(sc[[f]]) / 2) return(names(old)[which.max(overlap)])
+      # Items named like SUP1, SUP2 ... give the factor their shared stem.
+      stem <- unique(sub("_?[0-9]+[A-Za-z]?$", "", sc[[f]]))
+      if (length(stem) == 1 && nzchar(stem) && !identical(stem, sc[[f]][1])) lavaan_safe_name(stem) else paste0("Factor", sub("^F", "", f))
     }, "")
     stats::setNames(sc, make.unique(nm, sep = "_"))
   })
@@ -1000,7 +1003,8 @@ server_scales <- function(id, rv) {
     sc <- efa_named_scales()
     if (!length(sc)) return(p(class = "hint", "No factor has two or more items that load on it alone, so there is nothing to turn into scales."))
     tagList(p(class = "hint", "Scales from the items that load on one factor only (salient, no cross-loading). Items left out stay in the data."),
-      tags$ul(class = "sem-path-readback", lapply(names(sc), function(n) tags$li(tags$b(n), ": ", paste(display_variable_labels(sc[[n]], rv$variable_labels), collapse = ", ")))))
+      tags$ul(class = "sem-path-readback", lapply(names(sc), function(n) tags$li(HTML(sprintf("<b>%s</b>: %s", htmltools::htmlEscape(n),
+        htmltools::htmlEscape(paste(display_variable_labels(sc[[n]], rv$variable_labels), collapse = ", "))))))))
   })
   observeEvent(input$efa_use_btn, {
     sc <- efa_named_scales()

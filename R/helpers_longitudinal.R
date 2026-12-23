@@ -1027,8 +1027,11 @@ explain_growth <- function(res) {
   if (!isTRUE(lavaan::lavInspect(res$fit, "converged"))) return(list(finding("attention", "The growth model did not converge",
     action = "Try the linear shape, or fix the slope variance if people barely differ in change.")))
   fi <- get_fit_indices(res$fit)
-  out <- list(fit = finding(if (isTRUE(fi$cfi >= .95 && fi$rmsea <= .08)) "ok" else "info", paste("Fit:", apa_fit(fi)),
-    "Fit of the growth shape to the means and covariances of the waves.", refs = "curran_growth"))
+  good <- isTRUE(fi$cfi >= .95 && fi$rmsea <= .08)
+  poor <- isTRUE(fi$cfi < .90 || fi$rmsea > .10)
+  out <- list(fit = finding(if (good) "ok" else if (poor) "attention" else "info", paste("Fit:", apa_fit(fi)),
+    "Fit of the growth shape to the means and covariances of the waves.", refs = "curran_growth",
+    action = if (poor) { if (identical(res$shape, "linear")) "The change may not be a straight line: compare the free (latent basis) or quadratic shape." else "Read the growth factors with caution; the shape does not describe the waves well." } else NULL))
   gp <- growth_parameters(res)
   neg <- gp[grepl("^Variance", gp$Parameter) & gp$Estimate < 0, ]
   if (nrow(neg)) out$negative <- finding("attention",
@@ -1076,7 +1079,7 @@ growth_plot <- function(df, res, max_people = 60) {
     cols <- res$series[[v]]; x <- res$times
     y <- as.matrix(df[rows, cols, drop = FALSE])
     graphics::matplot(x, t(y), type = "l", lty = 1, col = grDevices::adjustcolor("#5B6472", .25), xlab = "Time", ylab = v, main = v,
-                      font.main = 1, cex.main = 1, bty = "l", xaxt = "n")
+                      font.main = 1, cex.main = 1, bty = "l", xaxt = "n", las = 1)
     graphics::axis(1, at = x, labels = x)
     if (!is.null(imp)) graphics::lines(x, imp[cols], col = "#33526B", lwd = 3, type = "b", pch = 19)
   }
