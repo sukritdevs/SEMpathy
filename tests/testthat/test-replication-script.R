@@ -73,6 +73,11 @@ test_that("generate_replication_script() emits the mediation section with bootst
     med_result = list(model_string = "y ~ a*x\nm ~ b*x", use_bootstrap = TRUE)
   ))
   expect_match(boot_out, 'se = "bootstrap"')
+  boot_5000 <- generate_replication_script(list(
+    med_result = list(model_string = "y ~ a*x\nm ~ b*x", use_bootstrap = TRUE, n_bootstrap = 5000, workers = 4L)
+  ))
+  expect_match(boot_5000, "bootstrap = 5000", fixed = TRUE)    # the number actually used, not a fixed 200
+  expect_match(boot_5000, "ncpus = 4L", fixed = TRUE)
 
   std_out <- generate_replication_script(list(
     med_result = list(model_string = "y ~ a*x\nm ~ b*x", use_bootstrap = FALSE),

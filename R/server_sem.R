@@ -472,7 +472,8 @@ server_sem <- function(id, rv) {
     use_boot <- isTRUE(input$med_use_bootstrap)
     n_boot   <- input$n_bootstrap %||% 200L
     withProgress(
-      message = if (use_boot) sprintf("Bootstrapping mediation (%d samples)...", n_boot)
+      message = if (use_boot) sprintf("Bootstrapping mediation (%d samples%s)...", n_boot,
+                                      if (boot_workers(n_boot) > 1L) sprintf(" on %d cores", boot_workers(n_boot)) else "")
                 else "Fitting mediation model (delta-method SEs)...",
       detail  = "Please wait.",
       value   = 0.1, {
@@ -490,7 +491,8 @@ server_sem <- function(id, rv) {
       rv$med_result <- result
       record_spec(rv, "mediation")
       log_decision(rv, "SEM", "Mediation", sprintf("%d chain%s, %s", length(rv$med_paths), if (length(rv$med_paths) == 1) "" else "s",
-        if (use_boot) sprintf("%d bootstrap samples", as.integer(n_boot)) else "delta-method intervals"))
+        if (use_boot) sprintf("%d bootstrap samples on %d core%s", as.integer(n_boot), result$workers, if (result$workers == 1L) "" else "s")
+        else "delta-method intervals"))
       warn_if_unusable(result$fit)
     }
   })

@@ -357,7 +357,7 @@ run_reliability <- function(df, latent_vars, method = "both") {
     return(data.frame(Error = "Package 'psych' not installed. Run: install.packages('psych')",
                       stringsAsFactors = FALSE))
 
-  rows <- lapply(names(latent_vars), function(name) {
+  one_scale <- function(name) {
     items   <- latent_vars[[name]]
     avail   <- intersect(items, names(df))
     numeric_items <- avail[vapply(df[avail], is.numeric, logical(1))]
@@ -454,7 +454,17 @@ run_reliability <- function(df, latent_vars, method = "both") {
     if (!nzchar(row$Note) && complete_n < 5L)
       row$Note <- "Fewer than five complete rows; estimates use available pairs where possible."
     row
-  })
+  }
+  # Each scale's omega bootstrap is independent, so scales run on separate cores. The worker
+  # function is detached from the package namespace: workers only need base R and psych.
+  workers <- if (method %in% c("omega", "both")) min(length(latent_vars), boot_workers(80L * length(latent_vars), min_jobs = 160L)) else 1L
+  rows <- if (workers > 1L) {
+    environment(one_scale) <- list2env(list(df = df, latent_vars = latent_vars, method = method), parent = globalenv())
+    cl <- parallel::makePSOCKcluster(workers)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    parallel::clusterSetRNGStream(cl, 2026)
+    parallel::parLapply(cl, names(latent_vars), one_scale)
+  } else lapply(names(latent_vars), one_scale)
   do.call(rbind, rows)
 }
 
@@ -1836,6 +1846,20 @@ plot_simple_slopes <- function(slopes, x_var, z_var, y_var,
   p
 }
 
+# ── Parallel workers ─────────────────────────────────────────────────────────
+# Cores for resampling: all but one, at most 6 (each worker on Windows is a separate R process
+# that loads lavaan, so memory grows with the count). Below `min_jobs` resamples the start-up
+# cost of the workers outweighs the gain, so the work stays on one core.
+boot_workers <- function(jobs = Inf, min_jobs = 50L) {
+  cores <- tryCatch(parallel::detectCores(logical = TRUE), error = function(e) NA_integer_)
+  if (is.na(cores) || jobs < min_jobs) return(1L)
+  as.integer(max(1L, min(cores - 1L, 6L)))
+}
+# lavaan's `parallel` value for that many workers: forked processes where the OS has them.
+lavaan_parallel <- function(workers) {
+  if (workers <= 1L) "no" else if (.Platform$OS.type == "windows") "snow" else "multicore"
+}
+
 # ── Mediation (indirect effects) — supports simple, parallel, serial ──────────
 
 # med_paths: list of lists, each with:
@@ -1988,13 +2012,14 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
   left_out <- tryCatch(setdiff(latents(cfa_model), latents(reduced)), error = function(e) character(0))
   full   <- paste(c(reduced, struct), collapse = "\n")
 
+  workers <- if (use_bootstrap) boot_workers(n_bootstrap) else 1L
   tryCatch({
     if (use_bootstrap) {
       fit <- lavaan::sem(full, data = df, estimator = med_estimator,
                          ordered  = med_ordered,
                          missing  = missing_method,
                          se       = "bootstrap", bootstrap = n_bootstrap,
-                         parallel = "no")
+                         parallel = lavaan_parallel(workers), ncpus = workers, iseed = 2026)
       params <- lavaan::parameterEstimates(fit, boot.ci.type = "bca.simple", level = 0.95)
     } else {
       fit <- lavaan::sem(full, data = df, estimator = estimator,
@@ -2022,7 +2047,7 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
       check.names = FALSE, stringsAsFactors = FALSE
     )
     list(fit = fit, table = tbl, model_string = full, left_out = left_out,
-         estimator_note = estimator_note, use_bootstrap = use_bootstrap)
+         estimator_note = estimator_note, use_bootstrap = use_bootstrap, workers = workers)
   }, error = function(e) list(error = e$message))
 }
 
@@ -2479,9 +2504,6 @@ run_invariance_tests <- function(model, df, group_var, ordinal_cols, estimator,
   ord    <- if (length(ordinal_cols) > 0) ordinal_cols else NULL
   is_categorical <- length(ord) > 0
 
-  safe_fit <- function(...) tryCatch(fitter(...), error = function(e)
-    list(error = friendly_fit_error(e$message, estimator, missing_method)))
-
   base_args <- list(model = model, data = df, group = group_var,
                     estimator = estimator, ordered = ord, missing = missing_method)
 
@@ -2503,10 +2525,22 @@ run_invariance_tests <- function(model, df, group_var, ordinal_cols, estimator,
     strict_eq <- c("loadings", "intercepts", "residuals")
   }
 
-  fit_config <- do.call(safe_fit, base_args)
-  fit_metric <- do.call(safe_fit, c(base_args, list(group.equal = metric_eq)))
-  fit_scalar <- do.call(safe_fit, c(base_args, list(group.equal = scalar_eq)))
-  fit_strict <- do.call(safe_fit, c(base_args, list(group.equal = strict_eq)))
+  # The four models do not depend on each other, so they are fitted side by side. The worker
+  # function only needs lavaan; errors come back as messages and are worded here.
+  steps <- list(config = NULL, metric = metric_eq, scalar = scalar_eq, strict = strict_eq)
+  fit_step <- function(eq, args, fitter) tryCatch(
+    do.call(fitter, if (is.null(eq)) args else c(args, list(group.equal = eq))),
+    error = function(e) structure(list(message = conditionMessage(e)), class = "step_error"))
+  environment(fit_step) <- globalenv()
+  workers <- min(length(steps), boot_workers())
+  fits <- if (workers > 1L) {
+    cl <- parallel::makePSOCKcluster(workers)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    parallel::parLapply(cl, steps, fit_step, args = base_args, fitter = fitter)
+  } else lapply(steps, fit_step, args = base_args, fitter = fitter)
+  fits <- lapply(fits, function(f) if (inherits(f, "step_error"))
+    list(error = friendly_fit_error(f$message, estimator, missing_method)) else f)
+  fit_config <- fits$config; fit_metric <- fits$metric; fit_scalar <- fits$scalar; fit_strict <- fits$strict
 
   list(config = fit_config, metric = fit_metric, scalar = fit_scalar, strict = fit_strict,
        group_var = group_var, model = model, type = type, categorical = is_categorical)
@@ -3271,7 +3305,10 @@ generate_replication_script <- function(rv) {
     if (use_boot) {
       add(
         sprintf('med_fit <- lavaan::sem(med_model, data = df, estimator = "%s", missing = "%s",', med_est, missing_m),
-        '                       se = "bootstrap", bootstrap = 200, parallel = "no")  # adjust bootstrap N if changed',
+        sprintf('                       se = "bootstrap", bootstrap = %d, iseed = 2026,', as.integer(rv$med_result$n_bootstrap %||% 200L)),
+        sprintf('                       parallel = "%s", ncpus = %dL)  # resamples spread over %d core%s',
+                lavaan_parallel(rv$med_result$workers %||% 1L), as.integer(rv$med_result$workers %||% 1L),
+                as.integer(rv$med_result$workers %||% 1L), if (isTRUE((rv$med_result$workers %||% 1L) > 1L)) "s" else ""),
         'print(lavaan::parameterEstimates(med_fit, boot.ci.type = "bca.simple", level = 0.95))'
       )
     } else {

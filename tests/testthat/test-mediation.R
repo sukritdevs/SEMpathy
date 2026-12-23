@@ -180,3 +180,16 @@ test_that("test_moderated_path() gives an informative error when the interaction
                               modsem_method = "dblcent")
   expect_match(out$error, "Interaction term not found")
 })
+
+test_that("run_mediation_sem() spreads bootstrap resamples over several cores and is reproducible", {
+  df  <- make_mediation_df()
+  run <- function() run_mediation_sem("", df, character(0), "ML", "listwise",
+                                      list(list(type = "simple", x = "x", m = "m", y = "y")),
+                                      use_bootstrap = TRUE, n_bootstrap = 200)
+  a <- run(); b <- run()
+  expect_null(a$error)
+  expect_equal(a$workers, boot_workers(200))
+  if (parallel::detectCores() > 2) expect_gt(a$workers, 1L)
+  expect_identical(a$table$`95% CI`, b$table$`95% CI`)          # fixed iseed: same interval every run
+  expect_equal(boot_workers(20), 1L)                             # too few resamples to be worth it
+})
