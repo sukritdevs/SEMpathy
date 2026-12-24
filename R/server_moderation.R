@@ -72,7 +72,7 @@ server_moderation <- function(id, rv) {
     nodes     <- if (method == "lms") (input$lms_nodes %||% 24L) else 24L
     robust_se <- if (method == "lms") isTRUE(input$lms_robust_se)
                  else if (method == "qml") isTRUE(input$qml_robust_se) else FALSE
-    adapt_q   <- if (method == "lms") isTRUE(input$lms_adaptive) else FALSE
+    adapt_q   <- if (method == "lms") (input$lms_adaptive %||% TRUE) else TRUE
 
     withProgress(
       message = paste("Running", toupper(method), "moderation analysis..."),

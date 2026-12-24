@@ -32,7 +32,7 @@ moderationUI <- function(id) {
                 uiOutput(ns("modsem_method_desc_ui")),
                 conditionalPanel(sprintf("input['%s'] == 'lms'", ns("modsem_method")),
                   sliderInput(ns("lms_nodes"), "Quadrature nodes", 12, 64, 24, step = 4),
-                  checkboxInput(ns("lms_adaptive"), "Adaptive quadrature", FALSE),
+                  checkboxInput(ns("lms_adaptive"), "Adaptive quadrature", TRUE),
                   checkboxInput(ns("lms_robust_se"), "Robust standard errors", FALSE)),
                 conditionalPanel(sprintf("input['%s'] == 'qml'", ns("modsem_method")),
                   checkboxInput(ns("qml_robust_se"), "Robust standard errors", FALSE)),

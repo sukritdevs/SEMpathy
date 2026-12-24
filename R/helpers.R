@@ -1486,8 +1486,11 @@ model_has_cycle <- function(model_string) {
   any(vapply(unique(lhs_vars), has_cycle_from, logical(1)))
 }
 
+# Defaults follow modsem's own (24 nodes, adaptive quadrature), so the replication script's plain
+# modsem() call reproduces the app. With adaptive quadrature off, LMS on modsem's oneInt data gave
+# X:Z = .713 and D = 675.64 instead of the documented .718 and 676.56.
 run_modsem <- function(model_string, df, method, nodes = 24,
-                        robust_se = FALSE, adaptive_quad = FALSE) {
+                        robust_se = FALSE, adaptive_quad = TRUE) {
   args <- list(model_string, df, method = method, verbose = FALSE)
   if (method == "lms") {
     args$nodes        <- nodes
