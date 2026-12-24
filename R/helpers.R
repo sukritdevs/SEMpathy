@@ -1124,17 +1124,20 @@ get_fit_indices <- function(fit_obj) {
   converged <- isTRUE(tryCatch(lavaan::lavInspect(fit_obj, "converged"), error = function(e) FALSE))
   all_fm <- if (converged) tryCatch(lavaan::fitMeasures(fit_obj), error = function(e) numeric(0))
             else numeric(0)
-  pick   <- function(s, b) {
-    if (s %in% names(all_fm)) unname(all_fm[s])
-    else if (b %in% names(all_fm)) unname(all_fm[b])
-    else NA_real_
+  pick   <- function(...) {
+    for (nm in c(...)) if (nm %in% names(all_fm) && !is.na(all_fm[[nm]])) return(unname(all_fm[[nm]]))
+    NA_real_
   }
+  # With a robust estimator (MLR, WLSMV ...) the "robust" RMSEA, CFI and TLI (lavaan's corrected
+  # formulas) come first: the "scaled" versions plug the robust chi-square into the normal-theory
+  # formula, which has no theoretical justification and drifts with non-normality (Gao, Shi &
+  # Maydeu-Olivares, 2019; Xia & Yang, 2019). Plain ML has neither, so the ordinary indices are used.
   list(
-    cfi         = pick("cfi.scaled",            "cfi"),
-    tli         = pick("tli.scaled",            "tli"),
-    rmsea       = pick("rmsea.scaled",          "rmsea"),
-    rmsea_lower = pick("rmsea.ci.lower.scaled", "rmsea.ci.lower"),
-    rmsea_upper = pick("rmsea.ci.upper.scaled", "rmsea.ci.upper"),
+    cfi         = pick("cfi.robust",            "cfi.scaled",            "cfi"),
+    tli         = pick("tli.robust",            "tli.scaled",            "tli"),
+    rmsea       = pick("rmsea.robust",          "rmsea.scaled",          "rmsea"),
+    rmsea_lower = pick("rmsea.ci.lower.robust", "rmsea.ci.lower.scaled", "rmsea.ci.lower"),
+    rmsea_upper = pick("rmsea.ci.upper.robust", "rmsea.ci.upper.scaled", "rmsea.ci.upper"),
     srmr        = if ("srmr" %in% names(all_fm)) unname(all_fm["srmr"])
                   else if ("wrmr" %in% names(all_fm)) unname(all_fm["wrmr"])
                   else NA_real_,
@@ -1142,6 +1145,9 @@ get_fit_indices <- function(fit_obj) {
     chisq       = pick("chisq.scaled", "chisq"),
     df          = pick("df.scaled",    "df"),
     pvalue      = pick("pvalue.scaled","pvalue"),
+    robust      = !is.na(pick("cfi.robust")),
+    estimator   = tryCatch(toupper(lavaan::lavInspect(fit_obj, "options")$estimator), error = function(e) NA_character_),
+    categorical = tryCatch(length(lavaan::lavNames(fit_obj, "ov.ord")) > 0, error = function(e) FALSE),
     converged   = converged
   )
 }

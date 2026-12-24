@@ -1146,6 +1146,48 @@
     "issue": "4",
     "pages": "1385-1406"
   },
+  "xia_yang": {
+    "doi": "10.3758/s13428-018-1055-2",
+    "year": 2019,
+    "authors": [
+      {
+        "family": "Xia",
+        "given": "Yan"
+      },
+      {
+        "family": "Yang",
+        "given": "Yanyun"
+      }
+    ],
+    "title": "RMSEA, CFI, and TLI in structural equation modeling with ordered categorical data: The story they tell depends on the estimation methods",
+    "journal": "Behavior Research Methods",
+    "volume": "51",
+    "issue": "1",
+    "pages": "409-428"
+  },
+  "gao_robust_rmsea": {
+    "doi": "10.1080/10705511.2019.1637741",
+    "year": 2020,
+    "authors": [
+      {
+        "family": "Gao",
+        "given": "Chuanji"
+      },
+      {
+        "family": "Shi",
+        "given": "Dexin"
+      },
+      {
+        "family": "Maydeu-Olivares",
+        "given": "Alberto"
+      }
+    ],
+    "title": "Estimating the Maximum Likelihood Root Mean Square Error of Approximation (RMSEA) with Non-normal Data: A Monte-Carlo Study",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "27",
+    "issue": "2",
+    "pages": "192-201"
+  },
   "kaiser_1974": {
     "doi": "10.1007/bf02291575",
     "year": 1974,

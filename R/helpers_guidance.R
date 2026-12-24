@@ -274,6 +274,10 @@ explain_fit <- function(fi, n = NA) {
   if (known(fi$srmr) && identical(fi$srmr_label %||% "SRMR", "SRMR")) points <- c(points, sprintf("SRMR %s: average standardised residual correlation; .08 or below is the usual target.", num0(fi$srmr)))
   if (known(fi$pvalue) && fi$pvalue < .05) points <- c(points, paste(
     "The chi-square test rejects exact fit.", if (isTRUE(n >= 200)) "At this N it is sensitive to trivial misspecification." else ""))
+  if (isTRUE(fi$categorical)) points <- c(points, paste(
+    "With ordinal items (WLSMV and similar), RMSEA, CFI and TLI look better than they would under maximum likelihood for the same misfit,",
+    "and CFI and TLI cluster above .95 even for clearly wrong models: the cutoffs come from ML with continuous data and are lenient here (Xia & Yang, 2019).",
+    "Read the indices as diagnostics, together with SRMR and the residual correlations."))
   if (known(fi$df) && fi$df <= 5 && known(fi$rmsea) && known(fi$cfi) && fi$rmsea > FIT_THRESHOLDS$rmsea_acceptable && fi$cfi >= FIT_THRESHOLDS$cfi_good)
     points <- c(points, sprintf("RMSEA and CFI disagree; with df = %d RMSEA is imprecise, so read its interval.", as.integer(fi$df)))
   list(status = status,
