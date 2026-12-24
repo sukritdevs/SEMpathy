@@ -1253,6 +1253,25 @@
     "issue": "4",
     "pages": "484-501"
   },
+  "ronkko_cho": {
+    "doi": "10.1177/1094428120968614",
+    "year": 2022,
+    "authors": [
+      {
+        "family": "Rönkkö",
+        "given": "Mikko"
+      },
+      {
+        "family": "Cho",
+        "given": "Eunseong"
+      }
+    ],
+    "title": "An Updated Guideline for Assessing Discriminant Validity",
+    "journal": "Organizational Research Methods",
+    "volume": "25",
+    "issue": "1",
+    "pages": "6-14"
+  },
   "kaiser_1974": {
     "doi": "10.1007/bf02291575",
     "year": 1974,

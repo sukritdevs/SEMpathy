@@ -135,6 +135,8 @@ REFS <- list(
                           "10.1080/10705511.2019.1637741", "Model fit"),
   flora_2020 = .ref("Flora, 2020", "Flora (2020). Your coefficient alpha is probably wrong, but which coefficient omega is right? A tutorial on using R to obtain better reliability estimates.",
                     "10.1177/2515245920951747", "Reliability and validity"),
+  ronkko_cho = .ref("R\u00f6nkk\u00f6 & Cho, 2022", "R\u00f6nkk\u00f6 & Cho (2022). An updated guideline for assessing discriminant validity.",
+                    "10.1177/1094428120968614", "Reliability and validity"),
   kaiser_1974 = .ref("Kaiser, 1974", "Kaiser (1974). An index of factorial simplicity.", "10.1007/BF02291575", "Data and estimation"),
   watkins_efa = .ref("Watkins, 2018", "Watkins (2018). Exploratory factor analysis: A guide to best practice.",
                      "10.1177/0095798418771807", "Data and estimation"),

@@ -175,7 +175,7 @@ test_that("explain_measurement() finds a weak item, a reversed item and overlapp
   out <- explain_measurement(fit, c(a4 = "The bus is late"))
   expect_match(out$weak$detail, "The bus is late")
   expect_match(out$negative$detail, "a3")
-  expect_match(out$overlap$detail, "A, B")
+  expect_match(out$overlap$detail, "A\u2013B r = ")
   expect_null(out$loadings)
 })
 
@@ -246,4 +246,20 @@ test_that("explain_interaction() leads with whether there is moderation, on the 
   expect_match(out[[1]]$title, "Workload \u00d7 Control \u2192 Engagement")
   expect_match(out[[1]]$plain, "Control changes the effect")
   expect_match(explain_interaction(list(fit = fit, x = "Workload", z = "Nope", y = "Engagement"))[[1]]$title, "not found")
+})
+
+test_that("discriminant validity is classed from the upper confidence limit of each factor correlation (Ronkko & Cho, 2022)", {
+  set.seed(8); n <- 400
+  f <- MASS::mvrnorm(n, c(0, 0, 0), matrix(c(1, .97, .3, .97, 1, .3, .3, .3, 1), 3))
+  item <- function(k) f[, k] * .8 + rnorm(n, 0, .6)
+  d <- data.frame(a1 = item(1), a2 = item(1), a3 = item(1), b1 = item(2), b2 = item(2), b3 = item(2),
+                  c1 = item(3), c2 = item(3), c3 = item(3))
+  fit <- lavaan::cfa("A =~ a1 + a2 + a3\nB =~ b1 + b2 + b3\nC =~ c1 + c2 + c3", d)
+  dv <- discriminant_cicfa(fit)
+  expect_equal(dv$Problem[dv$Factor1 == "A" & dv$Factor2 == "B"], "Severe")
+  expect_true(all(dv$Problem[dv$Factor2 == "C"] == "None"))
+  ov <- explain_measurement(fit)$overlap
+  expect_match(ov$title, "severe problem")
+  expect_match(ov$detail, "A\u2013B r = ")
+  expect_null(discriminant_cicfa(lavaan::cfa("A =~ a1 + a2 + a3", d)))
 })

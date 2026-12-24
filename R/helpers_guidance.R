@@ -327,12 +327,37 @@ explain_measurement <- function(fit, labels = NULL) {
   else out$loadings <- finding("ok", sprintf("Standardised loadings %s to %s", num0(min(abs(load$std.all)), 2), num0(max(abs(load$std.all)), 2)),
     plain = "Every item is clearly related to its factor.")
 
-  high <- p[p$op == "~~" & p$lhs != p$rhs & p$lhs %in% lv & p$rhs %in% lv & !is.na(p$std.all) & abs(p$std.all) >= .85, ]
-  if (nrow(high)) out$overlap <- finding("attention", "Factor correlations \u2265 .85 (discriminant validity)",
-    paste0(paste0("\u03c8(", high$lhs, ", ", high$rhs, ") = ", num0(high$std.all, 2), collapse = "; "), "."),
-    "See the HTMT ratios below, or compare a model with the factors merged (Dimensionality tab).", c("henseler", "fornell"),
-    plain = "These constructs are almost the same thing in your data.")
+  dv <- discriminant_cicfa(fit)
+  bad <- if (is.data.frame(dv)) dv[dv$Problem != "None", , drop = FALSE] else NULL
+  if (!is.null(bad) && nrow(bad)) {
+    worst <- c("Marginal", "Moderate", "Severe")[max(match(bad$Problem, c("Marginal", "Moderate", "Severe")))]
+    out$overlap <- finding(if (worst == "Marginal") "info" else "attention",
+      sprintf("Discriminant validity: %s problem", tolower(worst)),
+      paste0(paste(sprintf("%s\u2013%s r = %s, upper 95%% limit %s (%s)", bad$Factor1, bad$Factor2, num0(bad$r, 2), num0(bad$Upper, 2), tolower(bad$Problem)),
+                   collapse = "; "), ". Upper limit \u2265 1 severe, .90 to 1 moderate, .80 to .90 marginal."),
+      "Check whether the items of these factors ask about the same thing; compare a model with the factors merged (Dimensionality tab).",
+      c("ronkko_cho", "henseler"),
+      plain = if (worst == "Marginal") "These constructs overlap a lot, though they can still be told apart." else "These constructs may be the same thing in your data.")
+  }
   out
+}
+
+# Discriminant validity from the CFA's factor correlations and their confidence intervals:
+# CICFA(sys) of Ronkko & Cho (2022). The point estimate against a cut-off has little power, and the
+# AVE/shared-variance (Fornell-Larcker) comparison too many false alarms; the upper 95% limit is
+# classed instead (>= 1 severe, .90 to 1 moderate, .80 to .90 marginal, below .80 none).
+discriminant_cicfa <- function(fit) {
+  if (!inherits(fit, "lavaan")) return(NULL)
+  lv <- lavaan::lavNames(fit, "lv")
+  if (length(lv) < 2) return(NULL)
+  ss <- tryCatch(lavaan::standardizedSolution(fit, level = .95), error = function(e) NULL)
+  if (is.null(ss)) return(NULL)
+  ss <- ss[ss$op == "~~" & ss$lhs != ss$rhs & ss$lhs %in% lv & ss$rhs %in% lv & !is.na(ss$est.std), , drop = FALSE]
+  if (!nrow(ss)) return(NULL)
+  upper <- ifelse(ss$est.std >= 0, ss$ci.upper, -ss$ci.lower)
+  problem <- cut(upper, c(-Inf, .80, .90, 1, Inf), right = FALSE, labels = c("None", "Marginal", "Moderate", "Severe"))
+  data.frame(Factor1 = ss$lhs, Factor2 = ss$rhs, r = ss$est.std, Upper = upper, Problem = as.character(problem),
+             stringsAsFactors = FALSE)
 }
 
 explain_paths <- function(fit, max_paths = 8) {
