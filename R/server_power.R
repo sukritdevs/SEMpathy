@@ -19,15 +19,33 @@ server_power <- function(id, rv) {
     out
   })
   output$rmsea_df_from_model_ui <- renderUI({
-    m <- fitted_models(); req(length(m) > 0)
-    df <- vapply(m, function(x) as.numeric(lavaan::fitMeasures(x$fit, "df")), 0)
-    p(class = "hint", "Your fitted models: ", paste(sprintf("%s, df = %d", vapply(m, `[[`, "", "label"), as.integer(df)), collapse = "; "), ".")
+    m <- fitted_models(); pf <- pop_full()
+    planned <- if (!inherits(pf, "error")) tryCatch(planned_df(pf), error = function(e) NA_integer_) else NA_integer_
+    fitted <- if (length(m)) { df <- vapply(m, function(x) as.numeric(lavaan::fitMeasures(x$fit, "df")), 0)
+      paste0("Your fitted models: ", paste(sprintf("%s, df = %d", vapply(m, `[[`, "", "label"), as.integer(df)), collapse = "; "), ".") }
+    tagList(
+      if (!is.na(planned)) p(class = "hint", sprintf("Your planned model has df = %d.", planned), " ",
+                             actionButton(session$ns("use_planned_df_btn"), sprintf("Use df = %d", planned), class = "btn-link"))
+      else p(class = "hint", "Write your planned model at the top of the page to get its df, or type the df if you know it."),
+      if (!is.null(fitted)) p(class = "hint", fitted))
+  })
+  observeEvent(input$use_planned_df_btn, {
+    df <- tryCatch(planned_df(pop_full()), error = function(e) NA_integer_); req(!is.na(df))
+    updateNumericInput(session, "rmsea_df", value = df)
+  })
+  # The df box follows the planned model until the person types their own value.
+  observeEvent(pop_full(), {
+    pf <- pop_full(); req(!inherits(pf, "error"))
+    df <- tryCatch(planned_df(pf), error = function(e) NA_integer_)
+    if (!is.na(df) && (is.na(input$rmsea_df %||% NA) || isTRUE(input$rmsea_df == last_planned_df()))) updateNumericInput(session, "rmsea_df", value = df)
+    last_planned_df(df)
   })
 
   observeEvent(input$run_rmsea_btn, {
     t <- RMSEA_TESTS[[input$rmsea_test %||% "close"]]
     df <- as.integer(input$rmsea_df %||% NA); alt <- as.numeric(input$rmsea_alt %||% NA); a <- as.numeric(input$rmsea_alpha %||% .05)
-    if (is.na(df) || df < 1 || is.na(alt) || alt == t$rmsea0) { showNotification("Give the model's df and an RMSEA that differs from the null value.", type = "warning"); return() }
+    if (is.na(df) || df < 1) { showNotification("Give the df of your planned model: write the model at the top of the page, or type its df.", type = "warning"); return() }
+    if (is.na(alt) || alt == t$rmsea0) { showNotification("Give an RMSEA that differs from the null value.", type = "warning"); return() }
     if ((t$rmsea0 == 0 || input$rmsea_test == "close") && alt < t$rmsea0) { showNotification("For this test the alternative RMSEA must be above the null value.", type = "warning"); return() }
     if (input$rmsea_test == "not_close" && alt >= t$rmsea0) { showNotification("For the test of not-close fit the alternative RMSEA must be below .05.", type = "warning"); return() }
     res <- list(test = input$rmsea_test, df = df, rmsea0 = t$rmsea0, rmsea1 = alt, alpha = a, find = input$rmsea_find)
@@ -71,27 +89,65 @@ server_power <- function(id, rv) {
   # ── Paths and effects ──
   output$pop_source_ui <- renderUI({
     m <- fitted_models()
-    choices <- c("The example below" = "example")
-    if (length(m)) choices <- c(choices, stats::setNames(names(m), vapply(m, `[[`, "", "label")))
-    selectInput(session$ns("pop_source"), "Start from", choices, "example")
+    if (!length(m)) return(NULL)
+    choices <- c("I will write it" = "own", stats::setNames(names(m), paste0(vapply(m, `[[`, "", "label"), " (its estimates as the values)")))
+    selectInput(session$ns("pop_source"), "Start from", choices, "own")
   })
   observeEvent(input$pop_source, {
-    src <- input$pop_source
-    txt <- if (identical(src, "example")) POWER_EXAMPLE else {
-      fit <- fitted_models()[[src]]$fit; req(fit)
-      tryCatch(population_syntax(fit), error = function(e) { showNotification(conditionMessage(e), type = "error"); NULL })
-    }
+    src <- input$pop_source; req(!identical(src, "own"))
+    fit <- fitted_models()[[src]]$fit; req(fit)
+    txt <- tryCatch(population_syntax(fit), error = function(e) { showNotification(conditionMessage(e), type = "error"); NULL })
     req(txt)
     updateTextAreaInput(session, "pop_syntax", value = paste(txt, collapse = "\n"))
+    showNotification("Filled from the fitted model. Change the paths to the smallest effects you would care about.", type = "message", duration = 8)
   }, ignoreInit = TRUE)
 
-  pop_params <- reactive({
+  last_planned_df <- reactiveVal(NA_integer_)
+  # The planned model with every variance filled in, or the error that stops it.
+  pop_full <- reactive({
     txt <- input$pop_syntax %||% ""
-    tryCatch(population_params(strsplit(txt, "\n")[[1]]), error = function(e) NULL)
+    if (!nzchar(trimws(txt))) return(simpleError("empty"))
+    tryCatch(complete_population(strsplit(txt, "\n")[[1]]), error = function(e) e)
+  })
+  output$pop_readback_ui <- renderUI({
+    pf <- pop_full()
+    if (inherits(pf, "error")) {
+      if (identical(conditionMessage(pf), "empty")) return(NULL)
+      return(div(class = "alert alert-warning small", conditionMessage(pf)))
+    }
+    sm <- tryCatch(planned_summary(pf), error = function(e) NULL); req(sm)
+    df <- tryCatch(planned_df(pf), error = function(e) NA_integer_)
+    filled <- attr(pf, "filled")
+    tagList(tags$ul(class = "sem-path-readback",
+      if (length(sm$factors)) tags$li(tags$b("Latent variables: "), paste(sprintf("%s (%d items)", names(sm$factors), lengths(sm$factors)), collapse = ", ")),
+      if (nrow(sm$paths)) tags$li(tags$b("Paths: "), paste(sprintf("%s \u2192 %s = %s", sm$paths$rhs, sm$paths$lhs, num0(sm$paths$value, 2)), collapse = "; ")),
+      if (nrow(sm$covs)) tags$li(tags$b("Correlations: "), paste(sprintf("%s with %s = %s", sm$covs$lhs, sm$covs$rhs, num0(sm$covs$value, 2)), collapse = "; ")),
+      if (nrow(sm$defined)) tags$li(tags$b("Defined effects: "), paste(sprintf("%s = %s", sm$defined$lhs, num0(sm$defined$value, 3)), collapse = "; ")),
+      if (!is.na(df)) tags$li(tags$b("Degrees of freedom: "), df)),
+      if (length(filled)) p(class = "hint", "Variances filled in (each variable has variance 1): ",
+                            paste(sprintf("%s %s", names(filled), num0(filled, 2)), collapse = ", "), "."))
+  })
+
+  pop_params <- reactive({
+    pf <- pop_full(); if (inherits(pf, "error")) return(NULL)
+    tryCatch(population_params(pf), error = function(e) NULL)
+  })
+  output$power_method_ui <- renderUI({
+    est <- input$power_estimator %||% "ML"; miss <- as.numeric(input$power_missing %||% 0)
+    if (identical(est, "ML") && isTRUE(miss == 0))
+      described_radio(session$ns("power_method"), "Method", list(
+        analytic = list("Analytic (one parameter at a time)", "Likelihood-ratio test of the model with and without the parameter, via semPower. Fast."),
+        montecarlo = list("Monte Carlo simulation", "Simulates data many times at each sample size and refits the model. Slower; also covers indirect effects.")),
+        isolate(input$power_method) %||% "analytic")
+    else tagList(
+      div(style = "display:none", radioButtons(session$ns("power_method"), NULL, c(montecarlo = "montecarlo"), "montecarlo")),
+      p(class = "hint", tags$b("Method: Monte Carlo simulation. "),
+        if (!identical(est, "ML")) sprintf("The analytic method rests on the ML test statistic, so with %s the data are simulated and fitted with %s instead.", est, est)
+        else "The analytic method assumes complete data, so with missing values the data are simulated and fitted with full-information ML."))
   })
   output$pop_params_ui <- renderUI({
     pp <- pop_params()
-    if (is.null(pp)) return(p(class = "hint", "The population model could not be read; check the syntax."))
+    if (is.null(pp)) return(p(class = "hint", "Write your planned model at the top of the page; its paths appear here to choose from."))
     testable <- pp[pp$op %in% c("~", ":=") | (pp$op == "~~" & pp$lhs != pp$rhs), ]
     if (!nrow(testable)) testable <- pp[pp$op == "=~", ]
     selectizeInput(session$ns("power_params"), "Parameters to test", choices = testable$id, multiple = TRUE,
@@ -99,7 +155,13 @@ server_power <- function(id, rv) {
   })
 
   observeEvent(input$run_param_btn, {
-    pop <- strsplit(input$pop_syntax %||% "", "\n")[[1]]
+    pop <- pop_full()
+    if (inherits(pop, "error")) { showNotification(if (identical(conditionMessage(pop), "empty")) "Write your planned model at the top of the page first." else conditionMessage(pop), type = "warning", duration = 10); return() }
+    pop <- as.character(pop)
+    cond <- power_data_conditions(input$power_estimator %||% "ML", input$power_categories %||% 5, input$power_thresholds %||% "symmetric",
+                                  if (identical(input$power_estimator, "MLR")) input$power_skew %||% 0 else 0,
+                                  if (identical(input$power_estimator, "MLR")) input$power_kurtosis %||% 0 else 0,
+                                  (input$power_missing %||% 0) / 100)
     ids <- input$power_params %||% character(0)
     if (!length(ids)) { showNotification("Choose at least one parameter to test.", type = "warning"); return() }
     a <- as.numeric(input$param_alpha %||% .05); target <- as.numeric(input$param_power %||% .80)
@@ -108,16 +170,16 @@ server_power <- function(id, rv) {
       reps <- as.integer(input$mc_reps %||% 500)
       if (!length(ns) || any(ns < 10)) { showNotification("Give sample sizes of 10 or more, separated by commas.", type = "warning"); return() }
       mc <- tryCatch(withProgress(message = "Simulating", detail = sprintf("%d data sets", length(ns) * reps), value = 0,
-        power_monte_carlo(pop, ns, reps, a, progress = function(x) setProgress(x))),
+        power_monte_carlo(pop, ns, reps, a, progress = function(x) setProgress(x), cond = cond)),
         error = function(e) { showNotification(paste("The simulation could not run:", conditionMessage(e)), type = "error", duration = 20); NULL })
       req(mc)
       required <- mc_required_n(mc, ids, target)
       second <- if (!is.na(required)) tryCatch(withProgress(message = "Checking with a second seed", detail = sprintf("N = %s", required), value = 0,
-        mc_second_seed(pop, required, ids, reps, a, target, progress = function(x) setProgress(x))), error = function(e) NULL)
+        mc_second_seed(pop, required, ids, reps, a, target, progress = function(x) setProgress(x), cond = cond)), error = function(e) NULL)
       rv$power_params <- list(method = "montecarlo", pop = pop, ids = ids, mc = mc, alpha = a, target = target, ns = ns, reps = reps,
-                              required = required, second = second)
-      log_decision(rv, "Power", "Monte Carlo power", sprintf("%s; N = %s; %d replications each; alpha = %s", paste(ids, collapse = "; "),
-        paste(ns, collapse = ", "), reps, num0(a, 2)))
+                              required = required, second = second, cond = cond)
+      log_decision(rv, "Power", "Monte Carlo power", sprintf("%s; N = %s; %d replications each; alpha = %s; %s", paste(ids, collapse = "; "),
+        paste(ns, collapse = ", "), reps, num0(a, 2), power_conditions_text(cond)))
     } else {
       bad <- ids[grepl(":=", ids, fixed = TRUE)]
       if (length(bad)) showNotification("Defined effects (such as indirect effects) need the Monte Carlo method; they are left out here.", type = "warning")
@@ -148,7 +210,8 @@ server_power <- function(id, rv) {
         finding(if (is.na(r$required)) "attention" else "ok",
           if (is.na(r$required)) sprintf("None of the simulated sample sizes reaches power %s for every chosen parameter", num0(r$target, 2))
           else sprintf("N = %s is the smallest simulated sample size with power %s or more for every chosen parameter", format(r$required, big.mark = ","), num0(r$target, 2)),
-          sprintf("%d replications per sample size, \u03b1 = %s, ML estimation of complete, normal data. Missing data raise the required N (by about half with 20%% missing on every indicator in one simulation study).", r$reps, num0(r$alpha, 2)),
+          sprintf("%d replications per sample size, \u03b1 = %s; %s.%s", r$reps, num0(r$alpha, 2), power_conditions_text(r$cond %||% power_data_conditions()),
+                  if ((r$cond$missing %||% 0) == 0) " Missing data raise the required N (by about half with 20% missing on every indicator in one simulation study); set the expected share to include it." else ""),
           refs = c("muthen_mc", "wolf"),
           plain = if (is.na(r$required)) "Try larger sample sizes." else NULL),
         if (!is.null(r$second)) {

@@ -58,6 +58,62 @@ population_syntax <- function(fit, digits = 3) {
   c(lines, lab_lines, if (nrow(defs)) sprintf("%s := %s", defs$lhs, defs$rhs))
 }
 
+# A planned model needs a value for every parameter. Users write the loadings and paths they expect;
+# every variance they leave out is filled in so that each variable has variance 1 (the standardised
+# scale the values are written on), as lavaan's simulateData(standardized = TRUE) does. Returns the
+# complete syntax, or stops with a message a person can act on.
+complete_population <- function(pop, iter = 100) {
+  lines <- unlist(strsplit(paste(pop, collapse = "\n"), "\n"))
+  lines <- lines[nzchar(trimws(lines)) & !grepl("^\\s*#", lines)]
+  if (!length(lines)) stop("Write your planned model first.")
+  defs <- lines[grepl(":=", lines, fixed = TRUE)]
+  body <- lines[!grepl(":=", lines, fixed = TRUE)]
+  pt <- lavaan::lavaanify(paste(body, collapse = "\n"), auto.var = TRUE, fixed.x = FALSE, meanstructure = FALSE)
+  pt <- pt[pt$op %in% c("=~", "~", "~~"), , drop = FALSE]
+  unvalued <- pt$free > 0 & pt$op != "~~"
+  if (any(unvalued)) stop("Give a value for every loading and path, for example .7*x1 or .3*F1. Missing: ",
+                          paste(unique(paste(pt$lhs, pt$op, pt$rhs)[unvalued]), collapse = ", "), ".")
+  open_cov <- pt$free > 0 & pt$op == "~~" & pt$lhs != pt$rhs
+  if (any(open_cov)) stop("Give a value for every covariance, for example F1 ~~ .3*F2. Missing: ",
+                          paste(paste(pt$lhs, pt$op, pt$rhs)[open_cov], collapse = ", "), ".")
+  fill <- which(pt$op == "~~" & pt$lhs == pt$rhs & is.na(pt$ustart))
+  pt$ustart[fill] <- 1; pt$free <- 0L; pt$start <- pt$ustart
+  vars <- pt$lhs[fill]
+  for (k in seq_len(iter)) {
+    if (!length(fill)) break
+    fit <- suppressWarnings(lavaan::lavaan(pt, sample.nobs = 100, do.fit = FALSE, meanstructure = FALSE))
+    v <- diag(lavaan::lavInspect(fit, "cov.all"))[vars]
+    step <- 1 - v
+    pt$ustart[fill] <- pt$ustart[fill] + step; pt$start <- pt$ustart
+    if (max(abs(step)) < 1e-10) break
+  }
+  neg <- vars[pt$ustart[fill] <= 0]
+  if (length(neg)) stop("The loadings and paths explain more than all of the variance of ", paste(neg, collapse = ", "),
+                        ". Lower them: on the standardised scale a loading or the paths into a variable must explain less than 1.")
+  filled <- if (length(fill)) sprintf("%s ~~ %s*%s", pt$lhs[fill], formatC(pt$ustart[fill], format = "f", digits = 4), pt$rhs[fill]) else character(0)
+  structure(c(body, filled, defs), filled = stats::setNames(pt$ustart[fill], vars))
+}
+
+# Degrees of freedom of the planned model when it is fitted (all values free; first loading of each
+# factor fixed to 1): the covariance elements of the observed variables minus the free parameters.
+planned_df <- function(pop) {
+  full <- complete_population(pop)
+  sigma <- lavaan::lavInspect(suppressWarnings(lavaan::lavaan(paste(.without_definitions(full), collapse = "\n"),
+                              sample.nobs = 100, do.fit = FALSE, meanstructure = FALSE)), "cov.ov")
+  ana <- suppressWarnings(lavaan::sem(paste(.without_definitions(analysis_syntax(full)), collapse = "\n"),
+                                      sample.cov = sigma, sample.nobs = 500, do.fit = FALSE))
+  p <- length(lavaan::lavNames(ana, "ov"))
+  as.integer(p * (p + 1) / 2 - lavaan::lavInspect(ana, "npar"))
+}
+
+# Readable summary of a planned model: factors and their items, paths, defined effects.
+planned_summary <- function(pop) {
+  pp <- population_params(pop)
+  load <- pp[pp$op == "=~", ]
+  list(factors = lapply(split(load$rhs, load$lhs), unique), paths = pp[pp$op == "~", ], defined = pp[pp$op == ":=", ],
+       covs = pp[pp$op == "~~" & pp$lhs != pp$rhs, ])
+}
+
 # The parameters of a population model: one row per loading, path or (co)variance written in it.
 population_params <- function(pop) {
   pt <- lavaan::lavaanify(paste(pop, collapse = "\n"), auto.var = FALSE)
@@ -120,20 +176,77 @@ power_parameter <- function(pop, param, alpha = .05, power = .80, n = NULL) {
 
 # ── 3. Monte Carlo ───────────────────────────────────────────────────────────
 
+# The estimators a planned study can use, and the data each simulation then generates.
+#   ML     continuous, normal, complete data (the analytic method's assumptions)
+#   MLR    continuous data that are skewed or heavy-tailed (Vale-Maurelli, through simulateData)
+#   WLSMV  ordinal items: continuous responses cut into categories at fixed thresholds
+POWER_ESTIMATORS <- list(
+  ML = list(label = "ML", text = "Continuous, roughly normal data. Both methods are available."),
+  MLR = list(label = "MLR", text = "Continuous data that are skewed or heavy-tailed. Simulated with the skewness and kurtosis you give."),
+  WLSMV = list(label = "WLSMV", text = "Ordinal items (Likert-type, up to about 5 to 7 categories). Simulated as categories cut from continuous responses."))
+
+# Default data conditions of a simulation (ML on complete normal data).
+power_data_conditions <- function(estimator = "ML", categories = 5L, thresholds = "symmetric", skew = 0, kurtosis = 0, missing = 0) {
+  list(estimator = estimator, categories = as.integer(categories), thresholds = thresholds,
+       skew = as.numeric(skew), kurtosis = as.numeric(kurtosis), missing = as.numeric(missing))
+}
+
+# The data conditions in words, for findings, the Method text and the decision log.
+power_conditions_text <- function(cond) {
+  base <- switch(cond$estimator,
+    MLR = sprintf("MLR estimation of continuous data with skewness %s and excess kurtosis %s", format(cond$skew), format(cond$kurtosis)),
+    WLSMV = sprintf("WLSMV estimation of ordinal items with %d answer options (%s)", cond$categories,
+                    if (identical(cond$thresholds, "skewed")) "most answers at the low end" else "answers spread evenly"),
+    "ML estimation of continuous, normal data")
+  paste0(base, if (cond$missing > 0) sprintf(", %s%% of values missing completely at random (%s)", format(100 * cond$missing),
+                                             if (identical(cond$estimator, "WLSMV")) "pairwise deletion" else "full-information ML") else ", complete data")
+}
+
+# Thresholds on the standard normal scale: equal shares in every category ("symmetric"), or shifted
+# up by one SD so that most answers fall in the lowest categories ("skewed", a floor effect).
+power_thresholds <- function(categories, type = "symmetric") {
+  th <- stats::qnorm(seq_len(categories - 1) / categories)
+  if (identical(type, "skewed")) th + 1 else th
+}
+
+# One simulated data set under the data conditions `cond`.
+power_simulate <- function(pop_txt, n, seed, cond, indicators) {
+  ov <- lavaan::lavNames(lavaan::lavaanify(pop_txt), "ov")
+  nonnormal <- identical(cond$estimator, "MLR") && (cond$skew != 0 || cond$kurtosis != 0)
+  d <- if (nonnormal) lavaan::simulateData(pop_txt, sample.nobs = n, seed = seed,
+                                           skewness = rep(cond$skew, length(ov)), kurtosis = rep(cond$kurtosis, length(ov)))
+       else lavaan::simulateData(pop_txt, sample.nobs = n, seed = seed)
+  if (identical(cond$estimator, "WLSMV")) {
+    th <- power_thresholds(cond$categories, cond$thresholds)
+    # Indicators have variance 1 in the population, so the thresholds are on their scale.
+    for (v in indicators) d[[v]] <- as.integer(cut(d[[v]], c(-Inf, th, Inf)))   # responses 1..k
+  }
+  if (cond$missing > 0) {
+    set.seed(seed + 7L)
+    for (v in names(d)) d[[v]][stats::runif(n) < cond$missing] <- NA   # missing completely at random
+  }
+  d
+}
+
 # For each sample size: `reps` data sets from the population model, each fitted with the analysis
-# model by ML. Returns, per parameter and n, the share of converged fits in which the parameter is
-# significant, its mean standardised estimate, and the convergence rate.
-power_monte_carlo <- function(pop, ns, reps = 500, alpha = .05, seed = 2026, progress = NULL) {
+# model by the planned estimator. Returns, per parameter and n, the share of converged fits in which
+# the parameter is significant, its mean standardised estimate, and the convergence rate.
+power_monte_carlo <- function(pop, ns, reps = 500, alpha = .05, seed = 2026, progress = NULL, cond = power_data_conditions()) {
   pop_txt <- paste(.without_definitions(pop), collapse = "\n")
   ana_txt <- paste(analysis_syntax(pop), collapse = "\n")
   params <- population_params(pop)
+  pt <- lavaan::lavaanify(pop_txt)
+  indicators <- unique(pt$rhs[pt$op == "=~"])
+  missing_arg <- if (cond$missing > 0) { if (identical(cond$estimator, "WLSMV")) "pairwise" else "fiml" } else "listwise"
   rows <- list(); step <- 0; total <- length(ns) * reps
   for (n in ns) {
     sig <- matrix(NA, reps, nrow(params), dimnames = list(NULL, params$id)); est <- sig; se <- sig; cover <- sig
     ok <- logical(reps)
     for (r in seq_len(reps)) {
-      d <- lavaan::simulateData(pop_txt, sample.nobs = n, seed = seed + 1000 * n + r)
-      fit <- tryCatch(suppressWarnings(lavaan::sem(ana_txt, data = d, estimator = "ML")), error = function(e) NULL)
+      d <- power_simulate(pop_txt, n, seed + 1000 * n + r, cond, indicators)
+      fit <- tryCatch(suppressWarnings(lavaan::sem(ana_txt, data = d, estimator = cond$estimator, missing = missing_arg,
+                                                   ordered = if (identical(cond$estimator, "WLSMV")) indicators else NULL)),
+                      error = function(e) NULL)
       ok[r] <- !is.null(fit) && isTRUE(lavaan::lavInspect(fit, "converged")) && isTRUE(tryCatch(lavaan::lavInspect(fit, "post.check"), error = function(e) TRUE))
       if (ok[r]) {
         pe <- lavaan::parameterEstimates(fit)
@@ -179,8 +292,8 @@ mc_problems <- function(mc, ids) {
 # The chosen sample size simulated again with a different seed (Muthen & Muthen, 2002: "more than one
 # seed should be used"; Wolf et al., 2013, found the minimum N changed in half their models).
 MC_SECOND_SEED <- 4052L
-mc_second_seed <- function(pop, n, ids, reps, alpha, target, progress = NULL) {
-  mc <- power_monte_carlo(pop, n, reps, alpha, seed = MC_SECOND_SEED, progress = progress)
+mc_second_seed <- function(pop, n, ids, reps, alpha, target, progress = NULL, cond = power_data_conditions()) {
+  mc <- power_monte_carlo(pop, n, reps, alpha, seed = MC_SECOND_SEED, progress = progress, cond = cond)
   x <- mc[mc$id %in% ids, , drop = FALSE]
   list(n = n, seed = MC_SECOND_SEED, mc = mc,
        holds = nrow(x) > 0 && all(x$power >= target, na.rm = TRUE) && !nrow(mc_problems(mc, ids)))

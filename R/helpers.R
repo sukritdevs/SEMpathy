@@ -340,10 +340,15 @@ extract_prefix <- function(x) {
   trimws(gsub("[_\\-\\.\\s]?\\d+[rR]?$", "", x, perl = TRUE))
 }
 
+# Items measured at several waves (stress1_t1 ... stress4_t3) are grouped by scale and wave
+# (stress_T1, stress_T2, ...), so each wave's items form their own scale; grouping on the name alone
+# would put one item's waves together instead.
 get_prefix_groups <- function(df) {
   cols     <- names(df)
-  prefixes <- sapply(cols, extract_prefix)
-  groups   <- split(cols, prefixes)
+  wc       <- wave_columns(cols)
+  prefixes <- stats::setNames(vapply(cols, extract_prefix, ""), cols)
+  if (nrow(wc)) prefixes[wc$col] <- paste0(vapply(wc$item, extract_prefix, ""), "_T", wc$wave)
+  groups   <- split(cols, prefixes[cols])
   list(
     scale_groups = groups[sapply(groups, length) >= 2],
     singletons   = unlist(groups[sapply(groups, length) == 1], use.names = FALSE)
@@ -1153,11 +1158,14 @@ run_normality_tests <- function(df, vars) {
 
 # ── Model string ──────────────────────────────────────────────────────────────
 
+# Scales repeated over waves bring the residual covariances of each item across waves with them
+# (longitudinal_residual_covs()).
 build_model_string <- function(latent_vars, extra_params = character(0)) {
   lines <- mapply(function(name, items) {
     paste0(lavaan_safe_name(name), " =~ ", paste(lavaan_safe_name(items), collapse = " + "))
   }, names(latent_vars), latent_vars, SIMPLIFY = TRUE)
-  paste(c(lines, extra_params), collapse = "\n")
+  long <- setdiff(longitudinal_residual_covs(latent_vars), extra_params)
+  paste(c(lines, long, extra_params), collapse = "\n")
 }
 
 # ── Factor correlation constraints (blanket + pairwise) ───────────────────────
@@ -1241,6 +1249,8 @@ get_fit_indices <- function(fit_obj) {
     robust      = !is.na(pick("cfi.robust")),
     estimator   = tryCatch(toupper(lavaan::lavInspect(fit_obj, "options")$estimator), error = function(e) NA_character_),
     categorical = tryCatch(length(lavaan::lavNames(fit_obj, "ov.ord")) > 0, error = function(e) FALSE),
+    npar        = tryCatch(as.integer(lavaan::lavInspect(fit_obj, "npar")), error = function(e) NA_integer_),
+    nobs        = tryCatch(as.integer(sum(lavaan::lavInspect(fit_obj, "nobs"))), error = function(e) NA_integer_),
     converged   = converged
   )
 }
@@ -3713,6 +3723,27 @@ generate_replication_script <- function(rv) {
     )
   }
 
+  if (identical(rv$invariance_result$across, "waves")) {
+    inv <- rv$invariance_result
+    entry <- longitudinal_scale_map(rv$latent_vars %||% list())[[inv$scale]]
+    if (!is.null(entry)) {
+      steps <- if (isTRUE(inv$categorical)) c(configural = '""', metric = 'c("thresholds", "loadings")', scalar = 'c("thresholds", "loadings", "intercepts")', strict = 'c("thresholds", "loadings", "intercepts", "residuals")')
+               else c(configural = '""', metric = '"loadings"', scalar = 'c("loadings", "intercepts")', strict = 'c("loadings", "intercepts", "residuals")')
+      add("# ── 13. Longitudinal measurement invariance (semTools::measEq.syntax) ──────",
+          "# The same item's residuals covary across waves in every step (auto = \"all\").",
+          sprintf("long_model <- %s", r_quote_syntax(inv$model)),
+          sprintf("long_factors <- list(scale = %s)", r_vec(entry$factors)),
+          sprintf("long_items <- list(%s)", paste(sprintf("%s = %s", names(entry$items), vapply(entry$items, r_vec, "")), collapse = ", ")),
+          "fit_step <- function(eq) semTools::measEq.syntax(long_model, data = df, longFacNames = long_factors, longIndNames = long_items,",
+          sprintf('  long.equal = eq, auto = "all", ID.fac = "std.lv", ID.cat = "Wu.Estabrook.2016", estimator = "%s", missing = "%s",', estimator, missing_m),
+          if (isTRUE(inv$categorical)) '  ordered = intersect(ordinal_cols, unlist(long_items)), parameterization = "theta",',
+          "  return.fit = TRUE)",
+          sprintf("%s <- fit_step(%s)", names(steps), steps),
+          "print(lavaan::lavTestLRT(configural, metric, scalar, strict))",
+          "")
+    }
+  }
+
   if (!is.null(rv$invariance_result) && !is.null(rv$invariance_result$group_var)) {
     inv <- rv$invariance_result
     fitter     <- inv$type %||% (if (!is.null(rv$sem_fit) && identical(inv$model %||% "", rv$sem_model %||% "")) "sem" else "cfa")
@@ -3839,15 +3870,30 @@ generate_replication_script <- function(rv) {
       } else {
         add(
           "# Monte Carlo power (Muthen & Muthen, 2002): simulate, refit, count significant estimates.",
+          sprintf("# Data conditions: %s.", power_conditions_text(pp$cond %||% power_data_conditions())),
           "# Defined effects (:=) are left out of the population model and kept in the analysis model.",
           'pop_data_model <- paste(grep(":=", strsplit(population, "\\n")[[1]], fixed = TRUE, value = TRUE, invert = TRUE), collapse = "\\n")',
           sprintf("analysis <- %s", r_quote_syntax(paste(analysis_syntax(pp$pop), collapse = "\n"))),
           sprintf("targets <- %s", r_vec(pp$ids)),
           sprintf("alpha <- %s", format(pp$alpha)),
+          { cd <- pp$cond %||% power_data_conditions()
+            c('indicators <- unique(lavaan::lavaanify(pop_data_model)$rhs[lavaan::lavaanify(pop_data_model)$op == "=~"])',
+              sprintf("simulate <- function(n, seed) {"),
+              if (identical(cd$estimator, "MLR") && (cd$skew != 0 || cd$kurtosis != 0))
+                sprintf("  k <- length(lavaan::lavNames(lavaan::lavaanify(pop_data_model), \"ov\")); d <- lavaan::simulateData(pop_data_model, sample.nobs = n, seed = seed, skewness = rep(%s, k), kurtosis = rep(%s, k))", format(cd$skew), format(cd$kurtosis))
+              else "  d <- lavaan::simulateData(pop_data_model, sample.nobs = n, seed = seed)",
+              if (identical(cd$estimator, "WLSMV")) sprintf("  for (v in indicators) d[[v]] <- as.integer(cut(d[[v]], c(-Inf, %s, Inf)))   # %d answer options",
+                                                       paste(format(round(power_thresholds(cd$categories, cd$thresholds), 6)), collapse = ", "), cd$categories),
+              if (cd$missing > 0) sprintf("  set.seed(seed + 7L); for (v in names(d)) d[[v]][runif(n) < %s] <- NA   # missing completely at random", format(cd$missing)),
+              "  d",
+              "}") },
           sprintf("mc <- do.call(rbind, lapply(%s, function(n) {", r_vec(as.integer(pp$ns))),
           sprintf("  sig <- matrix(vapply(seq_len(%d), function(r) {", as.integer(pp$reps)),
-          "    d <- lavaan::simulateData(pop_data_model, sample.nobs = n, seed = 2026 + 1000 * n + r)",
-          '    fit <- tryCatch(suppressWarnings(lavaan::sem(analysis, data = d, estimator = "ML")), error = function(e) NULL)',
+          "    d <- simulate(n, 2026 + 1000 * n + r)",
+          { cd <- pp$cond %||% power_data_conditions()
+            sprintf('    fit <- tryCatch(suppressWarnings(lavaan::sem(analysis, data = d, estimator = "%s"%s%s)), error = function(e) NULL)', cd$estimator,
+                    if (cd$missing > 0) sprintf(', missing = "%s"', if (identical(cd$estimator, "WLSMV")) "pairwise" else "fiml") else "",
+                    if (identical(cd$estimator, "WLSMV")) ", ordered = indicators" else "") },
           '    if (is.null(fit) || !lavaan::lavInspect(fit, "converged")) return(rep(NA, length(targets)))',
           "    pe <- lavaan::parameterEstimates(fit)",
           "    pe$pvalue[match(targets, paste(pe$lhs, pe$op, pe$rhs))] < alpha",

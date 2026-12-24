@@ -108,6 +108,98 @@
     "issue": "3",
     "pages": "320-341"
   },
+  "preacher_parsimony": {
+    "doi": "10.1207/s15327906mbr4103_1",
+    "year": 2006,
+    "authors": [
+      {
+        "family": "Preacher",
+        "given": "Kristopher J."
+      }
+    ],
+    "title": "Quantifying Parsimony in Structural Equation Modeling",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "41",
+    "issue": "3",
+    "pages": "227-259"
+  },
+  "widaman_2010": {
+    "doi": "10.1111/j.1750-8606.2009.00110.x",
+    "year": 2010,
+    "authors": [
+      {
+        "family": "Widaman",
+        "given": "Keith F"
+      },
+      {
+        "family": "Ferrer",
+        "given": "Emilio"
+      },
+      {
+        "family": "Conger",
+        "given": "Rand D"
+      }
+    ],
+    "title": "Factorial Invariance Within Longitudinal Structural Equation Models: Measuring the Same Construct Across Time",
+    "journal": "Child Development Perspectives",
+    "volume": "4",
+    "issue": "1",
+    "pages": "10-18"
+  },
+  "liu_2017": {
+    "doi": "10.1037/met0000075",
+    "year": 2017,
+    "authors": [
+      {
+        "family": "Liu",
+        "given": "Yu"
+      },
+      {
+        "family": "Millsap",
+        "given": "Roger E."
+      },
+      {
+        "family": "West",
+        "given": "Stephen G."
+      },
+      {
+        "family": "Tein",
+        "given": "Jenn-Yun"
+      },
+      {
+        "family": "Tanaka",
+        "given": "Rika"
+      },
+      {
+        "family": "Grimm",
+        "given": "Kevin J."
+      }
+    ],
+    "title": "Testing measurement invariance in longitudinal data with ordered-categorical measures.",
+    "journal": "Psychological Methods",
+    "volume": "22",
+    "issue": "3",
+    "pages": "486-506"
+  },
+  "bentler_chou": {
+    "doi": "10.1177/0049124187016001004",
+    "year": 1987,
+    "authors": [
+      {
+        "family": "Bentler",
+        "given": "P. M."
+      },
+      {
+        "family": "Chou",
+        "given": "Chih-Ping"
+      }
+    ],
+    "title": "Practical Issues in Structural Modeling",
+    "journal": "Sociological Methods & Research",
+    "volume": "16",
+    "issue": "1",
+    "pages": "78-117"
+  },
   "maccallum": {
     "doi": "10.1037/0033-2909.111.3.490",
     "year": 1992,

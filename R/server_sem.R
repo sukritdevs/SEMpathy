@@ -136,7 +136,7 @@ server_sem <- function(id, rv) {
 
   output$sem_fit_ui <- renderUI({
     req(rv$sem_fit)
-    fit_row_ui(get_fit_indices(rv$sem_fit), "", sum(lavaan::lavInspect(rv$sem_fit, "nobs")))
+    fit_row_ui(get_fit_indices(rv$sem_fit), "", sum(lavaan::lavInspect(rv$sem_fit, "nobs")), length(rv$sem_extra %||% character(0)) + length(rv$cfa_extra %||% character(0)))
   })
 
   output$sem_paths_table <- renderDT({
@@ -653,6 +653,9 @@ server_sem <- function(id, rv) {
     tagList(
       h6("Fit indices by model:"),
       DTOutput(session$ns("sem_inv_fit_table_out")),
+      { conf <- rv$invariance_result$fits[[1]]
+        if (inherits(conf, "lavaan")) finding_list(Filter(Negate(is.null), list(overfit_check(get_fit_indices(conf),
+          length(rv$sem_extra %||% character(0)) + length(rv$cfa_extra %||% character(0))))), "Configural model") },
       br()
     )
   })

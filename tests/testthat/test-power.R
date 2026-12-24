@@ -1,6 +1,10 @@
 # Power and sample size: the RMSEA tests against published values, the analytic test of one
 # parameter against the simulation, and the page itself.
 
+# A planned model written in full (two factors and one path), used as a fixture.
+POWER_EXAMPLE <- c("F1 =~ .7*x1 + .7*x2 + .7*x3", "F2 =~ .7*y1 + .7*y2 + .7*y3", "F2 ~ .3*F1",
+                   "F1 ~~ 1*F1", "F2 ~~ .91*F2", paste0(c("x1", "x2", "x3", "y1", "y2", "y3"), " ~~ .51*", c("x1", "x2", "x3", "y1", "y2", "y3")))
+
 test_that("RMSEA-based sample sizes match MacCallum, Browne and Sugawara (1996) and semPower", {
   expect_equal(n_rmsea(40, .05, .08), 252)                 # test of close fit, df = 40, power .80 (their Table 4)
   skip_if_not_installed("semPower")
@@ -102,4 +106,37 @@ test_that("coverage above .98 is flagged and the chosen N is rerun with a second
   expect_type(s$holds, "logical")
   first <- power_monte_carlo(POWER_EXAMPLE, 300, reps = 40)
   expect_false(identical(first$mean_estimate, s$mc$mean_estimate))
+})
+
+test_that("a planned model written without variances is completed to variance 1, with its df", {
+  pop <- c("F1 =~ .7*x1 + .7*x2 + .7*x3", "F2 =~ .7*y1 + .7*y2 + .7*y3", "F2 ~ .3*F1")
+  full <- complete_population(pop)
+  f <- attr(full, "filled")
+  expect_equal(unname(f[c("x1", "F1", "F2")]), c(.51, 1, .91), tolerance = 1e-8)
+  expect_equal(planned_df(pop), 8L)
+  # the same power as the model written in full
+  expect_equal(power_parameter(full, "F2 ~ F1")$n, power_parameter(POWER_EXAMPLE, "F2 ~ F1")$n)
+  expect_error(complete_population("F1 =~ .7*x1 + x2 + .7*x3"), "Give a value for every loading and path")
+  expect_error(complete_population(c("F1 =~ .7*x1 + .7*x2 + .7*x3", "y ~ .8*F1 + .8*x1")), "more than all of the variance")
+  expect_error(complete_population(""), "Write your planned model")
+})
+
+test_that("Monte Carlo power simulates ordinal, non-normal and incomplete data with the planned estimator", {
+  full <- complete_population(c("F1 =~ .7*x1 + .7*x2 + .7*x3", "F2 =~ .7*y1 + .7*y2 + .7*y3", "F2 ~ .4*F1"))
+  pt <- paste(.without_definitions(full), collapse = "\n")
+  d <- power_simulate(pt, 400, 1, power_data_conditions("WLSMV", 4, "symmetric"), c("x1", "x2", "x3", "y1", "y2", "y3"))
+  expect_setequal(unique(d$x1), 1:4)
+  expect_true(all(abs(table(d$x1) / 400 - .25) < .07))            # equal shares with symmetric thresholds
+  d <- power_simulate(pt, 400, 1, power_data_conditions("WLSMV", 4, "skewed"), "x1")
+  expect_gt(mean(d$x1 == 1), .6)                                    # floor effect
+  d <- power_simulate(pt, 2000, 1, power_data_conditions("MLR", skew = 2, kurtosis = 7), character(0))
+  expect_gt(psych::skew(d$x1), 1.4)
+  d <- power_simulate(pt, 2000, 1, power_data_conditions("ML", missing = .2), character(0))
+  expect_lt(abs(mean(is.na(d)) - .2), .02)
+  for (est in c("MLR", "WLSMV")) {
+    mc <- power_monte_carlo(full, 200, reps = 20, cond = power_data_conditions(est, missing = .1))
+    r <- mc[mc$id == "F2 ~ F1", ]
+    expect_gt(r$converged, .9); expect_gt(r$power, .5); expect_lt(abs(r$bias), .15)
+  }
+  expect_match(power_conditions_text(power_data_conditions("WLSMV", 5, missing = .1)), "WLSMV estimation of ordinal items with 5 answer options")
 })

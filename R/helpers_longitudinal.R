@@ -38,6 +38,117 @@ wave_series <- function(df) {
   Filter(Negate(is.null), out)
 }
 
+# The confirmed study design in words.
+design_label <- function(design) {
+  switch(design$type %||% "",
+    cross = "Cross-sectional (each person answered once).",
+    panel = sprintf("Panel data, %d waves.", as.integer(design$waves)),
+    diary = "Diary or experience-sampling data (many measurements per person).",
+    "Not confirmed.")
+}
+
+# ── Items measured at several waves ───────────────────────────────────────────
+
+# Columns whose name marks a wave, before or after the item name: stress1_t1, s2.w3, sleep_q1_wave2,
+# T2_stress1. A marker letter (t, w, wave, time, tp) and a separator are required, because plain
+# trailing digits are how items are numbered. Returns col, item (the name without the wave), wave.
+wave_columns <- function(cols) {
+  suf <- regmatches(cols, regexec("^(.+?)[_.\\s-](?:t|w|wave|time|tp)[_.]?([0-9]{1,2})$", cols, ignore.case = TRUE, perl = TRUE))
+  pre <- regmatches(cols, regexec("^(?:t|w|wave|time|tp)([0-9]{1,2})[_.\\s-](.+)$", cols, ignore.case = TRUE, perl = TRUE))
+  item <- rep(NA_character_, length(cols)); wave <- rep(NA_integer_, length(cols))
+  for (i in seq_along(cols)) {
+    if (length(suf[[i]]) == 3) { item[i] <- suf[[i]][2]; wave[i] <- as.integer(suf[[i]][3]) }
+    else if (length(pre[[i]]) == 3) { item[i] <- pre[[i]][3]; wave[i] <- as.integer(pre[[i]][2]) }
+  }
+  ok <- !is.na(item)
+  data.frame(col = cols[ok], item = item[ok], wave = wave[ok], stringsAsFactors = FALSE)
+}
+
+# Scales that were defined at several waves: factors whose items are the same items measured at
+# different waves. Returns, per repeated scale, its factors in wave order, the waves, and for each
+# item its column at every wave. Factors that do not repeat are left out.
+longitudinal_scale_map <- function(latent_vars) {
+  if (!length(latent_vars)) return(list())
+  info <- lapply(names(latent_vars), function(f) {
+    wc <- wave_columns(latent_vars[[f]])
+    if (nrow(wc) != length(latent_vars[[f]]) || length(unique(wc$wave)) != 1) return(NULL)
+    list(factor = f, wave = wc$wave[1], items = stats::setNames(wc$col, wc$item), key = paste(sort(wc$item), collapse = "|"))
+  })
+  info <- Filter(Negate(is.null), info)
+  if (!length(info)) return(list())
+  keys <- vapply(info, `[[`, "", "key")
+  out <- list()
+  for (k in unique(keys)) {
+    grp <- info[keys == k]
+    waves <- vapply(grp, `[[`, 0L, "wave")
+    if (length(grp) < 2 || anyDuplicated(waves)) next
+    grp <- grp[order(waves)]
+    item_names <- names(grp[[1]]$items)
+    stem <- sub("[_.\\s-]*(t|w|wave|time|tp)?[_.]?[0-9]{1,2}$", "", grp[[1]]$factor, ignore.case = TRUE, perl = TRUE)
+    if (!nzchar(stem)) stem <- grp[[1]]$factor
+    out[[stem]] <- list(factors = vapply(grp, `[[`, "", "factor"), waves = sort(waves),
+                        items = lapply(stats::setNames(item_names, item_names), function(it) vapply(grp, function(g) unname(g$items[it]), "")))
+  }
+  out
+}
+
+# The same item at different waves shares content that the factor does not explain (its specific
+# wording), so its residuals are allowed to covary across waves (Widaman, Ferrer & Conger, 2010).
+longitudinal_residual_covs <- function(latent_vars) {
+  map <- longitudinal_scale_map(latent_vars)
+  unlist(lapply(map, function(m) unlist(lapply(m$items, function(cols) {
+    pr <- utils::combn(cols, 2)
+    sprintf("%s ~~ %s", lavaan_safe_name(pr[1, ]), lavaan_safe_name(pr[2, ]))
+  }), use.names = FALSE)), use.names = FALSE)
+}
+
+# Reliability of each repeated scale at each wave, from run_reliability()'s table: one row per scale,
+# one column per wave (omega, or alpha when omega is not available).
+reliability_by_wave <- function(rel, map) {
+  if (!length(map) || is.null(rel) || !is.null(rel$Error)) return(NULL)
+  waves <- sort(unique(unlist(lapply(map, `[[`, "waves"))))
+  rows <- lapply(names(map), function(stem) {
+    m <- map[[stem]]
+    vals <- vapply(waves, function(w) {
+      f <- m$factors[match(w, m$waves)]
+      r <- rel[rel$Factor == f, ]
+      if (is.na(f) || !nrow(r)) return("\u2014")
+      om <- r$Omega[1]; al <- r$Alpha[1]
+      if (is.finite(om %||% NA)) sprintf("\u03c9 = %s", num0(om, 2)) else if (is.finite(al %||% NA)) sprintf("\u03b1 = %s", num0(al, 2)) else "\u2014"
+    }, "")
+    as.data.frame(as.list(c(Scale = stem, stats::setNames(vals, paste("Wave", waves)))), check.names = FALSE, stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
+}
+
+# Longitudinal measurement invariance of one repeated scale: configural, metric (loadings), scalar
+# (intercepts; thresholds too for ordinal items) and strict (residual variances) across waves, with
+# the same item's residuals covarying across waves (Widaman et al., 2010; Liu et al., 2017, for
+# ordinal items). Fitted with semTools::measEq.syntax; returns the same shape as run_invariance_tests().
+run_longitudinal_invariance <- function(map_entry, df, ordinal_cols, estimator, missing_method) {
+  if (!requireNamespace("semTools", quietly = TRUE)) stop("The semTools package is not installed.")
+  facs <- map_entry$factors
+  model <- paste(vapply(seq_along(facs), function(k)
+    sprintf("%s =~ %s", facs[k], paste(vapply(map_entry$items, `[`, "", k), collapse = " + ")), ""), collapse = "\n")
+  cols <- unlist(map_entry$items, use.names = FALSE)
+  ord <- intersect(ordinal_cols %||% character(0), cols)
+  categorical <- length(ord) > 0
+  steps <- if (categorical) list(config = "", metric = c("thresholds", "loadings"), scalar = c("thresholds", "loadings", "intercepts"),
+                                 strict = c("thresholds", "loadings", "intercepts", "residuals"))
+           else list(config = "", metric = "loadings", scalar = c("loadings", "intercepts"), strict = c("loadings", "intercepts", "residuals"))
+  # For ordinal items, metric also fixes the thresholds: Wu & Estabrook (2016) show loadings alone are
+  # not testable without them.
+  fit_step <- function(eq) tryCatch(suppressWarnings(suppressMessages(semTools::measEq.syntax(model, data = df,
+      ordered = if (categorical) ord else NULL, parameterization = if (categorical) "theta" else "delta",
+      ID.fac = "std.lv", ID.cat = "Wu.Estabrook.2016", longFacNames = list(scale = facs), longIndNames = map_entry$items,
+      long.equal = eq, auto = "all", estimator = estimator,
+      missing = if (categorical && missing_method %in% c("ml", "fiml")) "pairwise" else missing_method, return.fit = TRUE))),
+    error = function(e) list(error = friendly_fit_error(conditionMessage(e), estimator, missing_method)))
+  fits <- lapply(steps, fit_step)
+  list(config = fits$config, metric = fits$metric, scalar = fits$scalar, strict = fits$strict,
+       group_var = NULL, waves = map_entry$waves, model = model, type = "longitudinal", categorical = categorical)
+}
+
 # Columns whose values repeat across rows the way a person id does.
 id_candidates <- function(df) {
   n <- nrow(df)
@@ -91,7 +202,10 @@ detect_data_shape <- function(df) {
 #   series     named list: construct -> its columns, in wave order; all the same length
 #   stationary TRUE: the same lagged effects at every interval (labels a_, c_), which is
 #              easier to read and needs fewer people; FALSE: a separate effect per interval
-build_panel_model <- function(series, model = c("riclpm", "clpm"), stationary = TRUE) {
+#   cross      the cross-lagged effects to estimate, as "from->to"; NULL: all of them. Each
+#              measure always predicts itself at the next wave (the autoregressive effect); a
+#              cross-lagged effect left out is fixed at zero.
+build_panel_model <- function(series, model = c("riclpm", "clpm"), stationary = TRUE, cross = NULL) {
   model <- match.arg(model)
   waves <- unique(lengths(series))
   if (length(waves) != 1) stop("Every measure needs the same number of waves.")
@@ -105,7 +219,8 @@ build_panel_model <- function(series, model = c("riclpm", "clpm"), stationary = 
   }
   for (v in k) for (t in seq_len(waves)) lines <- c(lines, sprintf("%s =~ 1*%s", w(v, t), series[[v]][t]))
   for (t in 2:waves) for (to in k) {
-    rhs <- vapply(k, function(from) {
+    from_k <- k[k == to | is.null(cross) | paste0(k, "->", to) %in% cross]
+    rhs <- vapply(from_k, function(from) {
       label <- if (stationary) paste0(if (from == to) "a_" else "c_", from, "_", to)
                else paste0(if (from == to) "a_" else "c_", from, "_", to, "_", t)
       sprintf("%s*%s", label, w(from, t - 1))
@@ -128,13 +243,13 @@ build_panel_model <- function(series, model = c("riclpm", "clpm"), stationary = 
 }
 
 # Both models on the same data, so the student can see what separating stable differences does.
-fit_panel_models <- function(df, series, stationary = TRUE, estimator = "MLR", missing = "fiml") {
+fit_panel_models <- function(df, series, stationary = TRUE, estimator = "MLR", missing = "fiml", cross = NULL) {
   fit_one <- function(model) tryCatch(
-    lavaan::lavaan(build_panel_model(series, model, stationary), data = df, estimator = estimator,
+    lavaan::lavaan(build_panel_model(series, model, stationary, cross), data = df, estimator = estimator,
                    missing = missing, meanstructure = TRUE, int.ov.free = TRUE),
     error = function(e) list(error = conditionMessage(e)))
   out <- list(riclpm = suppressWarnings(fit_one("riclpm")), clpm = suppressWarnings(fit_one("clpm")),
-              series = series, stationary = stationary, estimator = estimator, missing = missing,
+              series = series, stationary = stationary, estimator = estimator, missing = missing, cross = cross,
               n = nrow(df), waves = length(series[[1]]))
   if (is_lav(out$riclpm) && is_lav(out$clpm))
     out$comparison <- tryCatch(lavaan::lavTestLRT(out$riclpm, out$clpm), error = function(e) NULL)
@@ -142,7 +257,7 @@ fit_panel_models <- function(df, series, stationary = TRUE, estimator = "MLR", m
   # (Mulder & Hamaker, 2021). Needs at least three waves, so that there are two intervals.
   if (stationary && out$waves >= 3 && is_lav(out$riclpm)) {
     free <- suppressWarnings(tryCatch(
-      lavaan::lavaan(build_panel_model(series, "riclpm", FALSE), data = df, estimator = estimator,
+      lavaan::lavaan(build_panel_model(series, "riclpm", FALSE, cross), data = df, estimator = estimator,
                      missing = missing, meanstructure = TRUE, int.ov.free = TRUE),
       error = function(e) NULL))
     if (is_lav(free) && isTRUE(lavaan::lavInspect(free, "converged")))
@@ -315,13 +430,23 @@ dsem_structure_clean <- function(q, random = character(0), zero = character(0), 
        independent = isTRUE(independent) && q > 1)
 }
 
-# The preset a structure corresponds to, or "custom".
+# The preset a structure corresponds to, or "custom". Presets are about random effects; which
+# cross-lagged effects are estimated at all is asked separately, so an omitted effect does not count.
 dsem_preset_of <- function(q, structure) {
   for (k in c("means", "dynamics", "full")) {
     ref <- dsem_structure(q, k)
-    if (setequal(ref$random, structure$random) && !length(structure$zero) && !isTRUE(structure$independent)) return(k)
+    if (setequal(setdiff(ref$random, structure$zero), structure$random) && !isTRUE(structure$independent)) return(k)
   }
   "custom"
+}
+
+# The cross-lagged parameters of a DSEM as from/to pairs of the measures.
+dsem_cross_map <- function(vars) {
+  cross <- dsem_param_names(length(vars))$cross
+  if (!length(cross)) return(data.frame(param = character(0), from = character(0), to = character(0)))
+  eff <- sub("^Cross-lag ", "", dsem_effects(list(summary = data.frame(Param = cross), vars = vars))$Effect)
+  parts <- strsplit(eff, " \u2192 ")
+  data.frame(param = cross, from = vapply(parts, `[`, "", 1), to = vapply(parts, `[`, "", 2), stringsAsFactors = FALSE)
 }
 
 # The mlts_model() arguments for a structure.
@@ -375,7 +500,8 @@ dsem_structure_label <- function(result) {
   structure <- result$structure %||% dsem_structure(length(result$vars), result$preset %||% "means")
   q <- length(result$vars)
   preset <- dsem_preset_of(q, structure)
-  if (preset != "custom") return(tolower(DSEM_PRESETS[[preset]]$label))
+  if (preset != "custom") return(paste0(tolower(DSEM_PRESETS[[preset]]$label),
+    if (length(structure$zero)) paste0("; ", paste(vapply(structure$zero, dsem_symbol, "", html = FALSE), collapse = ", "), " = 0")))
   random <- vapply(structure$random, dsem_symbol, "", html = FALSE)
   paste0("random \u03bc", if (length(random)) paste0(", ", paste(random, collapse = ", ")),
          if (length(structure$zero)) paste0("; ", paste(vapply(structure$zero, dsem_symbol, "", html = FALSE), collapse = ", "), " = 0"),
@@ -897,8 +1023,8 @@ longitudinal_script <- function(rv) {
     res <- rv$panel_result
     out <- c(out, "# ── Longitudinal models: panel models ─────────────────────────────────────",
       "# Random-intercept cross-lagged panel model (Hamaker, Kuiper & Grasman, 2015), next to the classic CLPM.",
-      paste0("riclpm_model <- '\n", build_panel_model(res$series, "riclpm", res$stationary), "\n'"),
-      paste0("clpm_model <- '\n", build_panel_model(res$series, "clpm", res$stationary), "\n'"),
+      paste0("riclpm_model <- '\n", build_panel_model(res$series, "riclpm", res$stationary, res$cross), "\n'"),
+      paste0("clpm_model <- '\n", build_panel_model(res$series, "clpm", res$stationary, res$cross), "\n'"),
       sprintf("riclpm <- lavaan::lavaan(riclpm_model, data = df, estimator = \"%s\", missing = \"%s\", meanstructure = TRUE, int.ov.free = TRUE)", res$estimator, res$missing),
       sprintf("clpm <- lavaan::lavaan(clpm_model, data = df, estimator = \"%s\", missing = \"%s\", meanstructure = TRUE, int.ov.free = TRUE)", res$estimator, res$missing),
       "summary(riclpm, standardized = TRUE, fit.measures = TRUE)",
@@ -1121,7 +1247,7 @@ explain_growth <- function(res) {
   fi <- get_fit_indices(res$fit)
   good <- isTRUE(fi$cfi >= .95 && fi$rmsea <= .08)
   poor <- isTRUE(fi$cfi < .90 || fi$rmsea > .10)
-  out <- list(fit = finding(if (good) "ok" else if (poor) "attention" else "info", paste("Fit:", apa_fit(fi)),
+  out <- list(overfit = overfit_check(fi), fit = finding(if (good) "ok" else if (poor) "attention" else "info", paste("Fit:", apa_fit(fi)),
     "Fit of the growth shape to the means and covariances of the waves.", refs = "curran_growth",
     action = if (poor) { if (identical(res$shape, "linear")) "The change may not be a straight line: compare the free (latent basis) or quadratic shape." else "Read the growth factors with caution; the shape does not describe the waves well." } else NULL))
   gp <- growth_parameters(res)

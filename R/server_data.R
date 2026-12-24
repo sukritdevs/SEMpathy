@@ -52,10 +52,16 @@ server_data <- function(id, rv) {
     rv$variable_labels <- imported$labels
     rv$measurement_levels <- detect_measurement_levels(df)
     rv$ordinal_cols <- names(rv$measurement_levels)[rv$measurement_levels %in% c("binary", "ordinal")]
+    # A new dataset needs its design confirmed again; the practice datasets come with theirs.
+    rv$design <- NULL
     # cfa_inv_group_var / sem_inv_group_var populate themselves reactively (see
     # server_cfa.R / server_sem.R) from rv$df + rv$variable_labels, set just above.
     if (!is.null(example_key)) {
       rv$example_key <- example_key
+      shape <- detect_data_shape(df)
+      rv$design <- if (identical(shape$shape, "diary")) list(type = "diary")
+                   else if (identical(EXAMPLES[[example_key]]$track, "longitudinal")) list(type = "panel", waves = as.integer(shape$waves %||% length(unique(wave_columns(names(df))$wave))))
+                   else list(type = "cross")
       # Open the scale cards with readable names instead of the column prefixes.
       groups <- get_prefix_groups(df)$scale_groups
       names_for <- EXAMPLES[[example_key]]$scales
@@ -238,5 +244,48 @@ server_data <- function(id, rv) {
   # reference audit). Cross-module top-level page navigation goes through
   # goto_page(rv, "tab_x"), consumed by one observer in app_server().
 
+
+  # ── Study design: asked once, used by Scales, CFA and the longitudinal models ──
+  output$design_ui <- renderUI({
+    req(rv$df)
+    det <- detect_data_shape(rv$df)
+    wc <- wave_columns(names(rv$df))
+    waves <- sort(unique(wc$wave))
+    guess <- if (!is.null(rv$design$type)) rv$design$type else switch(det$shape, diary = "diary", panel = , panel_long = "panel",
+                                                                     if (length(waves) >= 2) "panel" else "cross")
+    tagList(
+      if (length(waves) >= 2) p(class = "sem-detected", tags$b("Columns marked with a wave were found: "),
+        sprintf("waves %s, such as %s.", paste(waves, collapse = ", "), paste(utils::head(wc$col, 3), collapse = ", ")))
+      else if (det$shape == "diary") p(class = "sem-detected", tags$b("It looks like diary data: "), det$reason),
+      described_radio(session$ns("design_type"), "How were the data collected?", list(
+        cross = list("Once per person", "Cross-sectional: each person answered once."),
+        panel = list("At a few waves", "The same people at 2 or more waves, months or years apart. One row per person, a column per item and wave (for example stress1_t1, stress1_t2)."),
+        diary = list("Many times per person", "Daily diary or experience sampling: usually 20 or more measurements per person, one row per measurement.")),
+        guess),
+      conditionalPanel(sprintf("input['%s'] == 'panel'", session$ns("design_type")),
+        numericInput(session$ns("design_waves"), "How many waves?", rv$design$waves %||% (if (length(waves) >= 2) length(waves) else 3),
+                     min = 2, max = 30, step = 1, width = "160px"),
+        p(class = "hint", "Items measured at each wave are then grouped by scale and wave on the Scales page, reliability is reported for every wave, and the CFA page can test whether the scales measure the same thing at every wave.")),
+      actionButton(session$ns("confirm_design_btn"), if (is.null(rv$design)) "Confirm design" else "Update design", class = "btn-outline-primary"),
+      if (!is.null(rv$design)) p(class = "hint", tags$b("Confirmed: "), design_label(rv$design)))
+  })
+
+  observeEvent(input$confirm_design_btn, {
+    req(rv$df, input$design_type)
+    type <- input$design_type
+    waves <- if (type == "panel") as.integer(input$design_waves %||% NA) else NA_integer_
+    if (type == "panel") {
+      if (is.na(waves) || waves < 2) { showNotification("Give the number of waves (at least 2).", type = "warning"); return() }
+      found <- sort(unique(wave_columns(names(rv$df))$wave))
+      if (length(found) && length(found) != waves)
+        showNotification(sprintf("The column names mark %d waves (%s), not %d. Check the number, or rename the columns so that each ends in its wave (for example _t1).",
+                                 length(found), paste(found, collapse = ", "), waves), type = "warning", duration = 12)
+      if (!length(found))
+        showNotification("No column names mark a wave. Name each item column with its wave (for example stress1_t1, stress1_t2) so the scales can be matched across waves.",
+                         type = "warning", duration = 12)
+    }
+    rv$design <- list(type = type, waves = if (type == "panel") waves)
+    log_decision(rv, "Data", "Study design", design_label(rv$design))
+  })
   })
 }

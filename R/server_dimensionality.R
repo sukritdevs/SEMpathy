@@ -233,6 +233,8 @@ server_dimensionality <- function(id, rv) {
       tags$b("General caveats for this comparison:"),
       tags$ul(
         tags$li("AIC/BIC are only meaningful under ML/MLR estimation; with WLSMV they are unavailable."),
+        tags$li("Models with more free parameters fit better whether or not they are right: a bifactor model in particular fits almost any data well, because its general and group factors can absorb noise ",
+                cite("https://doi.org/10.1207/s15327906mbr4103_1", "(Preacher, 2006)"), ". Prefer the simpler model when fit is similar, and use BIC, which penalises the extra parameters."),
         tags$li("Bifactor and second-order models with fewer than 3 items per group factor, or small samples, are ",
                 "prone to non-convergence, negative variances (Heywood cases), or unstable estimates ",
                 cite("https://doi.org/10.1177/0013164413495237", "(Wolf, Harrington, Clark, & Miller, 2013)"),

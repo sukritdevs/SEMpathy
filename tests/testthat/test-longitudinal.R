@@ -193,7 +193,10 @@ test_that("the panel journey runs through the module server and is logged", {
     session$setInputs(lon_series = c("stress", "sleep"), confirm_lon_btn = 2)
     expect_equal(rv$lon$shape, "panel")
     session$setInputs(panel_stationary = TRUE, fit_panel_btn = 1)
+    expect_null(rv$panel_result)                                 # the cross-lagged effects were not chosen yet
+    session$setInputs(cross_stress__sleep = "both", fit_panel_btn = 2)
     expect_true(is_lav(rv$panel_result$riclpm))
+    expect_setequal(rv$panel_result$cross, c("stress->sleep", "sleep->stress"))
     expect_match(as.character(output$panel_diagram_ui$html), "<svg")
     expect_true(all(c("Panel measures", "Panel model") %in% vapply(rv$decision_log, `[[`, "", "decision")))
   }))
@@ -414,4 +417,73 @@ test_that("the growth curve runs from the page for two measures, and is describe
   expect_match(text, "linear latent growth curve (Curran et al., 2010) for stress and sleep, estimated jointly", fixed = TRUE)
   expect_false(grepl(") (", text, fixed = TRUE))
   expect_match(paste(longitudinal_script(shiny::isolate(shiny::reactiveValuesToList(rv))), collapse = "\n"), "lavaan::growth(growth_model", fixed = TRUE)
+})
+
+# ── Scales measured at several waves ──
+long_items_data <- function(n = 400, seed = 1) {
+  pop <- paste("S1 =~ .7*s1_t1 + .7*s2_t1 + .6*s3_t1 + .7*s4_t1", "S2 =~ .7*s1_t2 + .7*s2_t2 + .6*s3_t2 + .7*s4_t2",
+               "S3 =~ .7*s1_t3 + .7*s2_t3 + .6*s3_t3 + .7*s4_t3", "Q1 =~ .8*q1_t1 + .7*q2_t1 + .7*q3_t1",
+               "Q2 =~ .8*q1_t2 + .7*q2_t2 + .7*q3_t2", "Q3 =~ .8*q1_t3 + .7*q2_t3 + .7*q3_t3",
+               "S1 ~~ .6*S2 + .5*S3", "S2 ~~ .6*S3", "Q1 ~~ .5*Q2", "Q2 ~~ .5*Q3", sep = "\n")
+  d <- lavaan::simulateData(pop, sample.nobs = n, standardized = TRUE, seed = seed); d$age <- stats::rnorm(n); d
+}
+
+test_that("wave columns are recognised before or after the item name, and item numbers are not waves", {
+  wc <- wave_columns(c("SUP1", "INT1", "stress_t1", "T2_sleep3", "x.w3", "mood_wave12", "age"))
+  expect_equal(wc$col, c("stress_t1", "T2_sleep3", "x.w3", "mood_wave12"))
+  expect_equal(wc$item, c("stress", "sleep3", "x", "mood"))
+  expect_equal(wc$wave, c(1L, 2L, 3L, 12L))
+})
+
+test_that("items measured at each wave form one scale per wave, matched across waves with residual covariances", {
+  d <- long_items_data()
+  g <- get_prefix_groups(d)
+  expect_setequal(names(g$scale_groups), c("q_T1", "q_T2", "q_T3", "s_T1", "s_T2", "s_T3"))
+  expect_equal(g$scale_groups$s_T2, paste0("s", 1:4, "_t2"))
+  map <- longitudinal_scale_map(g$scale_groups)
+  expect_setequal(names(map), c("q", "s"))
+  expect_equal(map$s$items$s3, c("s3_t1", "s3_t2", "s3_t3"))
+  covs <- longitudinal_residual_covs(g$scale_groups)
+  expect_length(covs, 7 * 3)                                # 7 items, 3 pairs of waves each
+  expect_true("s1_t1 ~~ s1_t3" %in% covs)
+  expect_true(all(covs %in% strsplit(build_model_string(g$scale_groups), "\n")[[1]]))
+  # a scale whose items differ at one wave is not matched
+  lv <- g$scale_groups; lv$s_T3 <- lv$s_T3[-4]
+  expect_equal(longitudinal_scale_map(lv)$s$waves, 1:2)       # wave 3 has other items, so it is left out
+  rel <- run_reliability(d, g$scale_groups, "alpha")
+  tab <- reliability_by_wave(rel, map)
+  expect_equal(names(tab), c("Scale", "Wave 1", "Wave 2", "Wave 3"))
+  expect_match(tab$`Wave 2`[tab$Scale == "s"], "^\u03b1 = \\.7")
+})
+
+test_that("invariance across waves holds for a scale simulated as invariant", {
+  d <- long_items_data(500)
+  map <- longitudinal_scale_map(get_prefix_groups(d)$scale_groups)
+  inv <- run_longitudinal_invariance(map$s, d, character(0), "ML", "listwise")
+  summ <- summarise_invariance(inv)
+  expect_equal(summ$fit_table$df, c(39L, 45L, 51L, 59L))     # 4 items x 3 waves, residual covariances across waves
+  expect_true(all(summ$diff_table$Overall == "Constraints supported"))
+  expect_equal(inv$type, "longitudinal")
+})
+
+test_that("the cross-lagged effects are the ones chosen; autoregressive effects are always in", {
+  s <- build_panel_model(SERIES, cross = "stress->sleep")
+  expect_match(s, "c_stress_sleep*wstress1", fixed = TRUE)
+  expect_false(grepl("c_sleep_stress", s, fixed = TRUE))
+  expect_match(s, "a_sleep_sleep*wsleep1", fixed = TRUE)
+  none <- build_panel_model(SERIES, cross = character(0))
+  expect_false(grepl("c_", none, fixed = TRUE))
+  res <- fit_panel_models(panel(), SERIES, cross = "stress->sleep")
+  e <- panel_effects(res$riclpm, SERIES)
+  expect_equal(e$From[e$Kind == "Cross-lagged"], "stress")
+  expect_equal(res$cross, "stress->sleep")
+})
+
+test_that("the Data page asks for the study design and the number of waves", {
+  rv <- shiny::reactiveValues(df = long_items_data(100), decision_log = list(), specs = list())
+  shiny::testServer(server_data, args = list(rv = rv), {
+    session$setInputs(design_type = "panel", design_waves = 3, confirm_design_btn = 1)
+    expect_equal(rv$design, list(type = "panel", waves = 3L))
+    expect_match(design_label(rv$design), "Panel data, 3 waves", fixed = TRUE)
+  })
 })

@@ -122,7 +122,7 @@ robust_zip <- function(file, out_dir) {
   }
 }
 
-fit_row_ui <- function(fi, label = "", n = NA) {
+fit_row_ui <- function(fi, label = "", n = NA, modifications = 0L) {
   reading <- explain_fit(fi, n)
   num <- function(v) if (is.null(v) || is.na(v)) "\u2014" else sprintf("%.3f", v)
   level <- function(val, good, acceptable, higher = TRUE) {
@@ -150,6 +150,7 @@ fit_row_ui <- function(fi, label = "", n = NA) {
       metric(fi$srmr_label %||% "SRMR", num(fi$srmr), "aim for .08 or less", level(fi$srmr, th$srmr_good, th$srmr_acceptable, FALSE))),
     apa_line(apa_fit(fi)),
     p(class = "sem-fit-action", reading$action),
+    finding_list(Filter(Negate(is.null), list(overfit_check(fi, modifications)))),
     guide("What these indices mean",
       tags$ul(lapply(reading$points, tags$li)),
       p("The cutoffs come from simulations of particular models ", cite("hu_bentler", end = ""), " and do not generalise to every model ",
@@ -189,7 +190,7 @@ NAV_PAGES <- list(
     is_done = function(rv) TRUE
   ),
   tab_power = list(
-    group = "PLAN", label = "Power & sample size", icon = "N", optional = TRUE,
+    group = "PLAN", label = "Power & sample size", icon = "N",
     description = "How many people you need, for the model's fit and for particular paths",
     context_title = "Power and sample size",
     is_done = function(rv) !is.null(rv$power_rmsea) || !is.null(rv$power_params)

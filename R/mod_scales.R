@@ -11,6 +11,7 @@ scalesUI <- function(id) {
       tabPanel("Scales and reliability", value = "tab_scales_main",
         div(class = "sem-rail-layout",
           div(class = "sem-rail-main",
+            uiOutput(ns("longitudinal_scales_ui")),
             uiOutput(ns("reverse_coding_ui")),
             div(class = "sem-card scale-config-card",
               h2("Indicator sets"),
@@ -24,7 +25,8 @@ scalesUI <- function(id) {
                 actionButton(ns("add_custom_lv_btn"), "Add this scale", class = "btn-outline-primary"))
             ),
             uiOutput(ns("custom_lv_list_ui")),
-            uiOutput(ns("reliability_results_ui"))
+            uiOutput(ns("reliability_results_ui")),
+            uiOutput(ns("reliability_by_wave_ui"))
           ),
           tags$aside(class = "sem-rail",
             div(class = "sem-card",

@@ -502,6 +502,40 @@ server_scales <- function(id, rv) {
       DTOutput(session$ns("reliability_table_inline")))
   })
 
+  # ── Panel data: the same scales at every wave ──
+  output$longitudinal_scales_ui <- renderUI({
+    req(rv$df)
+    if (!identical(rv$design$type, "panel")) return(NULL)
+    wc <- wave_columns(names(rv$df_original %||% rv$df))
+    map <- longitudinal_scale_map(rv$latent_vars %||% list())
+    wave_factors <- Filter(function(items) { w <- wave_columns(items); nrow(w) == length(items) && length(unique(w$wave)) == 1 }, rv$latent_vars %||% list())
+    unmatched <- setdiff(names(wave_factors), unlist(lapply(map, `[[`, "factors")))
+    div(class = "sem-card", h2(sprintf("Panel data: %d waves", as.integer(rv$design$waves))),
+      finding_list(Filter(Negate(is.null), list(
+        if (!nrow(wc)) finding("attention", "No column names mark a wave",
+          "The items cannot be matched across waves. Name each item column with its wave (for example stress1_t1, stress1_t2, stress1_t3) and load the file again.")
+        else finding("info", "Each scale is defined at every wave",
+          "Items measured at each wave are grouped by scale and wave (for example s_T1, s_T2): every wave is its own factor. Keep the same items at every wave and name the factors with the wave at the end (Stress_T1, Stress_T2), so they are matched across waves.",
+          refs = "widaman_2010"),
+        if (length(map)) finding("ok", sprintf("Matched across waves: %s", paste(sprintf("%s (waves %s, %d items)", names(map),
+            vapply(map, function(m) paste(m$waves, collapse = ", "), ""), vapply(map, function(m) length(m$items), 0L)), collapse = "; ")),
+          "Reliability is calculated for each wave separately: it can change over time, and a scale is only as reliable as it is at the wave you analyse. Before comparing scores over time or using them in the panel models, test on the CFA page (Invariance, across waves) whether the items measure the same thing at every wave. The joint CFA lets the same item's residuals correlate across waves.",
+          refs = c("widaman_2010", "liu_2017")),
+        if (length(unmatched)) finding("attention", sprintf("Not matched across waves: %s", paste(unmatched, collapse = ", ")),
+          "These factors do not have the same items at the other waves. Give every wave the same items, or invariance over time cannot be tested.")))))
+  })
+  output$reliability_by_wave_ui <- renderUI({
+    req(rv$reliability_results, identical(rv$design$type, "panel"))
+    tab <- reliability_by_wave(rv$reliability_results, longitudinal_scale_map(rv$latent_vars %||% list()))
+    req(tab)
+    div(class = "sem-card", h2("Reliability by wave"),
+      p(class = "hint", "\u03c9 where it could be estimated, otherwise \u03b1. A drop at one wave means that wave's scores carry more error; differences between waves are only interpretable if the scale is invariant over time."),
+      tableOutput(session$ns("reliability_by_wave_table")))
+  })
+  output$reliability_by_wave_table <- renderTable({
+    reliability_by_wave(rv$reliability_results, longitudinal_scale_map(rv$latent_vars %||% list()))
+  }, striped = TRUE, spacing = "s")
+
   output$reliability_table_inline <- renderDT({
     req(rv$reliability_results)
     res <- rv$reliability_results

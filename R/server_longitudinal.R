@@ -18,7 +18,8 @@ server_longitudinal <- function(id, rv) {
 
   # Drawn already set to the detected shape, so a quick Confirm never uses a stale default.
   output$shape_choice_ui <- renderUI({
-    guess <- if (identical(detected()$shape, "diary")) "diary" else "panel"
+    # The design confirmed on the Data page comes first, then what the data look like.
+    guess <- if (isTRUE(rv$design$type %in% c("panel", "diary"))) rv$design$type else if (identical(detected()$shape, "diary")) "diary" else "panel"
     div(class = "sem-settings-grid sem-two", div(class = "sem-card",
       described_radio(session$ns("lon_shape"), "Your data is", list(
         panel = list("Panel data", "A few waves (3 to about 10), months or years apart. One row per person, a column per wave."),
@@ -36,18 +37,29 @@ server_longitudinal <- function(id, rv) {
     p(class = "sem-detected", tags$b(text), d$reason, " Check below and change it if this is wrong.")
   })
 
+  # Repeated measures: the scales confirmed at every wave on the Scales page (scored as the mean of
+  # their items at each wave), and columns that already hold one score per wave.
   series_choices <- reactive({
+    map <- longitudinal_scale_map(rv$latent_vars %||% list())
+    from_scales <- if (length(map)) stats::setNames(paste0("scale:", names(map)),
+      sprintf("%s: scale from step 2, mean of its %d items at waves %s", names(map), vapply(map, function(m) length(m$items), 0L),
+              vapply(map, function(m) paste(m$waves, collapse = ", "), ""))) else character(0)
     series <- wave_series(rv$df %||% data.frame())
-    if (!length(series)) return(character(0))
-    stats::setNames(names(series), sprintf("%s: %s", names(series), vapply(series, function(s) paste(s$columns, collapse = ", "), "")))
+    # Item columns are matched as scales, not as measures of their own.
+    in_scales <- unlist(lapply(map, function(m) unlist(m$items)), use.names = FALSE)
+    series <- Filter(function(x) !any(x$columns %in% in_scales) && !any(x$columns %in% unlist(rv$latent_vars, use.names = FALSE)), series)
+    c(from_scales, if (length(series)) stats::setNames(names(series), sprintf("%s: %s", names(series), vapply(series, function(s) paste(s$columns, collapse = ", "), ""))))
   })
 
   output$series_ui <- renderUI({
     choices <- series_choices()
     if (!length(choices)) return(p(class = "hint", "No columns that end in a wave number (such as stress_t1, stress_t2) were found. Name the columns that way in your file, then load it again."))
-    explicit <- names(Filter(function(s) s$explicit, wave_series(rv$df)))
-    checkboxGroupInput(session$ns("lon_series"), NULL, choices = choices,
-                       selected = isolate(names(rv$lon$series)) %||% explicit, width = "100%")
+    explicit <- intersect(c(grep("^scale:", choices, value = TRUE), names(Filter(function(s) s$explicit, wave_series(rv$df)))), choices)
+    tagList(
+      checkboxGroupInput(session$ns("lon_series"), NULL, choices = choices,
+                         selected = { prev <- intersect(isolate(rv$lon$picked %||% names(rv$lon$series)), choices)
+                                      if (length(prev)) prev else explicit }, width = "100%"),
+      if (any(grepl("^scale:", choices))) p(class = "hint", "Scale scores carry measurement error and assume the scale is invariant over time: test that on the CFA page (Invariance, across waves) first."))
   })
 
   output$diary_columns_ui <- renderUI({
@@ -77,12 +89,26 @@ server_longitudinal <- function(id, rv) {
       chosen <- input$lon_series %||% character(0)
       if (length(chosen) < 2) { showNotification("Tick at least two measures.", type = "warning"); return() }
       all_series <- wave_series(rv$df)
-      series <- lapply(all_series[chosen], `[[`, "columns")
+      series <- lapply(all_series[intersect(chosen, names(all_series))], `[[`, "columns")
+      # Scales: mean of the items at each wave, added to the data as one column per wave.
+      map <- longitudinal_scale_map(rv$latent_vars %||% list())
+      for (key in grep("^scale:", chosen, value = TRUE)) {
+        stem <- sub("^scale:", "", key); m <- map[[stem]]; if (is.null(m)) next
+        existing <- paste0(lavaan_safe_name(m$factors), "_mean")
+        if (!all(existing %in% names(rv$df))) {
+          tot <- compute_scale_totals(rv$df, rv$latent_vars[m$factors], "mean")
+          rv$df <- tot$df; rv$totals_added <- unique(c(rv$totals_added, tot$added))
+          rv$variable_labels <- c(rv$variable_labels, tot$labels)
+          existing <- tot$added
+        }
+        series[[stem]] <- existing
+      }
+      series <- series[intersect(c(sub("^scale:", "", chosen)), names(series))]
       if (length(unique(lengths(series))) != 1) {
         showNotification("The ticked measures have different numbers of waves. Tick measures with the same waves.", type = "warning"); return()
       }
       if (lengths(series)[1] < 3) { showNotification("Panel models need at least three waves.", type = "warning"); return() }
-      rv$lon <- list(shape = "panel", series = series)
+      rv$lon <- list(shape = "panel", series = series, picked = chosen)
       log_decision(rv, "Over time", "Panel measures", paste(sprintf("%s (%s)", names(series), vapply(series, paste, "", collapse = ", ")), collapse = "; "))
       updateTabsetPanel(session, "lon_tabs", selected = "lon_panel")
     } else {
@@ -134,18 +160,44 @@ server_longitudinal <- function(id, rv) {
       tags$li(tags$b(v), sprintf(": %d waves", length(rv$lon$series[[v]])))))
   })
 
+  # What predicts what: asked for every pair of measures, with no answer preselected.
+  panel_pairs <- reactive({ req(rv$lon$series); k <- names(rv$lon$series); if (length(k) < 2) list() else utils::combn(k, 2, simplify = FALSE) })
+  pair_id <- function(p) session$ns(paste0("cross_", make.names(p[1]), "__", make.names(p[2])))
+  output$panel_paths_ui <- renderUI({
+    pairs <- panel_pairs(); req(length(pairs))
+    tagList(
+      p(class = "hint", "Each measure predicts itself at the next wave (its autoregressive effect). Which cross-lagged effects should the model estimate?"),
+      lapply(pairs, function(p) selectInput(pair_id(p), sprintf("%s and %s", p[1], p[2]),
+        c("Choose\u2026" = "", stats::setNames("both", "Both directions (test which way it runs)"),
+          stats::setNames("ab", sprintf("%s \u2192 %s only", p[1], p[2])), stats::setNames("ba", sprintf("%s \u2192 %s only", p[2], p[1])),
+          stats::setNames("none", "Neither (no cross-lagged effect)")),
+        isolate(input[[paste0("cross_", make.names(p[1]), "__", make.names(p[2]))]]) %||% "", width = "100%")),
+      p(class = "hint", "Estimate both directions when the direction is the question. Leave a direction out only if theory or the design rules it out: an effect left out is fixed at zero, which can bias the others."))
+  })
+  chosen_cross <- function() {
+    pairs <- panel_pairs()
+    answers <- vapply(pairs, function(p) input[[paste0("cross_", make.names(p[1]), "__", make.names(p[2]))]] %||% "", "")
+    if (any(!nzchar(answers))) return(NULL)
+    unlist(Map(function(p, a) switch(a, both = c(paste0(p[1], "->", p[2]), paste0(p[2], "->", p[1])),
+                                    ab = paste0(p[1], "->", p[2]), ba = paste0(p[2], "->", p[1]), none = character(0)),
+               pairs, answers), use.names = FALSE) %||% character(0)
+  }
+
   observeEvent(input$fit_panel_btn, {
     req(rv$df, rv$lon$series)
+    cross <- chosen_cross()
+    if (is.null(cross)) { showNotification("Choose which cross-lagged effects to estimate for every pair of measures.", type = "warning", duration = 8); return() }
     withProgress(message = "Fitting the RI-CLPM and the CLPM", value = .3, {
       res <- fit_panel_models(rv$df, rv$lon$series, stationary = isTRUE(input$panel_stationary),
-                              estimator = input$panel_estimator %||% "MLR", missing = input$panel_missing %||% "fiml")
+                              estimator = input$panel_estimator %||% "MLR", missing = input$panel_missing %||% "fiml", cross = cross)
     })
     if (!is_lav(res$riclpm)) {
       showNotification(paste("The RI-CLPM could not be fitted:", res$riclpm$error), type = "error", duration = 20); return()
     }
     rv$panel_result <- res
-    log_decision(rv, "Over time", "Panel model", sprintf("RI-CLPM and CLPM, %s lagged effects, %s with %s",
-      if (isTRUE(input$panel_stationary)) "time-invariant" else "time-varying", res$estimator, toupper(res$missing)))
+    log_decision(rv, "Over time", "Panel model", sprintf("RI-CLPM and CLPM, %s lagged effects, %s with %s; cross-lagged effects: %s",
+      if (isTRUE(input$panel_stationary)) "time-invariant" else "time-varying", res$estimator, toupper(res$missing),
+      if (length(cross)) paste(sub("->", " \u2192 ", cross, fixed = TRUE), collapse = ", ") else "none"))
   })
 
   output$panel_findings_ui <- renderUI({ req(rv$panel_result); finding_list(explain_panel(rv$panel_result)) })
@@ -157,7 +209,7 @@ server_longitudinal <- function(id, rv) {
       paste(sprintf("%s \u2192 %s, \u03b2 = %s, %s", lagged$From, lagged$To, num0(lagged$Beta, 2), vapply(lagged$p, pval, "")), collapse = "; "), ".")
     apa_line(text)
   })
-  output$panel_syntax <- renderText({ req(rv$panel_result); build_panel_model(rv$panel_result$series, "riclpm", rv$panel_result$stationary) })
+  output$panel_syntax <- renderText({ req(rv$panel_result); build_panel_model(rv$panel_result$series, "riclpm", rv$panel_result$stationary, rv$panel_result$cross) })
   output$panel_diagram_ui <- renderUI({
     req(rv$panel_result)
     panel_diagram(panel_effects(rv$panel_result$riclpm, rv$panel_result$series), rv$panel_result$series, rv$panel_result$waves)
@@ -288,6 +340,8 @@ server_longitudinal <- function(id, rv) {
         "Arrows in the first are lagged effects from one wave to the next. Lines in the other two are partial correlations. Slate is positive, rust negative; thicker is stronger."),
       if (!is.na(fit["rmsea"])) finding(if (fit["cfi"] >= .95 && fit["rmsea"] <= .06) "ok" else "info",
         sprintf("Model fit: CFI %.3f, RMSEA %.3f", fit["cfi"], fit["rmsea"])),
+      if (!is.na(fit["rmsea"])) overfit_check(list(converged = TRUE, tli = unname(fit["tli"]), chisq = unname(fit["chisq"]), df = unname(fit["df"]),
+                                                   npar = unname(fit["npar"]), nobs = unname(fit["nobs"]))),
       finding("info", "Fixed across people", "Unlike DSEM, these networks are the same for everyone; only the usual levels differ between people.", refs = "epskamp_panel")))
   })
 
@@ -343,14 +397,39 @@ server_longitudinal <- function(id, rv) {
                          selected = intersect(start$random, names$phi)),
       checkboxGroupInput(session$ns("dsem_random_ln"), "Random innovation variances", choiceNames = volatility$names, choiceValues = volatility$values,
                          selected = intersect(start$random, names$lnsigma)),
-      if (q > 1) tagList(
-        checkboxGroupInput(session$ns("dsem_zero"), "Omit cross-lagged effects (fix to 0)", choiceNames = dsem_choices(names$cross)$names, choiceValues = names$cross),
-        checkboxInput(session$ns("dsem_independent"), HTML("Uncorrelated innovations, r(\u03b6<sub>k</sub>, \u03b6<sub>l</sub>) = 0"), FALSE)),
+      if (q > 1) checkboxInput(session$ns("dsem_independent"), HTML("Uncorrelated innovations, r(\u03b6<sub>k</sub>, \u03b6<sub>l</sub>) = 0"), FALSE),
       uiOutput(session$ns("dsem_structure_summary")))
+  })
+  # What predicts what: asked for every pair of measures, with no answer preselected, as for the
+  # panel models. Each measure always predicts itself on the next occasion.
+  dsem_pairs <- reactive({ v <- rv$lon$vars; if (length(v) < 2) list() else utils::combn(v, 2, simplify = FALSE) })
+  dsem_pair_key <- function(p) paste0("dsem_cross_", make.names(p[1]), "__", make.names(p[2]))
+  output$dsem_paths_ui <- renderUI({
+    pairs <- dsem_pairs()
+    if (!length(pairs)) return(p(class = "hint", "With one measure the model has only its carry-over (autoregressive) effect."))
+    tagList(
+      p(class = "hint", "Each measure predicts itself at the next occasion (carry-over). Which spill-over (cross-lagged) effects should the model estimate?"),
+      lapply(pairs, function(p) selectInput(session$ns(dsem_pair_key(p)), sprintf("%s and %s", p[1], p[2]),
+        c("Choose\u2026" = "", stats::setNames("both", "Both directions (test which way it runs)"),
+          stats::setNames("ab", sprintf("%s \u2192 %s only", p[1], p[2])), stats::setNames("ba", sprintf("%s \u2192 %s only", p[2], p[1])),
+          stats::setNames("none", "Neither (no spill-over)")),
+        isolate(input[[dsem_pair_key(p)]]) %||% "", width = "100%")),
+      p(class = "hint", "Leave a direction out only if theory or the design rules it out: an omitted effect is fixed at zero, which can bias the others."))
+  })
+  # The cross-lagged parameters to fix at zero; NULL while a pair is unanswered.
+  dsem_zero_now <- reactive({
+    pairs <- dsem_pairs(); if (!length(pairs)) return(character(0))
+    answers <- vapply(pairs, function(p) input[[dsem_pair_key(p)]] %||% "", "")
+    if (any(!nzchar(answers))) return(NULL)
+    cm <- dsem_cross_map(rv$lon$vars)
+    keep <- unlist(Map(function(p, a) switch(a, both = list(c(p[1], p[2]), c(p[2], p[1])), ab = list(c(p[1], p[2])), ba = list(c(p[2], p[1])), none = list()),
+                       pairs, answers), recursive = FALSE)
+    kept <- vapply(keep, paste, "", collapse = "->")
+    cm$param[!paste(cm$from, cm$to, sep = "->") %in% kept]
   })
   dsem_structure_now <- reactive({
     req(length(rv$lon$vars) >= 1)
-    dsem_structure_clean(length(rv$lon$vars), c(input$dsem_random_phi, input$dsem_random_ln), input$dsem_zero, input$dsem_independent)
+    dsem_structure_clean(length(rv$lon$vars), c(input$dsem_random_phi, input$dsem_random_ln), dsem_zero_now() %||% character(0), input$dsem_independent)
   })
   output$dsem_structure_summary <- renderUI({
     s <- dsem_structure_now(); q <- length(rv$lon$vars)
@@ -363,7 +442,7 @@ server_longitudinal <- function(id, rv) {
     q <- length(rv$lon$vars); names <- dsem_param_names(q); s <- dsem_structure(q, input$dsem_preset)
     updateCheckboxGroupInput(session, "dsem_random_phi", selected = as.character(intersect(s$random, names$phi)))
     updateCheckboxGroupInput(session, "dsem_random_ln", selected = as.character(intersect(s$random, names$lnsigma)))
-    if (q > 1) { updateCheckboxGroupInput(session, "dsem_zero", selected = character(0)); updateCheckboxInput(session, "dsem_independent", value = FALSE) }
+    if (q > 1) updateCheckboxInput(session, "dsem_independent", value = FALSE)
   }, ignoreInit = TRUE)
   observeEvent(dsem_structure_now(), {
     matched <- dsem_preset_of(length(rv$lon$vars), dsem_structure_now())
@@ -375,6 +454,7 @@ server_longitudinal <- function(id, rv) {
     if (!requireNamespace("mlts", quietly = TRUE) || !is.null(job())) return()
     run <- if (identical(input$dsem_run, "custom")) list(chains = max(2, as.integer(input$dsem_chains %||% 4)), iter = max(200, as.integer(input$dsem_iter %||% 4000)))
            else input$dsem_run %||% "quick"
+    if (is.null(dsem_zero_now())) { showNotification("Choose which spill-over (cross-lagged) effects to estimate for every pair of measures.", type = "warning", duration = 8); return() }
     structure <- tryCatch(dsem_structure_now(), error = function(e) NULL)
     covariates <- input$dsem_covariates; outcomes <- input$dsem_outcomes
     if (length(intersect(covariates, outcomes))) { showNotification("A variable cannot be both a predictor and an outcome of the random effects.", type = "warning"); return() }

@@ -278,7 +278,7 @@ server_cfa <- function(id, rv) {
     fi_data <- rv$factor_fits[[fac]]
     if (is.null(fi_data))        return(p(class = "hint", sprintf("%s has not been fitted yet.", fac)))
     if (!is.null(fi_data$error)) return(div(class = "alert alert-danger", fi_data$error))
-    fit_row_ui(get_fit_indices(fi_data$fit), fac, lavaan::lavInspect(fi_data$fit, "nobs") |> sum())
+    fit_row_ui(get_fit_indices(fi_data$fit), fac, lavaan::lavInspect(fi_data$fit, "nobs") |> sum(), length(rv$factor_extras[[fac]] %||% character(0)))
   })
 
   output$per_factor_loadings_table <- renderDT({
@@ -456,7 +456,7 @@ server_cfa <- function(id, rv) {
 
   output$joint_fit_ui <- renderUI({
     req(rv$cfa_fit)
-    fit_row_ui(get_fit_indices(rv$cfa_fit), "", sum(lavaan::lavInspect(rv$cfa_fit, "nobs")))
+    fit_row_ui(get_fit_indices(rv$cfa_fit), "", sum(lavaan::lavInspect(rv$cfa_fit, "nobs")), length(rv$cfa_extra %||% character(0)))
   })
   observeEvent(input$latent_network_btn, {
     req(rv$cfa_fit)
@@ -686,8 +686,34 @@ server_cfa <- function(id, rv) {
     dt
   }
 
+  long_map <- reactive(longitudinal_scale_map(rv$latent_vars %||% list()))
+  output$cfa_inv_across_ui <- renderUI({
+    if (!length(long_map())) return(NULL)
+    radioButtons(session$ns("cfa_inv_across"), "Compare", c("Groups of people" = "groups", "Waves (the same scale over time)" = "waves"),
+                 isolate(input$cfa_inv_across) %||% (if (identical(rv$design$type, "panel")) "waves" else "groups"))
+  })
+  output$cfa_inv_scale_ui <- renderUI({
+    m <- long_map(); req(length(m))
+    selectInput(session$ns("cfa_inv_scale"), "Scale", stats::setNames(names(m), sprintf("%s (waves %s)", names(m), vapply(m, function(x) paste(x$waves, collapse = ", "), ""))))
+  })
   observeEvent(input$run_cfa_inv_btn, {
-    req(rv$df, input$cfa_inv_group_var)
+    req(rv$df)
+    if (identical(input$cfa_inv_across, "waves") && length(long_map())) {
+      stem <- input$cfa_inv_scale %||% names(long_map())[1]
+      entry <- long_map()[[stem]]; req(entry)
+      inv <- withProgress(message = sprintf("Testing invariance of %s across waves", stem), value = .3,
+        run_longitudinal_invariance(entry, rv$df, rv$ordinal_cols, rv$estimator, rv$missing_choice))
+      summ <- summarise_invariance(inv)
+      for (nm in names(summ$step_errors)) showNotification(sprintf("Invariance step '%s' failed: %s", nm, summ$step_errors[[nm]]), type = "warning", duration = 20)
+      inv_interp <- interpret_invariance(summ$diff_table)
+      rv$invariance_result <- c(summ[c("fit_table", "diff_table", "fits")],
+        list(conclusion = inv_interp$text, inv_level_decisions = inv_interp$level_decisions, structural_comparison = NULL,
+             group_var = NULL, across = "waves", scale = stem, waves = entry$waves, step_errors = summ$step_errors,
+             categorical = inv$categorical, by_group = NULL, model = inv$model, type = "longitudinal"))
+      log_decision(rv, "Over time", "Invariance across waves", sprintf("%s over waves %s: %s supported", stem, paste(entry$waves, collapse = ", "), inv_interp$supported %||% "unclear"))
+      return()
+    }
+    req(input$cfa_inv_group_var)
     group_var <- input$cfa_inv_group_var
     scope     <- input$cfa_inv_scope %||% "joint"
 
@@ -777,6 +803,11 @@ server_cfa <- function(id, rv) {
       Scalar     = "Loadings and intercepts equal; latent mean comparisons valid.",
       Strict     = "Loadings, intercepts, and residual variances all equal across groups."
     )
+    # The same steps across waves: the wording follows.
+    if (identical(rv$invariance_result$across, "waves")) {
+      descs_local <- lapply(descs_local, function(x) gsub("groups", "waves", x, fixed = TRUE))
+      txt <- gsub("across groups", "across waves", gsub("between groups", "between waves", txt, fixed = TRUE), fixed = TRUE)
+    }
     param_note <- if (is_cat)
       div(class = "alert alert-info", style = "font-size:0.85em; padding:6px 10px;",
         "Ordinal/categorical indicators detected: Scalar constrains ", tags$b("thresholds and intercepts"),
@@ -826,6 +857,10 @@ server_cfa <- function(id, rv) {
         tags$details(class = "sem-inline-details", tags$summary("The model fitted in each group separately"),
           DTOutput(session$ns("cfa_inv_by_group_table")))),
       crit_note,
+      # The steps are judged against the configural model, so its own fit should not be overfitted.
+      { conf <- rv$invariance_result$fits[[1]]
+        if (inherits(conf, "lavaan")) finding_list(Filter(Negate(is.null), list(overfit_check(get_fit_indices(conf),
+          if (identical(rv$invariance_result$model, rv$cfa_model)) length(rv$cfa_extra %||% character(0)) else 0L))), "Configural model") },
       div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
       if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)
     )

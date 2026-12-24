@@ -160,10 +160,16 @@ explain_efa <- function(res, k) {
     plain = "Parallel analysis keeps factors that explain more than factors from random data would.")
   if (!is.na(res$rmsea[1])) out$fit <- finding(if (res$rmsea[1] <= .08) "ok" else "info",
     sprintf("RMSEA = %s, 90%% CI %s%s%s", num0(res$rmsea[1], 3), ci(res$rmsea[2], res$rmsea[3], 3, TRUE),
-            if (!is.na(res$tli)) paste0(", TLI = ", num0(min(res$tli, 1), 3)) else "",
+            if (!is.na(res$tli)) paste0(", TLI = ", num0(res$tli, 3)) else "",
             if (!is.na(res$rmsr %||% NA)) paste0(", RMSR = ", num0(res$rmsr, 3)) else ""),
-    sprintf("The factors explain %.0f%% of the items' variance together. Fit is a guide to whether the number of factors is enough, not a test of a theory; residual correlations (RMSR) near .05 or below suggest none is missing.",
-            100 * res$common_variance))
+    paste(sprintf("The factors explain %.0f%% of the items' variance together. Fit is a guide to whether the number of factors is enough, not a test of a theory; residual correlations (RMSR) near .05 or below suggest none is missing.",
+            100 * res$common_variance),
+      # Overfactoring: every extra factor improves fit, so fit that is better than expected for a correct
+      # model points to factors that describe this sample's chance covariation.
+      if (isTRUE(res$tli > 1) || isTRUE(res$rmsea[1] == 0 && res$nfactors > 1))
+        "TLI above 1 or an RMSEA of 0 means the model fits better than a correct one would be expected to: there may be more factors than the data support. Try one factor fewer and compare."
+      else "Each extra factor improves fit whether or not it is real, so fit cannot show that the number is right: take the smallest number that fits and that parallel analysis supports."),
+    refs = "preacher_parsimony")
   weak <- a$Item[a$Flag == "No salient loading"]; cross <- a$Item[a$Flag == "Cross-loading"]
   if (length(weak)) out$weak <- finding("attention", sprintf("%d item%s without a loading of .40 or more: %s", length(weak),
     if (length(weak) == 1) "" else "s", paste(weak, collapse = ", ")),

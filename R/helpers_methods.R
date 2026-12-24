@@ -44,8 +44,8 @@ methods_sections <- function(rv) {
       .and_list(vapply(pp$rows, `[[`, "", "param")), num0(pp$alpha, 2),
       if (is.null(pp$n)) sprintf("N = %s gives power of at least %s for each", format(max(vapply(pp$rows, function(x) as.numeric(x$n), 0)), big.mark = ","), num0(pp$target, 2))
       else sprintf("at N = %s, power was %s", format(pp$n, big.mark = ","), .and_list(vapply(pp$rows, function(x) num0(x$power, 2), "")))),
-    if (!is.null(pp) && pp$method == "montecarlo") sprintf("A Monte Carlo power analysis {muthen_mc} with %s replications at each of N = %s %s.",
-      format(pp$reps, big.mark = ","), .and_list(format(pp$ns, big.mark = ",")),
+    if (!is.null(pp) && pp$method == "montecarlo") sprintf("A Monte Carlo power analysis {muthen_mc} with %s replications at each of N = %s (%s) %s.",
+      format(pp$reps, big.mark = ","), .and_list(format(pp$ns, big.mark = ",")), power_conditions_text(pp$cond %||% power_data_conditions()),
       if (is.na(pp$required)) sprintf("did not reach power of %s for %s at any of these sizes", num0(pp$target, 2), .and_list(pp$ids))
       else sprintf("showed that N = %s gives power of at least %s for %s", format(pp$required, big.mark = ","), num0(pp$target, 2), .and_list(pp$ids))),
     if (!is.null(pp) && pp$method == "montecarlo" && !is.null(pp$mc$coverage))
@@ -176,7 +176,11 @@ methods_sections <- function(rv) {
 
   # Invariance
   if (!is.null(rv$invariance_result)) add("Measurement Invariance",
-    sprintf("Measurement invariance across levels of %s was tested in the sequence configural, metric, scalar and strict {meredith; putnick}%s.",
+    if (identical(rv$invariance_result$across, "waves"))
+      sprintf("Longitudinal measurement invariance of %s across waves %s was tested in the sequence configural, metric, scalar and strict, with the residuals of each item correlated across waves {widaman_2010}%s.",
+              rv$invariance_result$scale, .and_list(rv$invariance_result$waves),
+              if (isTRUE(rv$invariance_result$categorical)) "; thresholds were constrained together with the loadings {liu_2017; wu_estabrook}" else "")
+    else sprintf("Measurement invariance across levels of %s was tested in the sequence configural, metric, scalar and strict {meredith; putnick}%s.",
             display_variable_labels(rv$invariance_result$group_var %||% "group", rv$variable_labels),
             if (isTRUE(rv$invariance_result$categorical)) ", with identification constraints for ordered-categorical indicators {wu_estabrook; svetina}" else ""),
     if (!is.null(rv$invariance_result$by_group))
@@ -196,6 +200,13 @@ methods_sections <- function(rv) {
       sprintf("Reciprocal relations among %s over %s waves were examined with a random-intercept cross-lagged panel model {hamaker_riclpm} specified following {@mulder_hamaker}, with %s lagged effects, estimated by %s with %s.",
               paste(names(res$series), collapse = " and "), .count_word(res$waves), if (isTRUE(res$stationary)) "time-invariant" else "time-varying",
               res$estimator, if (identical(res$missing, "fiml")) "full-information maximum likelihood {enders}" else "listwise deletion"),
+      if (!is.null(res$cross)) {
+        k <- names(res$series); all_cross <- unlist(lapply(k, function(a) paste0(setdiff(k, a), "->", a)))
+        if (setequal(res$cross, all_cross)) "Each measure was regressed on itself and on every other measure at the previous wave."
+        else if (!length(res$cross)) "Each measure was regressed only on itself at the previous wave; no cross-lagged effects were estimated."
+        else sprintf("Each measure was regressed on itself at the previous wave; the cross-lagged effects estimated were %s, and the others were fixed at zero.",
+                     .and_list(sub("->", " \u2192 ", res$cross, fixed = TRUE)))
+      },
       paste0("RI-CLPM fit: ", apa_fit(get_fit_indices(res$riclpm)), "."),
       "It was compared with the traditional cross-lagged panel model using the scaled chi-square difference test {satorra_bentler}.",
       if (!is.null(res$time_invariance)) {
@@ -213,6 +224,12 @@ methods_sections <- function(rv) {
     add("Dynamic Structural Equation Model",
       sprintf("Within-person dynamics of %s were modelled with a multilevel first-order vector-autoregressive DSEM {asparouhov_dsem} with latent person-mean centring {hamaker_grasman} and %s.",
               paste(r$vars, collapse = " and "), dsem_structure_label(r)),
+      { cm <- dsem_cross_map(r$vars); zero <- r$structure$zero %||% character(0)
+        if (nrow(cm)) { kept <- cm[!cm$param %in% zero, ]
+          if (!length(zero)) "Each measure was regressed on itself and on every other measure at the previous occasion."
+          else if (!nrow(kept)) "Each measure was regressed only on itself at the previous occasion; no cross-lagged effects were estimated."
+          else sprintf("Each measure was regressed on itself at the previous occasion; the cross-lagged effects estimated were %s, and the others were fixed at zero.",
+                       .and_list(paste(kept$from, "\u2192", kept$to))) } },
       sprintf("The model was estimated by MCMC (%d chains of %s iterations, half discarded as warm-up). Convergence was assessed with the rank-normalised potential scale reduction factor and effective sample sizes {vehtari_rhat}: maximum R-hat = %s, minimum bulk ESS = %s, %s divergent transitions.",
               r$chains, format(r$iter, big.mark = ","), num(conv$rhat, 3), format(round(conv$ess)), format(r$divergent %||% NA)),
       if (length(r$prior_moved)) sprintf("Priors were the package defaults, except that the normal prior for the grand mean of %s was centred on its observed mean (standard deviation 10).", .and_list(r$prior_moved)),

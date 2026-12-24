@@ -281,3 +281,18 @@ test_that("the ordinal fit note depends on whether the robust indices (Savalei, 
   fm <- get_fit_indices(m)
   expect_equal(round(c(fm$cfi, fm$rmsea, fm$rmsea_lower, fm$rmsea_upper), 3), c(.932, .091, .070, .113))
 })
+
+test_that("overfitting is flagged from TLI above 1, few df, few people per parameter and post-hoc changes", {
+  hs <- lavaan::HolzingerSwineford1939
+  ok <- overfit_check(get_fit_indices(lavaan::cfa("visual =~ x1 + x2 + x3\ntextual =~ x4 + x5 + x6\nspeed =~ x7 + x8 + x9", hs)))
+  expect_equal(ok$status, "ok")
+  f <- list(converged = TRUE, tli = 1.02, chisq = 3, df = 4, npar = 30, nobs = 100)
+  o <- overfit_check(f, modifications = 2)
+  expect_equal(o$status, "attention")
+  expect_match(o$detail, "TLI is above 1", fixed = TRUE)
+  expect_match(o$detail, "Only 4 degrees of freedom", fixed = TRUE)
+  expect_match(o$detail, "3.3 people per free parameter", fixed = TRUE)
+  expect_match(o$detail, "2 parameters were added after seeing the data", fixed = TRUE)
+  expect_equal(overfit_check(list(converged = TRUE, df = 0))$status, "info")
+  expect_null(overfit_check(list(converged = FALSE)))
+})

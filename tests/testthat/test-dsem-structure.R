@@ -21,3 +21,14 @@ test_that("a custom DSEM structure is estimated as chosen", {
   expect_lt(abs(e$Estimate[e$Param == "phi(1)_11"] - .35), .07)
   expect_match(dsem_structure_label(result), "\u03c6\u2082\u2081 = 0; uncorrelated innovations", fixed = TRUE)
 })
+
+test_that("cross-lagged DSEM effects map to their direction, and leaving one out keeps the random-effects preset", {
+  cm <- dsem_cross_map(c("mood", "rumination"))
+  expect_equal(cm$from[cm$param == "phi(1)_12"], "rumination")
+  expect_equal(cm$to[cm$param == "phi(1)_12"], "mood")
+  s <- dsem_structure_clean(2, random = character(0), zero = "phi(1)_21")
+  expect_equal(dsem_preset_of(2, s), "means")
+  s <- dsem_structure_clean(2, random = dsem_param_names(2)$phi, zero = "phi(1)_21")
+  expect_equal(dsem_preset_of(2, s), "dynamics")              # the omitted effect cannot be random
+  expect_match(dsem_structure_label(list(vars = c("mood", "rumination"), structure = s)), "= 0", fixed = TRUE)
+})

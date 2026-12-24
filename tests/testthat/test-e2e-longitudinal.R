@@ -7,6 +7,9 @@ test_that("a student can take panel data through the RI-CLPM, then switch to dia
   wait_for(app, "#longitudinal-lon_shape")
   expect_match(text_of(app, "#longitudinal-shape_detected_ui"), "panel data")
   click(app, "longitudinal-confirm_lon_btn")
+  wait_for(app, "#longitudinal-panel_paths_ui select")
+  pair <- js(app, "document.querySelector('#longitudinal-panel_paths_ui select').id")   # the question for the pair of measures
+  app$set_inputs(!!pair := "both", wait_ = FALSE); app$wait_for_idle()
   click(app, "longitudinal-fit_panel_btn")
   expect_match(text_of(app, "#longitudinal-panel_findings_ui"), "reflects stable between-person differences")
   app$run_js("document.querySelector('a[data-value=\"lon_network\"]').click()"); app$wait_for_idle()
@@ -34,7 +37,7 @@ test_that("a student can take panel data through the RI-CLPM, then switch to dia
   expect_equal(checked(), "")
   set_preset("dynamics")
   expect_equal(checked(), "phi(1)_11,phi(1)_12,phi(1)_21,phi(1)_22")
-  app$run_js("document.querySelector('input[name=\"longitudinal-dsem_zero\"][value=\"phi(1)_21\"]').click()")
+  app$run_js("document.querySelector('input[name=\"longitudinal-dsem_random_phi\"][value=\"phi(1)_21\"]').click()")
   app$wait_for_idle(); Sys.sleep(.5); app$wait_for_idle()
   expect_equal(preset(), "custom")
   set_preset("means")                                   # back to the default clears every box

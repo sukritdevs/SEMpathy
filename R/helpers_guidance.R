@@ -304,6 +304,40 @@ explain_fit <- function(fi, n = NA) {
       "Locate the misspecification (loadings, residual correlations, factor correlations) before interpreting estimates; modify only on substantive grounds."))
 }
 
+# Good fit can come from overfitting: every free parameter improves fit, so a model can fit the noise
+# of this sample (Preacher, 2006). Signs: TLI above 1 (chi-square below its df), so few degrees of
+# freedom that the model can hardly misfit, few people per free parameter (Bentler & Chou, 1987,
+# suggest at least 5), and parameters added after seeing the data, which capitalise on chance
+# (MacCallum, Roznowski & Necowitz, 1992). Returns a finding for the fit summaries.
+OVERFIT_N_PER_PARAMETER <- 5
+overfit_check <- function(fi, modifications = 0L) {
+  known <- function(x) !is.null(x) && length(x) == 1 && !is.na(x)
+  if (!isTRUE(fi$converged)) return(NULL)
+  if (known(fi$df) && fi$df == 0) return(finding("info", "Overfitting cannot be judged from fit here",
+    "With 0 degrees of freedom the model reproduces the data exactly, whatever the truth: perfect fit is built in.",
+    refs = "preacher_parsimony"))
+  signs <- character(0)
+  if (known(fi$tli) && fi$tli > 1) signs <- c(signs, sprintf(
+    "TLI is above 1 (%s): χ² is smaller than its degrees of freedom, so the model fits better than expected even for a correct model. Extra parameters may be fitting chance features of this sample.", num0(fi$tli)))
+  else if (known(fi$chisq) && known(fi$df) && fi$df > 0 && fi$chisq < fi$df) signs <- c(signs, sprintf(
+    "χ² (%s) is smaller than its degrees of freedom (%d): the model fits better than expected even for a correct model.", num(fi$chisq, 2), as.integer(fi$df)))
+  if (known(fi$df) && fi$df > 0 && fi$df <= 5) signs <- c(signs, sprintf(
+    "Only %d degree%s of freedom: the model is close to saturated and can hardly fit badly, so good fit says little about it.", as.integer(fi$df), if (fi$df == 1) "" else "s"))
+  if (known(fi$npar) && known(fi$nobs) && fi$npar > 0 && fi$nobs / fi$npar < OVERFIT_N_PER_PARAMETER) signs <- c(signs, sprintf(
+    "%s people per free parameter (N = %s, %d parameters): below about %d, the estimates follow this sample closely and may not replicate.",
+    num(fi$nobs / fi$npar, 1), format(fi$nobs, big.mark = ","), fi$npar, OVERFIT_N_PER_PARAMETER))
+  if (isTRUE(modifications > 0)) signs <- c(signs, sprintf(
+    "%d parameter%s added after seeing the data (from modification indices): each improves fit in this sample whether or not it is real.",
+    as.integer(modifications), if (modifications == 1) " was" else "s were"))
+  if (!length(signs)) return(finding("ok", "No sign of overfitting",
+    "TLI is not above 1, the model has enough degrees of freedom and people per parameter, and nothing was added after seeing the data. Fit still cannot show the model is right: a model with more free parameters fits any data better, so compare it with simpler alternatives (BIC) rather than reading fit alone.",
+    refs = c("preacher_parsimony", "maccallum")))
+  finding("attention", "Signs of overfitting", paste(signs, collapse = " "),
+    "Prefer the simpler model when fit is similar (compare BIC), report every change made after seeing the data, and confirm the model in new data or a hold-out half.",
+    refs = c("preacher_parsimony", "maccallum", if (any(grepl("per free parameter", signs))) "bentler_chou", if (any(grepl("degree", signs))) "kenny_rmsea"),
+    plain = "A model can be made to fit almost any data by adding paths; a fit that is too good can mean the model describes this sample's quirks.")
+}
+
 # Problems in a fitted measurement model that global fit does not show.
 explain_measurement <- function(fit, labels = NULL) {
   p <- safe_estimates(fit)
