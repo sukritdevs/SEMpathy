@@ -58,6 +58,8 @@ REFS <- list(
                   "10.3758/BRM.40.3.879", "Mediation and moderation"),
   maxwell = .ref("Maxwell & Cole, 2007", "Maxwell & Cole (2007). Bias in cross-sectional analyses of longitudinal mediation.",
                  "10.1037/1082-989X.12.1.23", "Mediation and moderation"),
+  sorjonen_2026 = .ref("Sorjonen et al., 2026", "Sorjonen, Nilsonne, Ghaderi, & Melin (2026). Spurious effects in random-intercept cross-lagged panel models: Results from simulations and reanalyses of data on self-esteem and problematic eating behaviors used by Beckers et al. (2023).",
+                       "10.1371/journal.pone.0351302", "Change over time"),
   hamaker_riclpm = .ref("Hamaker et al., 2015", "Hamaker, Kuiper, & Grasman (2015). A critique of the cross-lagged panel model.",
                         "10.1037/a0038889", "Change over time"),
   mulder_hamaker = .ref("Mulder & Hamaker, 2021", "Mulder & Hamaker (2021). Three extensions of the random intercept cross-lagged panel model.",

@@ -246,6 +246,8 @@ explain_panel <- function(res) {
     "The random-intercept variance does not differ from zero, so the random intercept is redundant for this measure; fixing it to zero gives the same lagged effects.",
     refs = "mulder_hamaker", plain = "People fluctuate around the same average on this measure, so the RI-CLPM and CLPM tell a similar story for it.")
   c(out, list(finding("info", "Effects are specific to the measurement interval",
+    "A cause that varies over time and affects both measures (stress, illness, a change of school) can also produce within-person cross-lagged effects where none exist; the random intercepts remove only stable confounders.",
+    refs = "sorjonen_2026",
     plain = "These effects describe change over the time between your waves; a different interval can give different effects.")))
 }
 
