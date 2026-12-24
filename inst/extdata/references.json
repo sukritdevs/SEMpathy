@@ -1415,6 +1415,33 @@
     "issue": "2",
     "pages": "121-136"
   },
+  "cham_2012": {
+    "doi": "10.1080/00273171.2012.732901",
+    "year": 2012,
+    "authors": [
+      {
+        "family": "Cham",
+        "given": "Heining"
+      },
+      {
+        "family": "West",
+        "given": "Stephen G."
+      },
+      {
+        "family": "Ma",
+        "given": "Yue"
+      },
+      {
+        "family": "Aiken",
+        "given": "Leona S."
+      }
+    ],
+    "title": "Estimating Latent Variable Interactions With Nonnormal Observed Data: A Comparison of Four Approaches",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "47",
+    "issue": "6",
+    "pages": "840-876"
+  },
   "klein_muthen": {
     "doi": "10.1080/00273170701710205",
     "year": 2007,

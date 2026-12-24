@@ -443,13 +443,23 @@ explain_interaction <- function(result) {
     if (is.finite(h0$r2_h1) && is.finite(h0$r2_h0)) sprintf("R\u00b2 of %s rises from %s to %s (\u0394R\u00b2 = %s).", result$y, num0(h0$r2_h0), num0(h0$r2_h1), num0(h0$r2_h1 - h0$r2_h0)),
     "Report the change in R\u00b2 as the size of the interaction.", "slupphaug",
     plain = "How much more of the outcome the model explains once the interaction is added."))
+  nn <- result$nonnormal
+  nn_finding <- if (is.data.frame(nn) && any(nn$flag) && tolower(result$method %||% "") %in% c("lms", "qml")) {
+    bad <- nn[nn$flag, ]
+    list(finding("attention", sprintf("Strongly non-normal items in %s or %s", result$x, result$z),
+      sprintf("%s (skew up to %s, excess kurtosis up to %s). With items like these, LMS and QML can overstate the interaction and give too many false positives.",
+              paste(bad$item, collapse = ", "), num(max(abs(bad$skew)), 2), num(max(bad$kurtosis), 2)),
+      if (isTRUE(result$n_used >= 500)) "Check the result with a product-indicator method (UCA or double mean-centering), which stays unbiased here from N = 500."
+      else "Check the result with a product-indicator method (UCA or double mean-centering); with fewer than 500 people, treat any interaction cautiously.",
+      "cham_2012", plain = "The fast methods assume roughly bell-shaped answers; yours are lopsided or heavy-tailed."))
+  }
   c(list(finding(if (sig) "ok" else "info",
     sprintf("%s \u00d7 %s \u2192 %s: %s = %s%s, %s", result$x, result$z, result$y, "\u03b3", num(row$est, 3), std, pval(row$pvalue %||% NA)),
     if (!is.null(row$se) && !is.na(row$se)) sprintf("SE = %s, method %s", num(row$se, 3), toupper(result$method %||% "")),
     if (sig) "Probe with simple slopes and the Johnson-Neyman interval." else NULL, refs = "klein",
     plain = if (sig) sprintf("%s changes the effect of %s on %s.", result$z, result$x, result$y)
             else "There is no clear sign that the effect depends on the moderator; interactions need large samples.",
-    tag = if (sig) "Sig." else "n.s.")), h0_finding)
+    tag = if (sig) "Sig." else "n.s.")), h0_finding, nn_finding)
 }
 
 explain_slopes <- function(slopes) {

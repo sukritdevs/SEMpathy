@@ -152,6 +152,8 @@ REFS <- list(
                        "10.1007/BF02294150", "Power and sample size"),
   curran_growth = .ref("Curran et al., 2010", "Curran, Obeidat, & Losardo (2010). Twelve frequently asked questions about growth curve modeling.",
                        "10.1080/15248371003699969", "Change over time"),
+  cham_2012 = .ref("Cham et al., 2012", "Cham, West, Ma, & Aiken (2012). Estimating latent variable interactions with non-normal observed data: A comparison of four approaches.",
+                   "10.1080/00273171.2012.732901", "Moderation"),
   klein_muthen = .ref("Klein & Muth\u00e9n, 2007", "Klein & Muth\u00e9n (2007). Quasi-maximum likelihood estimation of structural equation models with multiple interaction and quadratic effects.",
                       "10.1080/00273170701710205", "Moderation"),
   slupphaug = .ref("Slupphaug et al., 2024", "Slupphaug, Mehmetoglu, & Mittner (2024). modsem: An R package for estimating latent interactions and quadratic effects.",

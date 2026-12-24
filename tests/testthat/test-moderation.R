@@ -164,3 +164,17 @@ test_that("the replication script runs the moderation and its test against the m
   expect_lt(cmp$p, .001)
   expect_match(block, 'modsem_inspect(mod_fit, "r2.lv")[["Y"]]', fixed = TRUE)
 })
+
+test_that("strongly non-normal predictor or moderator items are flagged for LMS/QML (Cham et al., 2012)", {
+  set.seed(3)
+  d <- data.frame(a = rexp(600), b = rnorm(600), c = rnorm(600))
+  nn <- moderation_nonnormality(d, c("a", "b", "c"))
+  expect_equal(nn$flag, c(TRUE, FALSE, FALSE))
+  m <- "X =~ x1 + x2 + x3\nZ =~ z1 + z2 + z3\nY =~ y1 + y2 + y3\nY ~ X + Z + X:Z"
+  fit <- run_modsem(m, modsem::oneInt, "qml")
+  res <- list(fit = fit, method = "qml", x = "X", z = "Z", y = "Y", n_used = 600, nonnormal = nn)
+  titles <- vapply(explain_interaction(res), `[[`, "", "title")
+  expect_true(any(grepl("Strongly non-normal items", titles)))
+  res$method <- "dblcent"
+  expect_false(any(grepl("Strongly non-normal", vapply(explain_interaction(res), `[[`, "", "title"))))
+})

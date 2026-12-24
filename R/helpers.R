@@ -1427,6 +1427,23 @@ modsem_h0_test <- function(fit, y) {
   }, error = function(e) NULL)
 }
 
+# Skew and excess kurtosis of the predictor's and moderator's items. With strongly non-normal items
+# LMS (and QML, which approximates it) overestimate the interaction and inflate Type I error, while
+# unconstrained product indicators stay unbiased from N = 500 (Cham, West, Ma & Aiken, 2012).
+moderation_nonnormality <- function(df, items, skew_cut = 1, kurt_cut = 2) {
+  items <- intersect(items, names(df))
+  if (!length(items)) return(NULL)
+  st <- do.call(rbind, lapply(items, function(v) {
+    x <- suppressWarnings(as.numeric(df[[v]])); x <- x[is.finite(x)]
+    if (length(x) < 3 || stats::sd(x) == 0) return(NULL)
+    z <- (x - mean(x)) / stats::sd(x)
+    data.frame(item = v, skew = mean(z^3), kurtosis = mean(z^4) - 3)
+  }))
+  if (is.null(st)) return(NULL)
+  st$flag <- abs(st$skew) >= skew_cut | st$kurtosis >= kurt_cut
+  st
+}
+
 # modsem drops every row with a missing value on any observed variable in the model,
 # whatever missing-data method was chosen for CFA/SEM. This is how many it kept.
 modsem_rows_used <- function(fit_obj) {
