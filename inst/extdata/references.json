@@ -1039,6 +1039,25 @@
     "issue": "3",
     "pages": "272-299"
   },
+  "wang_rhemtulla": {
+    "doi": "10.1177/2515245920918253",
+    "year": 2021,
+    "authors": [
+      {
+        "family": "Wang",
+        "given": "Y. Andre"
+      },
+      {
+        "family": "Rhemtulla",
+        "given": "Mijke"
+      }
+    ],
+    "title": "Power Analysis for Parameter Estimation in Structural Equation Modeling: A Discussion and Tutorial",
+    "journal": "Advances in Methods and Practices in Psychological Science",
+    "volume": "4",
+    "issue": "1",
+    "pages": "2515245920918253"
+  },
   "jak_power": {
     "doi": "10.3758/s13428-020-01479-0",
     "year": 2020,

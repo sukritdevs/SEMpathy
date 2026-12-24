@@ -131,8 +131,8 @@ server_power <- function(id, rv) {
       finding_list(list(finding("ok",
         if (is.null(r$n)) sprintf("N = %s to detect every chosen parameter with power %s", format(need, big.mark = ","), num0(r$target, 2))
         else sprintf("Power at N = %s: %s", format(r$n, big.mark = ","), paste(sprintf("%s %s", vapply(r$rows, `[[`, "", "param"), vapply(r$rows, function(x) num0(x$power, 2), "")), collapse = "; ")),
-        sprintf("Likelihood-ratio test (1 df) of each parameter against 0, \u03b1 = %s. Assumes complete, continuous, normally distributed data; for ordinal items, missing data or non-normal data, check with the Monte Carlo method.", num0(r$alpha, 2)),
-        refs = c("satorra_saris", "moshagen_bader", "jak_power"))))
+        sprintf("Likelihood-ratio test (1 df) of each parameter against 0, \u03b1 = %s. Assumes complete, continuous, normally distributed data and a large sample: below a few hundred people, or for ordinal items, missing or non-normal data, confirm with the Monte Carlo method. Power depends on every value in the population model, so rerun it with smaller effects and weaker loadings to see how sensitive the answer is.", num0(r$alpha, 2)),
+        refs = c("satorra_saris", "moshagen_bader", "jak_power", "wang_rhemtulla"))))
     } else {
       conv <- min(r$mc$converged)
       finding_list(list(
