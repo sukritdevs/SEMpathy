@@ -102,7 +102,9 @@ methods_sections <- function(rv) {
       missing_text,
       "Model fit was evaluated with the chi-square test, CFI, TLI, RMSEA with its 90% confidence interval and SRMR, using conventional guidelines {hu_bentler} while treating cutoffs as heuristics {marsh; mcneish_dfi}.",
       paste0("The measurement model fit as follows: ", apa_fit(fi), "."),
-      if (flags$has_reliability) "Internal consistency was estimated with coefficient omega {raykov_1997} alongside coefficient alpha {cronbach}; alpha assumes tau-equivalence {mcneish}.",
+      if (flags$has_reliability) paste0("Internal consistency was estimated with coefficient omega {raykov_1997} alongside coefficient alpha {cronbach}; alpha assumes tau-equivalence {mcneish}.",
+        if (flags$has_cfa) sprintf(" Omega was computed from the fitted measurement model%s {flora_2020}.",
+          if (length(rv$ordinal_cols)) ", rescaled to the observed item scores for the ordinal items, that is, categorical omega" else "") else ""),
       if (!is.null(rv$latent_network)) "Unique associations among the latent variables were examined with a latent network model, pruning edges at alpha = .01 {epskamp_lnm}.")
   }
 

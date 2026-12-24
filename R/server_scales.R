@@ -495,8 +495,10 @@ server_scales <- function(id, rv) {
       p(class = "hint",
         "Alpha uses pairwise available data and its standard-error interval ",
         tags$a(href = "https://doi.org/10.1007/BF02310555", target = "_blank", style = "color:inherit;", "(Cronbach, 1951)"),
-        ". Omega uses complete rows and a percentile bootstrap interval. Interpretation bands (acceptable/good/excellent) follow ",
-        "Nunnally & Bernstein (1994)."),
+        sprintf(". Omega (one factor, Pearson correlations) uses complete rows and a percentile bootstrap interval from %s resamples. Interpretation bands (acceptable/good/excellent) follow ", format(OMEGA_BOOT, big.mark = ",")),
+        "Nunnally & Bernstein (1994). ",
+        "These are a first look: omega is only right if one factor fits, and for items with few response options the categorical omega from the fitted CFA is the better estimate ",
+        tags$a(href = "https://doi.org/10.1177/2515245920951747", target = "_blank", style = "color:inherit;", "(Flora, 2020)"), "."),
       DTOutput(session$ns("reliability_table_inline")))
   })
 

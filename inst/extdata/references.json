@@ -1238,6 +1238,21 @@
     "issue": "2",
     "pages": "192-201"
   },
+  "flora_2020": {
+    "doi": "10.1177/2515245920951747",
+    "year": 2020,
+    "authors": [
+      {
+        "family": "Flora",
+        "given": "David B."
+      }
+    ],
+    "title": "Your Coefficient Alpha Is Probably Wrong, but Which Coefficient Omega Is Right? A Tutorial on Using R to Obtain Better Reliability Estimates",
+    "journal": "Advances in Methods and Practices in Psychological Science",
+    "volume": "3",
+    "issue": "4",
+    "pages": "484-501"
+  },
   "kaiser_1974": {
     "doi": "10.1007/bf02291575",
     "year": 1974,

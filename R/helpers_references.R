@@ -133,6 +133,8 @@ REFS <- list(
                   "10.3758/s13428-018-1055-2", "Model fit"),
   gao_robust_rmsea = .ref("Gao et al., 2020", "Gao, Shi, & Maydeu-Olivares (2020). Estimating the maximum likelihood root mean square error of approximation (RMSEA) with non-normal data: A Monte-Carlo study.",
                           "10.1080/10705511.2019.1637741", "Model fit"),
+  flora_2020 = .ref("Flora, 2020", "Flora (2020). Your coefficient alpha is probably wrong, but which coefficient omega is right? A tutorial on using R to obtain better reliability estimates.",
+                    "10.1177/2515245920951747", "Reliability and validity"),
   kaiser_1974 = .ref("Kaiser, 1974", "Kaiser (1974). An index of factorial simplicity.", "10.1007/BF02291575", "Data and estimation"),
   watkins_efa = .ref("Watkins, 2018", "Watkins (2018). Exploratory factor analysis: A guide to best practice.",
                      "10.1177/0095798418771807", "Data and estimation"),

@@ -352,6 +352,10 @@ get_prefix_groups <- function(df) {
 
 # ── Reliability ───────────────────────────────────────────────────────────────
 
+# Percentile bootstrap for omega's interval (Kelley & Pornprasertmanit, 2016; Flora, 2020). About
+# 10 ms a resample with psych::omega, so 1,000 cost some 10 s per scale, spread over cores.
+OMEGA_BOOT <- 1000L
+
 run_reliability <- function(df, latent_vars, method = "both") {
   if (!requireNamespace("psych", quietly = TRUE))
     return(data.frame(Error = "Package 'psych' not installed. Run: install.packages('psych')",
@@ -429,7 +433,7 @@ run_reliability <- function(df, latent_vars, method = "both") {
             # even when the sample is too small or unstable to support an interval.
             if (complete_n >= 20L) {
               complete_items <- item_df[stats::complete.cases(item_df), , drop = FALSE]
-              boot_omega <- replicate(80L, {
+              boot_omega <- replicate(OMEGA_BOOT, {
                 take <- sample.int(nrow(complete_items), nrow(complete_items), replace = TRUE)
                 boot <- tryCatch(
                   omega_one(complete_items[take, , drop = FALSE])$omega.tot[1],
@@ -438,7 +442,7 @@ run_reliability <- function(df, latent_vars, method = "both") {
                 suppressWarnings(as.numeric(boot))
               })
               boot_omega <- boot_omega[is.finite(boot_omega)]
-              if (length(boot_omega) >= 40L) {
+              if (length(boot_omega) >= OMEGA_BOOT / 2) {
                 ci <- stats::quantile(boot_omega, c(.025, .975), names = FALSE, na.rm = TRUE)
                 row$Omega_95_CI <- sprintf("[%.3f, %.3f]", ci[1], ci[2])
               } else {
@@ -457,9 +461,9 @@ run_reliability <- function(df, latent_vars, method = "both") {
   }
   # Each scale's omega bootstrap is independent, so scales run on separate cores. The worker
   # function is detached from the package namespace: workers only need base R and psych.
-  workers <- if (method %in% c("omega", "both")) min(length(latent_vars), boot_workers(80L * length(latent_vars), min_jobs = 160L)) else 1L
+  workers <- if (method %in% c("omega", "both")) min(length(latent_vars), boot_workers(OMEGA_BOOT * length(latent_vars), min_jobs = 2L * OMEGA_BOOT)) else 1L
   rows <- if (workers > 1L) {
-    environment(one_scale) <- list2env(list(df = df, latent_vars = latent_vars, method = method), parent = globalenv())
+    environment(one_scale) <- list2env(list(df = df, latent_vars = latent_vars, method = method, OMEGA_BOOT = OMEGA_BOOT), parent = globalenv())
     cl <- parallel::makePSOCKcluster(workers)
     on.exit(parallel::stopCluster(cl), add = TRUE)
     parallel::clusterSetRNGStream(cl, 2026)
