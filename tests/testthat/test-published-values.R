@@ -165,3 +165,40 @@ test_that("psych overview vignette (Revelle): two-factor minres/oblimin EFA of b
   a <- run_reliability(datasets::attitude, list(all = names(datasets::attitude)), "alpha")
   pub(a$Alpha, .84, .0051)
 })
+
+test_that("Ghisletta & McArdle (2012, SEM 19(4)): latent curve models on the WISC verbal scores", {
+  # The WISC data (Osborne & Suddick, 1972; N = 204, verbal scores in grades 1, 2, 4, 6) as distributed by
+  # Penn State's QuantDev group; downloaded at test time, not redistributed. The paper's own copy (the first
+  # author's website) is no longer online; this file reproduces the paper's moment matrix exactly (means below).
+  d <- utils::read.csv(published_data("wisc3raw.csv", "https://quantdev.ssri.psu.edu/sites/qdev/files/wisc3raw.csv"))
+  v <- c("verb1", "verb2", "verb4", "verb6")
+  expect_equal(nrow(d), 204L); pub(colMeans(d[v]), c(19.58505, 25.41534, 32.60775, 43.74990), 6e-6)
+  s <- list(verbal = v); tm <- c(0, 1, 3, 5)
+  # Linear curve, equal residual variances (the paper's lavaan output): chi2(8) = 79.175, with
+  # means, variances and SEs. Built with the app's syntax builder.
+  eq <- lavaan::growth(build_growth_model(s, "linear", tm, equal_residuals = TRUE), data = d)
+  pub(lavaan::fitMeasures(eq, "chisq"), 79.175); expect_equal(unname(lavaan::fitMeasures(eq, "df")), 8)
+  pe <- lavaan::parameterEstimates(eq)
+  g <- function(l, o, r = "") pe[pe$lhs == l & pe$op == o & pe$rhs == r, c("est", "se")]
+  est <- rbind(g("i_verbal", "~1"), g("s_verbal", "~1"), g("i_verbal", "~~", "i_verbal"), g("s_verbal", "~~", "s_verbal"),
+               g("i_verbal", "~~", "s_verbal"), g("verb1", "~~", "verb1"))
+  pub(est$est, c(19.824, 4.673, 19.853, 1.529, 3.093, 12.828)); pub(est$se, c(.367, .108, 2.771, .245, .590, .898))
+  # fit_growth: the equal-residuals test for the linear curve reports the same 79.175 (8)
+  lin <- fit_growth(d, s, "linear", times = tm, estimator = "ML", missing = "listwise")
+  pub(lin$lrt_residuals$Chisq, 79.175); expect_equal(lin$lrt_residuals$Df, 8)
+  # Latent basis (sem output): chi2(6) = 22.504 with equal residuals, chi2(3) = 5.8957 with free ones, LR 16.609 (3).
+  fr <- fit_growth(d, s, "free", estimator = "ML", missing = "listwise")
+  pub(lavaan::fitMeasures(fr$fit, "chisq"), 5.8957, .0006); expect_equal(unname(lavaan::fitMeasures(fr$fit, "df")), 3)
+  pub(fr$lrt_residuals$Chisq, 22.504); pub(fr$lrt_residuals$`Chisq diff`, 16.609)
+  # The paper fixes the grade-2 loading to 1 (basis 0, 1, 2.2585, 4.2172); the app fixes the last to 1, so
+  # loadings divide by 4.2172 and the slope mean, variance and covariance scale by it. Residual and intercept
+  # parameters do not change.
+  pe <- lavaan::parameterEstimates(fr$fit)
+  pub(pe$est[pe$op == "=~" & pe$lhs == "s_verbal" & pe$rhs %in% c("verb2", "verb4")], c(1, 2.2585) / 4.2172, .0001)
+  pub(pe$est[pe$op == "~~" & pe$lhs %in% v], c(9.9738, 9.7037, 9.2191, 25.3379), .0006)
+  pub(c(pe$est[pe$op == "~1" & pe$lhs == "i_verbal"], pe$est[pe$op == "~~" & pe$lhs == "i_verbal" & pe$rhs == "i_verbal"]),
+      c(19.6342, 21.2545), .0006)
+  pub(pe$est[pe$op == "~1" & pe$lhs == "s_verbal"], 5.7337 * 4.2172, .005)
+  pub(pe$est[pe$op == "~~" & pe$lhs == "s_verbal" & pe$rhs == "s_verbal"], 1.6916 * 4.2172^2, .02)
+  pub(pe$est[pe$op == "~~" & pe$lhs == "i_verbal" & pe$rhs == "s_verbal"], 3.5735 * 4.2172, .005)
+})
