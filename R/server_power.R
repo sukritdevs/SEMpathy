@@ -43,8 +43,16 @@ server_power <- function(id, rv) {
       if (r$find == "n") { if (is.na(r$n)) "More than 1,000,000 people would be needed" else sprintf("N = %s for power %s", format(r$n, big.mark = ","), num0(r$power, 2)) }
       else sprintf("Power = %s at N = %s", num0(r$power, 2), format(r$n, big.mark = ",")),
       sprintf("%s, df = %d, H0 RMSEA = %s, H1 RMSEA = %s, \u03b1 = %s.", RMSEA_TESTS[[r$test]]$label, r$df, num0(r$rmsea0, 2), num0(r$rmsea1, 2), num0(r$alpha, 2)),
-      refs = "maccallum_power",
-      plain = "With fewer people, the fit statistics may not tell a good model from a poor one.")))
+      refs = c("maccallum_power", "jak_power"),
+      plain = "With fewer people, the fit statistics may not tell a good model from a poor one."),
+      finding("info", "This is power for the test of the model's fit, not for any path",
+        sprintf("%s Plan the sample for the paths or effects you will report on the Paths and effects tab as well; the two can need very different sizes.",
+                if (r$test == "close") sprintf("For the test of not-close fit (power to show good fit when the true RMSEA is .01) the same model needs N = %s.",
+                                              format(n_rmsea(r$df, .05, .01, r$alpha, if (r$find == "n") r$power else .80), big.mark = ","))
+                else if (r$test == "not_close") sprintf("For the test of close fit (power to reject it when the true RMSEA is .08) the same model needs N = %s.",
+                                                       format(n_rmsea(r$df, .05, .08, r$alpha, if (r$find == "n") r$power else .80), big.mark = ","))
+                else ""),
+        refs = "moshagen_bader")))
   })
   output$rmsea_curve <- renderPlot({
     r <- rv$power_rmsea; req(r)
@@ -91,7 +99,7 @@ server_power <- function(id, rv) {
     a <- as.numeric(input$param_alpha %||% .05); target <- as.numeric(input$param_power %||% .80)
     if (identical(input$power_method, "montecarlo")) {
       ns <- sort(unique(as.integer(stats::na.omit(suppressWarnings(as.numeric(strsplit(input$mc_ns %||% "", "[,; ]+")[[1]]))))))
-      reps <- as.integer(input$mc_reps %||% 200)
+      reps <- as.integer(input$mc_reps %||% 500)
       if (!length(ns) || any(ns < 10)) { showNotification("Give sample sizes of 10 or more, separated by commas.", type = "warning"); return() }
       mc <- tryCatch(withProgress(message = "Simulating", detail = sprintf("%d data sets", length(ns) * reps), value = 0,
         power_monte_carlo(pop, ns, reps, a, progress = function(x) setProgress(x))),
@@ -123,18 +131,25 @@ server_power <- function(id, rv) {
       finding_list(list(finding("ok",
         if (is.null(r$n)) sprintf("N = %s to detect every chosen parameter with power %s", format(need, big.mark = ","), num0(r$target, 2))
         else sprintf("Power at N = %s: %s", format(r$n, big.mark = ","), paste(sprintf("%s %s", vapply(r$rows, `[[`, "", "param"), vapply(r$rows, function(x) num0(x$power, 2), "")), collapse = "; ")),
-        sprintf("Likelihood-ratio test (1 df) of each parameter against 0, \u03b1 = %s, normal-theory ML.", num0(r$alpha, 2)),
-        refs = c("satorra_saris", "moshagen_bader"))))
+        sprintf("Likelihood-ratio test (1 df) of each parameter against 0, \u03b1 = %s. Assumes complete, continuous, normally distributed data; for ordinal items, missing data or non-normal data, check with the Monte Carlo method.", num0(r$alpha, 2)),
+        refs = c("satorra_saris", "moshagen_bader", "jak_power"))))
     } else {
       conv <- min(r$mc$converged)
       finding_list(list(
         finding(if (is.na(r$required)) "attention" else "ok",
           if (is.na(r$required)) sprintf("None of the simulated sample sizes reaches power %s for every chosen parameter", num0(r$target, 2))
           else sprintf("N = %s is the smallest simulated sample size with power %s or more for every chosen parameter", format(r$required, big.mark = ","), num0(r$target, 2)),
-          sprintf("%d replications per sample size, \u03b1 = %s, ML estimation of normal data.", r$reps, num0(r$alpha, 2)), refs = "muthen_mc",
+          sprintf("%d replications per sample size, \u03b1 = %s, ML estimation of complete, normal data. Missing data raise the required N (by about half with 20%% missing on every indicator in one simulation study).", r$reps, num0(r$alpha, 2)),
+          refs = c("muthen_mc", "wolf_sample_size"),
           plain = if (is.na(r$required)) "Try larger sample sizes." else NULL),
         if (conv < .95) finding("attention", sprintf("Only %.0f%% of the fits converged at the smallest sample size", 100 * conv),
-          "Non-convergence is itself a reason for a larger sample.")))
+          "Non-convergence is itself a reason for a larger sample."),
+        { pr <- mc_problems(r$mc, r$ids)
+          if (nrow(pr)) finding("attention", sprintf("Bias or coverage outside the usual criteria at N = %s", paste(sort(unique(pr$n)), collapse = ", ")),
+            "Estimates within 5% of the population value, standard errors within 5% of the spread of the estimates, and 95% intervals covering the population value at least 90% of the time; a sample where these fail is too small even if power is high.",
+            refs = c("muthen_mc", "wolf_sample_size"))
+          else finding("ok", "Bias and coverage meet the usual criteria at every simulated size",
+            "Estimates within 5%, standard errors within 5%, 95% interval coverage of .90 or more.", refs = "wolf_sample_size") }))
     }
   })
   output$param_table <- renderDT({
@@ -144,7 +159,9 @@ server_power <- function(id, rv) {
       else {
         mc <- r$mc[r$mc$id %in% r$ids, ]
         data.frame(Parameter = mc$id, N = mc$n, `Population value` = num(mc$population, 3), `Mean estimate` = num(mc$mean_estimate, 3),
-                   Power = num0(mc$power, 3), Converged = sprintf("%.0f%%", 100 * mc$converged), check.names = FALSE)
+                   `Bias` = ifelse(is.na(mc$bias), "\u2014", sprintf("%.1f%%", 100 * mc$bias)),
+                   `SE bias` = ifelse(is.na(mc$se_bias), "\u2014", sprintf("%.1f%%", 100 * mc$se_bias)),
+                   Coverage = num0(mc$coverage, 2), Power = num0(mc$power, 3), Converged = sprintf("%.0f%%", 100 * mc$converged), check.names = FALSE)
       }
     datatable(tab, options = list(dom = "t", ordering = FALSE, pageLength = 200, columnDefs = list(list(className = "dt-right", targets = seq_len(ncol(tab) - 1)))), rownames = FALSE)
   })

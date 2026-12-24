@@ -47,7 +47,9 @@ methods_sections <- function(rv) {
     if (!is.null(pp) && pp$method == "montecarlo") sprintf("A Monte Carlo power analysis {muthen_mc} with %s replications at each of N = %s %s.",
       format(pp$reps, big.mark = ","), .and_list(format(pp$ns, big.mark = ",")),
       if (is.na(pp$required)) sprintf("did not reach power of %s for %s at any of these sizes", num0(pp$target, 2), .and_list(pp$ids))
-      else sprintf("showed that N = %s gives power of at least %s for %s", format(pp$required, big.mark = ","), num0(pp$target, 2), .and_list(pp$ids))))
+      else sprintf("showed that N = %s gives power of at least %s for %s", format(pp$required, big.mark = ","), num0(pp$target, 2), .and_list(pp$ids))),
+    if (!is.null(pp) && pp$method == "montecarlo" && !is.null(pp$mc$coverage))
+      "Parameter and standard-error bias (within 5%) and the coverage of the 95% confidence intervals (at least .90) were checked at each sample size {wolf_sample_size}.")
 
   # Sample and missing data
   if (flags$has_data) {

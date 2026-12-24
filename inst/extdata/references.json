@@ -1039,6 +1039,64 @@
     "issue": "3",
     "pages": "272-299"
   },
+  "jak_power": {
+    "doi": "10.3758/s13428-020-01479-0",
+    "year": 2020,
+    "authors": [
+      {
+        "family": "Jak",
+        "given": "Suzanne"
+      },
+      {
+        "family": "Jorgensen",
+        "given": "Terrence D."
+      },
+      {
+        "family": "Verdam",
+        "given": "Mathilde G. E."
+      },
+      {
+        "family": "Oort",
+        "given": "Frans J."
+      },
+      {
+        "family": "Elffers",
+        "given": "Louise"
+      }
+    ],
+    "title": "Analytical power calculations for structural equation modeling: A tutorial and Shiny app",
+    "journal": "Behavior Research Methods",
+    "volume": "53",
+    "issue": "4",
+    "pages": "1385-1406"
+  },
+  "wolf_sample_size": {
+    "doi": "10.1177/0013164413495237",
+    "year": 2013,
+    "authors": [
+      {
+        "family": "Wolf",
+        "given": "Erika J."
+      },
+      {
+        "family": "Harrington",
+        "given": "Kelly M."
+      },
+      {
+        "family": "Clark",
+        "given": "Shaunna L."
+      },
+      {
+        "family": "Miller",
+        "given": "Mark W."
+      }
+    ],
+    "title": "Sample Size Requirements for Structural Equation Models",
+    "journal": "Educational and Psychological Measurement",
+    "volume": "73",
+    "issue": "6",
+    "pages": "913-934"
+  },
   "kaiser_1974": {
     "doi": "10.1007/bf02291575",
     "year": 1974,
@@ -1068,6 +1126,28 @@
     "volume": "44",
     "issue": "3",
     "pages": "219-246"
+  },
+  "costello_osborne": {
+    "doi": "10.7275/jyj1-4868",
+    "year": 2005,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Costello",
+        "given": "Anna B."
+      },
+      {
+        "family": "Osborne",
+        "given": "Jason"
+      }
+    ],
+    "title": "Best practices in exploratory factor analysis: Four recommendations for getting the most from your analysis",
+    "journal": "Practical Assessment, Research, and Evaluation",
+    "volume": "10",
+    "issue": "7",
+    "pages": "",
+    "publisher": "University of Massachusetts Amherst",
+    "source": "DataCite"
   },
   "horn_1965": {
     "doi": "10.1007/bf02289447",
@@ -1281,27 +1361,5 @@
     "volume": "65",
     "issue": "4",
     "pages": "457-474"
-  },
-  "costello_osborne": {
-    "doi": "10.7275/jyj1-4868",
-    "year": 2005,
-    "type": "journal-article",
-    "authors": [
-      {
-        "family": "Costello",
-        "given": "Anna B."
-      },
-      {
-        "family": "Osborne",
-        "given": "Jason"
-      }
-    ],
-    "title": "Best practices in exploratory factor analysis: Four recommendations for getting the most from your analysis",
-    "journal": "Practical Assessment, Research, and Evaluation",
-    "volume": "10",
-    "issue": "7",
-    "pages": "",
-    "publisher": "University of Massachusetts Amherst",
-    "source": "DataCite"
   }
 }

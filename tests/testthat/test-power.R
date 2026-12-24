@@ -73,3 +73,20 @@ test_that("the replication script reproduces the power analyses", {
   expect_match(s, "lavaan::simulateData(pop_data_model", fixed = TRUE)
   expect_match(s, "seq_len(20)", fixed = TRUE)
 })
+
+test_that("RMSEA power reproduces the published examples (Jak et al., 2021; Moshagen & Bader, 2024)", {
+  expect_equal(round(power_rmsea(200, 15, .05, .08), 3), .378)   # close fit, Jak et al. Example 3
+  expect_equal(n_rmsea(15, .05, .08), 551)
+  expect_equal(round(power_rmsea(200, 85, .05, .01), 3), .816)   # not-close fit, Example 4
+  expect_equal(n_rmsea(85, .05, .01), 195)
+  expect_equal(round(power_rmsea(200, 7, 0, .08), 3), .555)      # exact fit
+  expect_equal(n_rmsea(50, 0, .05), 243)                          # semPower paper, df = 50
+})
+
+test_that("the Monte Carlo reports bias, standard-error bias and coverage", {
+  mc <- power_monte_carlo(POWER_EXAMPLE, 300, reps = 60)
+  row <- mc[mc$id == "F2 ~ F1", ]
+  expect_true(all(c("bias", "se_bias", "coverage") %in% names(mc)))
+  expect_lt(abs(row$bias), .15); expect_gt(row$coverage, .8)
+  expect_s3_class(mc_problems(mc, "F2 ~ F1"), "data.frame")
+})

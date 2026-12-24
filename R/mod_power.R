@@ -55,7 +55,7 @@ powerUI <- function(id) {
                 numericInput(ns("param_n"), "N (for the power at a given N)", 200, min = 10, step = 10, width = "220px")),
               conditionalPanel(sprintf("input['%s'] == 'montecarlo'", ns("power_method")),
                 textInput(ns("mc_ns"), "Sample sizes", "100, 200, 300, 500"),
-                numericInput(ns("mc_reps"), "Replications per sample size", 200, min = 50, max = 5000, step = 50, width = "220px")),
+                numericInput(ns("mc_reps"), "Replications per sample size", 500, min = 50, max = 10000, step = 50, width = "220px")),
               div(class = "sem-inline-form",
                 numericInput(ns("param_power"), "Target power", .80, min = .5, max = .99, step = .05, width = "120px"),
                 numericInput(ns("param_alpha"), "\u03b1", .05, min = .001, max = .2, step = .01, width = "90px")),

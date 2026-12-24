@@ -123,34 +123,56 @@ power_parameter <- function(pop, param, alpha = .05, power = .80, n = NULL) {
 # For each sample size: `reps` data sets from the population model, each fitted with the analysis
 # model by ML. Returns, per parameter and n, the share of converged fits in which the parameter is
 # significant, its mean standardised estimate, and the convergence rate.
-power_monte_carlo <- function(pop, ns, reps = 200, alpha = .05, seed = 2026, progress = NULL) {
+power_monte_carlo <- function(pop, ns, reps = 500, alpha = .05, seed = 2026, progress = NULL) {
   pop_txt <- paste(.without_definitions(pop), collapse = "\n")
   ana_txt <- paste(analysis_syntax(pop), collapse = "\n")
   params <- population_params(pop)
   rows <- list(); step <- 0; total <- length(ns) * reps
   for (n in ns) {
-    sig <- matrix(NA, reps, nrow(params), dimnames = list(NULL, params$id)); est <- sig
+    sig <- matrix(NA, reps, nrow(params), dimnames = list(NULL, params$id)); est <- sig; se <- sig; cover <- sig
     ok <- logical(reps)
     for (r in seq_len(reps)) {
       d <- lavaan::simulateData(pop_txt, sample.nobs = n, seed = seed + 1000 * n + r)
       fit <- tryCatch(suppressWarnings(lavaan::sem(ana_txt, data = d, estimator = "ML")), error = function(e) NULL)
       ok[r] <- !is.null(fit) && isTRUE(lavaan::lavInspect(fit, "converged")) && isTRUE(tryCatch(lavaan::lavInspect(fit, "post.check"), error = function(e) TRUE))
       if (ok[r]) {
-        pe <- lavaan::parameterEstimates(fit, standardized = TRUE)
-        key <- paste(pe$lhs, pe$op, pe$rhs)
-        m <- match(params$id, key)
+        pe <- lavaan::parameterEstimates(fit)
+        m <- match(params$id, paste(pe$lhs, pe$op, pe$rhs))
         sig[r, ] <- pe$pvalue[m] < alpha
-        est[r, ] <- pe$std.all[m]
+        # The population values are standardised, so bias and coverage are judged on the standardised solution.
+        ss <- lavaan::standardizedSolution(fit)
+        ms <- match(params$id, paste(ss$lhs, ss$op, ss$rhs))
+        est[r, ] <- ss$est.std[ms]; se[r, ] <- ss$se[ms]
+        cover[r, ] <- ss$ci.lower[ms] <= params$value & params$value <= ss$ci.upper[ms]
       }
       step <- step + 1
       if (is.function(progress) && step %% 10 == 0) progress(step / total)
     }
+    k <- ok
+    m_est <- colMeans(est[k, , drop = FALSE], na.rm = TRUE)
+    sd_est <- apply(est[k, , drop = FALSE], 2, stats::sd, na.rm = TRUE)
     rows[[length(rows) + 1]] <- data.frame(n = n, id = params$id, op = params$op, population = params$value,
-      power = colMeans(sig[ok, , drop = FALSE], na.rm = TRUE), mean_estimate = colMeans(est[ok, , drop = FALSE], na.rm = TRUE),
+      power = colMeans(sig[k, , drop = FALSE], na.rm = TRUE), mean_estimate = m_est,
+      # Muthen & Muthen (2002), as applied by Wolf et al. (2013): relative bias of the estimate and of its
+      # standard error (against the SD of the estimates over replications), and 95% CI coverage.
+      bias = ifelse(abs(params$value) > 1e-8, (m_est - params$value) / params$value, NA_real_),
+      se_bias = (colMeans(se[k, , drop = FALSE], na.rm = TRUE) - sd_est) / sd_est,
+      coverage = colMeans(cover[k, , drop = FALSE], na.rm = TRUE),
       converged = mean(ok), reps = reps, stringsAsFactors = FALSE, row.names = NULL)
   }
   out <- do.call(rbind, rows)
   out[!is.na(out$power) | out$op == ":=", , drop = FALSE]
+}
+
+# Muthen & Muthen (2002) criteria as used by Wolf et al. (2013): parameter and standard-error bias within
+# 5%, coverage of at least .90 (Muthen & Muthen give 10% and .91 to .98).
+MC_CRITERIA <- list(bias = .05, se_bias = .05, coverage = .90)
+
+# Rows (parameter at a sample size) that fail a criterion.
+mc_problems <- function(mc, ids) {
+  x <- mc[mc$id %in% ids, , drop = FALSE]
+  x[(!is.na(x$bias) & abs(x$bias) > MC_CRITERIA$bias) | (!is.na(x$se_bias) & abs(x$se_bias) > MC_CRITERIA$se_bias) |
+      (!is.na(x$coverage) & x$coverage < MC_CRITERIA$coverage), , drop = FALSE]
 }
 
 # The smallest simulated n at which every chosen parameter reaches the target power (NA if none).
