@@ -89,7 +89,8 @@ server_moderation <- function(id, rv) {
       n_used <- modsem_rows_used(result)
       rv$modsem_result <- list(fit = result, method = method, model_string = mod_mdl,
                                x = input$mod_x, z = input$mod_z, y = input$mod_y,
-                               n_used = n_used, n_total = nrow(rv$df))
+                               n_used = n_used, n_total = nrow(rv$df),
+                               h0 = modsem_h0_test(result, input$mod_y))
       rv$simple_slopes <- NULL; rv$jn_result <- NULL
       record_spec(rv, "moderation")
       log_decision(rv, "Moderation", sprintf("%s \u00d7 %s \u2192 %s", input$mod_x, input$mod_z, input$mod_y), toupper(method))

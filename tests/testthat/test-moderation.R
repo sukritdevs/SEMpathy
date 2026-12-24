@@ -134,3 +134,33 @@ test_that("summarise_modsem() strips EM-iteration noise lines from a captured su
   expect_match(out, "Some real output line")
   expect_match(out, "Another real line")
 })
+
+test_that("an LMS/QML interaction is tested against the model without it, with the change in R-squared", {
+  skip_if_not_installed("modsem")
+  m <- "X =~ x1 + x2 + x3\nZ =~ z1 + z2 + z3\nY =~ y1 + y2 + y3\nY ~ X + Z + X:Z"
+  fit <- run_modsem(m, modsem::oneInt, "qml")
+  h0 <- modsem_h0_test(fit, "Y")
+  expect_equal(h0$df, 1L)
+  expect_lt(h0$p, .001)
+  expect_gt(h0$r2_h1, h0$r2_h0)                       # the interaction adds explained variance
+  res <- list(fit = fit, method = "qml", x = "X", z = "Z", y = "Y", h0 = h0)
+  titles <- vapply(explain_interaction(res), `[[`, "", "title")
+  expect_true(any(grepl("^Against the model without the interaction: D\\(1\\)", titles)))
+  expect_null(modsem_h0_test(lavaan::cfa("F =~ x1 + x2 + x3", modsem::oneInt), "F"))   # product indicators: none
+})
+
+test_that("the replication script runs the moderation and its test against the model without the interaction", {
+  skip_if_not_installed("modsem")
+  m <- "X =~ x1 + x2 + x3\nZ =~ z1 + z2 + z3\nY =~ y1 + y2 + y3\nY ~ X + Z + X:Z"
+  rv <- list(df = modsem::oneInt, latent_vars = list(),
+             modsem_result = list(fit = NULL, method = "qml", model_string = m, x = "X", z = "Z", y = "Y"))
+  script <- paste(generate_replication_script(rv), collapse = "\n")
+  start <- regexpr("mod_model <-", script); end <- regexpr("\\n\\n", substring(script, start))
+  block <- substring(script, start, start + end)
+  env <- new.env(); env$df <- modsem::oneInt
+  out <- suppressMessages(suppressWarnings(capture.output(eval(parse(text = block), env))))
+  expect_equal(env$mod_h0 |> class() |> intersect("modsem_da"), "modsem_da")
+  cmp <- modsem::compare_fit(est_h1 = env$mod_fit, est_h0 = env$mod_h0)
+  expect_lt(cmp$p, .001)
+  expect_match(block, 'modsem_inspect(mod_fit, "r2.lv")[["Y"]]', fixed = TRUE)
+})

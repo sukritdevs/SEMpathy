@@ -1412,6 +1412,21 @@ run_modsem <- function(model_string, df, method, nodes = 24,
   }, error = function(e) list(error = e$message))
 }
 
+# LMS/QML: likelihood-ratio test against the same model without the interaction, with the R-squared
+# of the outcome in both, as modsem's authors report it (Slupphaug, Mehmetoglu & Mittner, 2024).
+# NULL for the product-indicator methods or when the comparison model fails.
+modsem_h0_test <- function(fit, y) {
+  if (!inherits(fit, "modsem_da")) return(NULL)
+  tryCatch({
+    h0 <- NULL
+    suppressMessages(suppressWarnings(invisible(capture.output(h0 <- modsem::estimate_h0(fit), type = "output"))))
+    cmp <- modsem::compare_fit(est_h1 = fit, est_h0 = h0)
+    r2 <- function(m) { v <- modsem::modsem_inspect(m, "r2.lv"); if (y %in% names(v)) unname(v[[y]]) else NA_real_ }
+    if (!is.finite(cmp$D)) return(NULL)
+    list(D = cmp$D, df = cmp$df, p = cmp$p, r2_h1 = r2(fit), r2_h0 = r2(h0))
+  }, error = function(e) NULL)
+}
+
 # modsem drops every row with a missing value on any observed variable in the model,
 # whatever missing-data method was chosen for CFA/SEM. This is how many it kept.
 modsem_rows_used <- function(fit_obj) {
@@ -3499,6 +3514,11 @@ generate_replication_script <- function(rv) {
       sprintf('mod_fit <- modsem::modsem(mod_model, data = df, method = "%s")  # add nodes=, robust.se=TRUE etc. if you changed them',
               mr$method %||% "qml"),
       "summary(mod_fit, standardized = TRUE)",
+      if ((mr$method %||% "qml") %in% c("lms", "qml")) c(
+        "# Likelihood-ratio test against the model without the interaction, and the change in R-squared",
+        "mod_h0 <- modsem::estimate_h0(mod_fit)",
+        "modsem::compare_fit(est_h1 = mod_fit, est_h0 = mod_h0)",
+        sprintf('modsem::modsem_inspect(mod_fit, "r2.lv")[["%s"]] - modsem::modsem_inspect(mod_h0, "r2.lv")[["%s"]]', mr$y, mr$y)),
       ""
     )
   }

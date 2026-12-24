@@ -129,9 +129,17 @@ methods_sections <- function(rv) {
              if (boot && !is.null(rv$med_result$switched_from)) sprintf(" Because bootstrapping requires maximum likelihood, the mediation model was estimated by ML rather than %s%s.",
                rv$med_result$switched_from, if (length(rv$ordinal_cols)) ", treating the indicators as continuous" else "") else "")
     })
-  if (flags$has_modsem) add("Latent Moderation",
-    sprintf("The latent interaction was estimated with the %s method {%s} using modsem; conditional effects were probed with simple slopes and the Johnson-Neyman technique {bauer_curran; preacher_probing}.",
-            toupper(rv$modsem_result$method %||% "qml"), if (identical(tolower(rv$modsem_result$method %||% "qml"), "lms")) "klein" else "klein_muthen"))
+  if (flags$has_modsem) {
+    meth <- tolower(rv$modsem_result$method %||% "qml")
+    h0 <- rv$modsem_result$h0
+    add("Latent Moderation", paste0(
+      if (meth %in% c("lms", "qml"))
+        sprintf("The latent interaction was estimated with the %s method {%s} using modsem {slupphaug}.", toupper(meth), if (meth == "lms") "klein" else "klein_muthen")
+      else sprintf("The latent interaction was estimated with product indicators (%s approach) using modsem {slupphaug}.", toupper(meth)),
+      if (!is.null(h0)) sprintf(" The model was compared with the same model without the interaction by a likelihood-ratio test, D(%d) = %s, %s, and the change in explained variance of %s is reported.",
+                                as.integer(h0$df), num(h0$D, 2), pval(h0$p), rv$modsem_result$y) else "",
+      " Rows with a missing value were excluded. Conditional effects were probed with simple slopes and the Johnson-Neyman technique {bauer_curran; preacher_probing}."))
+  }
 
   # Growth curves
   if (!is.null(rv$growth_result) && is_lav(rv$growth_result$fit)) {
