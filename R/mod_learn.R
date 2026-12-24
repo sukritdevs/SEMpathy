@@ -29,7 +29,7 @@ GLOSSARY <- list(
     "HTMT ratio" = .term("A check that two scales measure different things.",
       "Heterotrait-monotrait ratio: the mean correlation between items of different constructs relative to the mean correlation within constructs. Below .85 (strict) or .90 (lenient).", "tab_cfa", "henseler"),
     "Discriminant validity" = .term("Evidence that two scales are not just measuring the same thing.",
-      "Doubtful when two factors correlate very highly (.85 is a common warning line).", "tab_cfa", c("fornell", "henseler"))),
+      "Doubtful when two factors correlate very highly: SEMpathy checks whether the correlation could plausibly reach .80, .90 or 1 (the top of its 95% interval).", "tab_cfa", c("ronkko_cho", "henseler"))),
   "Fitting a model" = list(
     "Factor loading" = .term("How strongly a question reflects its construct.",
       "The regression of an item on its factor. Standardised, .70 means the factor explains about half of the item.", "tab_cfa"),
