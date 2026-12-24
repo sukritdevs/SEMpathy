@@ -717,6 +717,29 @@
     "issue": "4",
     "pages": "525-543"
   },
+  "vandeschoot_2012": {
+    "doi": "10.1080/17405629.2012.686740",
+    "year": 2012,
+    "authors": [
+      {
+        "family": "van de Schoot",
+        "given": "Rens"
+      },
+      {
+        "family": "Lugtig",
+        "given": "Peter"
+      },
+      {
+        "family": "Hox",
+        "given": "Joop"
+      }
+    ],
+    "title": "A checklist for testing measurement invariance",
+    "journal": "European Journal of Developmental Psychology",
+    "volume": "9",
+    "issue": "4",
+    "pages": "486-492"
+  },
   "byrne_partial": {
     "doi": "10.1037/0033-2909.105.3.456",
     "year": 1989,

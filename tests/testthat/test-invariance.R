@@ -144,3 +144,31 @@ test_that("invariance cut-offs follow Chen (2007) and, for many groups, Rutkowsk
   expect_equal(inv_cuts(12, "metric")[c("cfi", "rmsea")], list(cfi = -.02, rmsea = .03))
   expect_equal(inv_cuts(12, "scalar")$cfi, -.01)
 })
+
+test_that("the model is fitted in each group on its own, and AIC/BIC are reported (van de Schoot et al., 2012)", {
+  d <- lavaan::HolzingerSwineford1939
+  m <- "visual =~ x1 + x2 + x3\ntextual =~ x4 + x5 + x6"
+  bg <- configural_by_group(m, d, "school", NULL, "MLR", "fiml")
+  expect_equal(nrow(bg), 2)
+  expect_true(all(c("Group", "n", "CFI", "RMSEA", "SRMR", "Non-significant loadings") %in% names(bg)))
+  expect_equal(sum(bg$n), nrow(d))
+  f <- explain_configural_by_group(bg)
+  expect_equal(f[[1]]$refs, "vandeschoot_2012")
+  expect_match(f[[1]]$detail, "Pasteur: CFI = ")
+  expect_null(configural_by_group(m, d[d$school == "Pasteur", ], "school", NULL, "MLR", "fiml"))
+
+  s <- summarise_invariance(run_invariance_tests(m, d, "school", NULL, "MLR", "fiml"))
+  shown <- inv_display_table(s$fit_table)
+  expect_true(all(c("AIC", "BIC") %in% names(shown)))
+  # WLSMV has no AIC/BIC: the columns are dropped rather than shown empty
+  d2 <- d; for (v in paste0("x", 1:6)) d2[[v]] <- cut(d2[[v]], 4, labels = FALSE)
+  s2 <- summarise_invariance(run_invariance_tests(m, d2, "school", paste0("x", 1:6), "WLSMV", "pairwise"))
+  expect_false(any(c("AIC", "BIC") %in% names(inv_display_table(s2$fit_table))))
+})
+
+test_that("partial invariance findings say sum scores need full scalar invariance", {
+  cand <- data.frame(Parameter = "intercept of x3", Item = "x3", Type = "Intercept", X2 = 20, df = 1,
+                     p = 1e-5, p_holm = 1e-4, stringsAsFactors = FALSE)
+  f <- explain_partial_invariance(cand, "Scalar")
+  expect_true(any(vapply(f, function(x) grepl("sum or mean scores needs full scalar", x$detail), NA)))
+})

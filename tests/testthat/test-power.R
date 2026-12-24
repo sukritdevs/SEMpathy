@@ -90,3 +90,16 @@ test_that("the Monte Carlo reports bias, standard-error bias and coverage", {
   expect_lt(abs(row$bias), .15); expect_gt(row$coverage, .8)
   expect_s3_class(mc_problems(mc, "F2 ~ F1"), "data.frame")
 })
+
+test_that("coverage above .98 is flagged and the chosen N is rerun with a second seed (Muthen & Muthen, 2002)", {
+  fake <- data.frame(n = 100, id = "a", op = "~", population = .3, power = .9, mean_estimate = .3,
+                     bias = 0, se_bias = 0, coverage = .995, converged = 1, reps = 100)
+  expect_equal(nrow(mc_problems(fake, "a")), 1)
+  fake$coverage <- .95
+  expect_equal(nrow(mc_problems(fake, "a")), 0)
+  s <- mc_second_seed(POWER_EXAMPLE, 300, "F2 ~ F1", reps = 40, alpha = .05, target = .5)
+  expect_equal(s$seed, MC_SECOND_SEED); expect_equal(s$n, 300)
+  expect_type(s$holds, "logical")
+  first <- power_monte_carlo(POWER_EXAMPLE, 300, reps = 40)
+  expect_false(identical(first$mean_estimate, s$mc$mean_estimate))
+})

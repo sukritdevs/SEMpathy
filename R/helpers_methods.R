@@ -49,7 +49,9 @@ methods_sections <- function(rv) {
       if (is.na(pp$required)) sprintf("did not reach power of %s for %s at any of these sizes", num0(pp$target, 2), .and_list(pp$ids))
       else sprintf("showed that N = %s gives power of at least %s for %s", format(pp$required, big.mark = ","), num0(pp$target, 2), .and_list(pp$ids))),
     if (!is.null(pp) && pp$method == "montecarlo" && !is.null(pp$mc$coverage))
-      "Parameter and standard-error bias (within 5%) and the coverage of the 95% confidence intervals (at least .90) were checked at each sample size {wolf}.")
+      "Parameter and standard-error bias (within 5%) and the coverage of the 95% confidence intervals (.90 to .98) were checked at each sample size {muthen_mc; wolf}.",
+    if (!is.null(pp) && pp$method == "montecarlo" && !is.null(pp$second))
+      sprintf("The smallest adequate sample size was simulated again with a different seed {muthen_mc}; the result %s.", if (isTRUE(pp$second$holds)) "held" else "did not hold"))
 
   # Sample and missing data
   if (flags$has_data) {
@@ -164,6 +166,8 @@ methods_sections <- function(rv) {
     sprintf("Measurement invariance across levels of %s was tested in the sequence configural, metric, scalar and strict {meredith; putnick}%s.",
             display_variable_labels(rv$invariance_result$group_var %||% "group", rv$variable_labels),
             if (isTRUE(rv$invariance_result$categorical)) ", with identification constraints for ordered-categorical indicators {wu_estabrook; svetina}" else ""),
+    if (!is.null(rv$invariance_result$by_group))
+      "Before the multigroup models, the model was fitted in each group separately {vandeschoot_2012}.",
     "A level was retained when CFI decreased by no more than .01 {cheung} and RMSEA increased by no more than .015 {chen}.",
     if (any(vapply(rv$invariance_result$inv_level_decisions %||% list(), function(d) identical(d$status, "rejected"), NA)))
       "Where a level was rejected, non-invariant parameters were located with univariate score tests of the equality constraints, Holm-adjusted for multiple testing {byrne_partial}.",

@@ -52,7 +52,13 @@ server_power <- function(id, rv) {
                 else if (r$test == "not_close") sprintf("For the test of close fit (power to reject it when the true RMSEA is .08) the same model needs N = %s.",
                                                        format(n_rmsea(r$df, .05, .08, r$alpha, if (r$find == "n") r$power else .80), big.mark = ","))
                 else ""),
-        refs = "moshagen_bader")))
+        refs = "moshagen_bader"),
+      # MacCallum, Browne & Sugawara (1996): the noncentral chi-square approximation is asymptotic, so a small
+      # minimum N (their example: 23 for df = 2,000) is not meaningful; N must also exceed the number of variables.
+      if (!is.na(r$n) && r$n < 200) finding("attention", sprintf("Treat N = %s with caution", format(r$n, big.mark = ",")),
+        "This calculation rests on large-sample theory, which may not hold with few people; models with many degrees of freedom give small answers that are not meaningful in practice. N must also be larger than the number of observed variables, and precise parameter estimates usually need more.",
+        "Check the sample size for the parameters you will report with the Monte Carlo method on the Paths and effects tab.",
+        refs = "maccallum_power")))
   })
   output$rmsea_curve <- renderPlot({
     r <- rv$power_rmsea; req(r)
@@ -105,8 +111,11 @@ server_power <- function(id, rv) {
         power_monte_carlo(pop, ns, reps, a, progress = function(x) setProgress(x))),
         error = function(e) { showNotification(paste("The simulation could not run:", conditionMessage(e)), type = "error", duration = 20); NULL })
       req(mc)
+      required <- mc_required_n(mc, ids, target)
+      second <- if (!is.na(required)) tryCatch(withProgress(message = "Checking with a second seed", detail = sprintf("N = %s", required), value = 0,
+        mc_second_seed(pop, required, ids, reps, a, target, progress = function(x) setProgress(x))), error = function(e) NULL)
       rv$power_params <- list(method = "montecarlo", pop = pop, ids = ids, mc = mc, alpha = a, target = target, ns = ns, reps = reps,
-                              required = mc_required_n(mc, ids, target))
+                              required = required, second = second)
       log_decision(rv, "Power", "Monte Carlo power", sprintf("%s; N = %s; %d replications each; alpha = %s", paste(ids, collapse = "; "),
         paste(ns, collapse = ", "), reps, num0(a, 2)))
     } else {
@@ -142,14 +151,23 @@ server_power <- function(id, rv) {
           sprintf("%d replications per sample size, \u03b1 = %s, ML estimation of complete, normal data. Missing data raise the required N (by about half with 20%% missing on every indicator in one simulation study).", r$reps, num0(r$alpha, 2)),
           refs = c("muthen_mc", "wolf"),
           plain = if (is.na(r$required)) "Try larger sample sizes." else NULL),
+        if (!is.null(r$second)) {
+          x <- r$second$mc[r$second$mc$id %in% r$ids, ]
+          pw <- paste(sprintf("%s %s", x$id, num0(x$power, 2)), collapse = "; ")
+          if (isTRUE(r$second$holds)) finding("ok", sprintf("The result holds with a second seed at N = %s", format(r$second$n, big.mark = ",")),
+            sprintf("Power: %s; bias and coverage within the criteria.", pw), refs = c("muthen_mc", "wolf"))
+          else finding("attention", sprintf("With a second seed, N = %s falls short", format(r$second$n, big.mark = ",")),
+            sprintf("Power: %s, or bias or coverage outside the criteria. The minimum N is unstable near this value.", pw),
+            "Treat the required N as a range and plan for the next larger simulated size.", refs = c("muthen_mc", "wolf"))
+        },
         if (conv < .95) finding("attention", sprintf("Only %.0f%% of the fits converged at the smallest sample size", 100 * conv),
           "Non-convergence is itself a reason for a larger sample."),
         { pr <- mc_problems(r$mc, r$ids)
           if (nrow(pr)) finding("attention", sprintf("Bias or coverage outside the usual criteria at N = %s", paste(sort(unique(pr$n)), collapse = ", ")),
-            "Estimates within 5% of the population value, standard errors within 5% of the spread of the estimates, and 95% intervals covering the population value at least 90% of the time; a sample where these fail is too small even if power is high.",
+            "Estimates within 5% of the population value, standard errors within 5% of the spread of the estimates, and 95% intervals covering the population value between 90% and 98% of the time; a sample where these fail is too small even if power is high.",
             refs = c("muthen_mc", "wolf"))
           else finding("ok", "Bias and coverage meet the usual criteria at every simulated size",
-            "Estimates within 5%, standard errors within 5%, 95% interval coverage of .90 or more.", refs = "wolf") }))
+            "Estimates within 5%, standard errors within 5%, 95% interval coverage between .90 and .98.", refs = c("muthen_mc", "wolf")) }))
     }
   })
   output$param_table <- renderDT({

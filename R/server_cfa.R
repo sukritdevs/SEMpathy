@@ -708,6 +708,9 @@ server_cfa <- function(id, rv) {
                                    rv$estimator, rv$missing_choice, type = "cfa")
       setProgress(0.7, detail = "Summarising...")
       summ <- summarise_invariance(inv)
+      setProgress(0.85, detail = "Each group on its own...")
+      by_group <- tryCatch(configural_by_group(model, rv$df, group_var, rv$ordinal_cols,
+                                               rv$estimator, rv$missing_choice), error = function(e) NULL)
       setProgress(0.95)
     })
 
@@ -731,6 +734,7 @@ server_cfa <- function(id, rv) {
            group_var             = group_var,
            step_errors           = summ$step_errors,
            categorical           = inv$categorical,
+           by_group              = by_group,
            model                 = inv$model,
            type                  = inv$type)
     )
@@ -747,6 +751,11 @@ server_cfa <- function(id, rv) {
   output$cfa_inv_fit_table <- renderDT({
     req(rv$invariance_result, rv$invariance_result$fit_table)
     render_cfa_inv_fit_dt(rv$invariance_result$fit_table)
+  })
+  output$cfa_inv_by_group_table <- renderDT({
+    tbl <- rv$invariance_result$by_group; req(tbl)
+    for (col in c("CFI", "RMSEA", "SRMR")) tbl[[col]] <- ifelse(is.na(tbl[[col]]), "\u2014", num0(tbl[[col]], 3))
+    datatable(tbl, rownames = FALSE, class = "display compact sem-param-table", options = list(dom = "t", ordering = FALSE))
   })
   output$cfa_inv_diff_table <- renderDT({
     req(rv$invariance_result, rv$invariance_result$diff_table)
@@ -810,8 +819,12 @@ server_cfa <- function(id, rv) {
     }
     level_cards <- make_inv_level_cards(decs)
     crit_note   <- inv_criteria_note(rv$invariance_result)
+    by_group <- rv$invariance_result$by_group
     tagList(
       param_note,
+      if (!is.null(by_group)) tagList(finding_list(explain_configural_by_group(by_group)),
+        tags$details(class = "sem-inline-details", tags$summary("The model fitted in each group separately"),
+          DTOutput(session$ns("cfa_inv_by_group_table")))),
       crit_note,
       div(class = "alert alert-info", style = "white-space: pre-wrap;", txt),
       if (!is.null(level_cards)) tagList(h6("Per-level decisions:"), level_cards)

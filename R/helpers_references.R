@@ -85,6 +85,8 @@ REFS <- list(
                       "10.1080/19312458.2020.1718629", "Reliability and validity"),
   meredith = .ref("Meredith, 1993", "Meredith (1993). Measurement invariance, factor analysis and factorial invariance.",
                   "10.1007/BF02294825", "Comparing groups"),
+  vandeschoot_2012 = .ref("van de Schoot et al., 2012", "van de Schoot, Lugtig, & Hox (2012). A checklist for testing measurement invariance.",
+                          "10.1080/17405629.2012.686740", "Comparing groups"),
   byrne_partial = .ref("Byrne et al., 1989", "Byrne, Shavelson, & Muth\u00e9n (1989). Testing for the equivalence of factor covariance and mean structures: The issue of partial measurement invariance.",
                        "10.1037/0033-2909.105.3.456", "Comparing groups"),
   putnick = .ref("Putnick & Bornstein, 2016", "Putnick & Bornstein (2016). Measurement invariance conventions and reporting: The state of the art and future directions for psychological research.",

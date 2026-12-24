@@ -1149,6 +1149,8 @@ get_fit_indices <- function(fit_obj) {
     chisq       = pick("chisq.scaled", "chisq"),
     df          = pick("df.scaled",    "df"),
     pvalue      = pick("pvalue.scaled","pvalue"),
+    aic         = pick("aic"),
+    bic         = pick("bic"),
     robust      = !is.na(pick("cfi.robust")),
     estimator   = tryCatch(toupper(lavaan::lavInspect(fit_obj, "options")$estimator), error = function(e) NA_character_),
     categorical = tryCatch(length(lavaan::lavNames(fit_obj, "ov.ord")) > 0, error = function(e) FALSE),
@@ -2622,6 +2624,8 @@ inv_display_table <- function(tbl) {
   for (col in intersect(c("ChiSq", "\u0394\u03c7\u00b2"), names(tbl)))
     if (is.numeric(tbl[[col]])) tbl[[col]] <- num(tbl[[col]], 2)
   names(tbl)[names(tbl) == "ChiSq"] <- "\u03c7\u00b2"
+  for (col in intersect(c("AIC", "BIC"), names(tbl)))
+    if (all(is.na(tbl[[col]]))) tbl[[col]] <- NULL else if (is.numeric(tbl[[col]])) tbl[[col]] <- num(tbl[[col]], 1)
   if ("Error" %in% names(tbl) && all(!nzchar(tbl$Error %||% ""))) tbl$Error <- NULL
   tbl
 }
@@ -2634,6 +2638,55 @@ inv_cuts <- function(n_groups, step = c("metric", "scalar")) {
   step <- match.arg(step)
   if (isTRUE(n_groups >= 10) && step == "metric") return(list(cfi = -.02, rmsea = .03, srmr = .030))
   list(cfi = -.01, rmsea = .015, srmr = if (step == "metric") .030 else .015)
+}
+
+# Configural check group by group: the CFA fitted in each group on its own (van de Schoot, Lugtig &
+# Hox, 2012), with the loadings that are not significant there (the same loadings should be salient
+# in every group; Hirschfeld & von Brachel, 2014, PARE, not in REFS: no Crossref record). One row per group.
+configural_by_group <- function(model, df, group_var, ordinal_cols, estimator, missing_method,
+                                alpha = .05) {
+  groups <- sort(unique(stats::na.omit(df[[group_var]])))
+  if (length(groups) < 2) return(NULL)
+  rows <- lapply(groups, function(g) {
+    sub <- df[!is.na(df[[group_var]]) & df[[group_var]] == g, , drop = FALSE]
+    ord <- intersect(ordinal_cols %||% character(0), names(sub))
+    fit <- tryCatch(suppressWarnings(lavaan::cfa(model, data = sub, estimator = estimator,
+                      ordered = if (length(ord)) ord else NULL,
+                      missing = if (length(ord) && missing_method %in% c("ml", "fiml")) "pairwise" else missing_method)),
+                    error = function(e) NULL)
+    if (!is_lav(fit) || !isTRUE(lavaan::lavInspect(fit, "converged")))
+      return(data.frame(Group = as.character(g), n = nrow(sub), CFI = NA_real_, RMSEA = NA_real_,
+                        SRMR = NA_real_, `Non-significant loadings` = "Model did not converge",
+                        check.names = FALSE, stringsAsFactors = FALSE))
+    fi <- get_fit_indices(fit)
+    pe <- lavaan::parameterEstimates(fit)
+    ld <- pe[pe$op == "=~" & !is.na(pe$pvalue), ]
+    weak <- ld[ld$pvalue >= alpha, ]
+    data.frame(Group = as.character(g), n = lavaan::lavInspect(fit, "nobs"),
+               CFI = round(fi$cfi, 3), RMSEA = round(fi$rmsea, 3), SRMR = round(fi$srmr, 3),
+               `Non-significant loadings` = if (nrow(weak)) paste(sprintf("%s on %s", weak$rhs, weak$lhs), collapse = ", ") else "None",
+               check.names = FALSE, stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
+}
+
+explain_configural_by_group <- function(tbl) {
+  if (is.null(tbl) || !nrow(tbl)) return(list())
+  failed <- tbl$Group[is.na(tbl$CFI)]
+  weak   <- tbl$Group[!is.na(tbl$CFI) & tbl$`Non-significant loadings` != "None"]
+  poor   <- tbl$Group[!is.na(tbl$CFI) & (tbl$CFI < .90 | tbl$RMSEA > .10)]
+  fits <- paste(sprintf("%s: CFI = %s, RMSEA = %s", tbl$Group[!is.na(tbl$CFI)],
+                        num0(tbl$CFI[!is.na(tbl$CFI)], 3), num0(tbl$RMSEA[!is.na(tbl$CFI)], 3)), collapse = "; ")
+  if (!length(c(failed, weak, poor)))
+    return(list(finding("good", "The model holds in each group on its own",
+      paste0(fits, ". Every loading is significant in every group."), refs = "vandeschoot_2012")))
+  list(finding("attention", "The model does not hold equally well in every group",
+    paste0(fits, ".",
+           if (length(failed)) sprintf(" Did not converge in %s.", paste(failed, collapse = ", ")) else "",
+           if (length(poor)) sprintf(" Poor fit (CFI below .90 or RMSEA above .10) in %s.", paste(poor, collapse = ", ")) else "",
+           if (length(weak)) sprintf(" Loadings that are not significant in %s (see the table).", paste(weak, collapse = ", ")) else ""),
+    "Configural invariance assumes the same items mark the same factors in every group. Look at the groups named before reading the later steps.",
+    refs = "vandeschoot_2012"))
 }
 
 # The decision rule shown above the invariance results.
@@ -2662,7 +2715,7 @@ summarise_invariance <- function(inv_fits) {
       step_errors[[nm]] <<- err_msg
       return(data.frame(Model = nm, CFI = NA_real_, TLI = NA_real_, RMSEA = NA_real_, `RMSEA 90% CI` = "\u2014",
                         SRMR = NA_real_, ChiSq = NA_real_, df = NA_real_, p = "—",
-                        Status = "FAILED", Error = substr(err_msg, 1, 80),
+                        AIC = NA_real_, BIC = NA_real_, Status = "FAILED", Error = substr(err_msg, 1, 80),
                         stringsAsFactors = FALSE, check.names = FALSE))
     }
     fi <- get_fit_indices(f)
@@ -2671,7 +2724,10 @@ summarise_invariance <- function(inv_fits) {
       RMSEA  = round(fi$rmsea, 3), `RMSEA 90% CI` = if (!is.na(fi$rmsea_lower %||% NA)) ci(fi$rmsea_lower, fi$rmsea_upper, 3, TRUE) else "\u2014",
       SRMR = round(fi$srmr, 3),
       ChiSq  = round(fi$chisq, 3), df   = as.integer(fi$df),
-      p      = apa_p(fi$pvalue), Status = evaluate_fit(fi), Error = "",
+      p      = apa_p(fi$pvalue),
+      # AIC and BIC (van de Schoot et al., 2012, Table 1); lavaan gives none for WLSMV or ULSMV.
+      AIC    = round(fi$aic %||% NA_real_, 1), BIC = round(fi$bic %||% NA_real_, 1),
+      Status = evaluate_fit(fi), Error = "",
       stringsAsFactors = FALSE, check.names = FALSE
     )
   })

@@ -576,5 +576,8 @@ explain_partial_invariance <- function(candidates, level) {
     sprintf("Free the %s parameters of %s (lavaan group.partial), refit, and re-examine before freeing more; keep a majority of items invariant.",
             tolower(top$Type), top$Item),
     refs = c("byrne_partial", "putnick"),
-    plain = sprintf("%s seems to work differently in the groups; the others may still allow a fair comparison.", top$Item)))
+    plain = sprintf("%s seems to work differently in the groups; the others may still allow a fair comparison.", top$Item)),
+    finding("info", "Partial invariance supports latent comparisons, not sum scores",
+      "With a few parameters freed, latent means can still be compared if at least two items per factor stay equal across groups. Comparing observed sum or mean scores needs full scalar invariance.",
+      refs = c("vandeschoot_2012", "byrne_partial")))
 }

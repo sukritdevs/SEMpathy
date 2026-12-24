@@ -165,14 +165,25 @@ power_monte_carlo <- function(pop, ns, reps = 500, alpha = .05, seed = 2026, pro
 }
 
 # Muthen & Muthen (2002) criteria as used by Wolf et al. (2013): parameter and standard-error bias within
-# 5%, coverage of at least .90 (Muthen & Muthen give 10% and .91 to .98).
-MC_CRITERIA <- list(bias = .05, se_bias = .05, coverage = .90)
+# 5%, coverage of at least .90 (Muthen & Muthen give 10% and .91 to .98). The upper limit is Muthen &
+# Muthen's: coverage above .98 means the standard errors are too large.
+MC_CRITERIA <- list(bias = .05, se_bias = .05, coverage = .90, coverage_max = .98)
 
 # Rows (parameter at a sample size) that fail a criterion.
 mc_problems <- function(mc, ids) {
   x <- mc[mc$id %in% ids, , drop = FALSE]
   x[(!is.na(x$bias) & abs(x$bias) > MC_CRITERIA$bias) | (!is.na(x$se_bias) & abs(x$se_bias) > MC_CRITERIA$se_bias) |
-      (!is.na(x$coverage) & x$coverage < MC_CRITERIA$coverage), , drop = FALSE]
+      (!is.na(x$coverage) & (x$coverage < MC_CRITERIA$coverage | x$coverage > MC_CRITERIA$coverage_max)), , drop = FALSE]
+}
+
+# The chosen sample size simulated again with a different seed (Muthen & Muthen, 2002: "more than one
+# seed should be used"; Wolf et al., 2013, found the minimum N changed in half their models).
+MC_SECOND_SEED <- 4052L
+mc_second_seed <- function(pop, n, ids, reps, alpha, target, progress = NULL) {
+  mc <- power_monte_carlo(pop, n, reps, alpha, seed = MC_SECOND_SEED, progress = progress)
+  x <- mc[mc$id %in% ids, , drop = FALSE]
+  list(n = n, seed = MC_SECOND_SEED, mc = mc,
+       holds = nrow(x) > 0 && all(x$power >= target, na.rm = TRUE) && !nrow(mc_problems(mc, ids)))
 }
 
 # The smallest simulated n at which every chosen parameter reaches the target power (NA if none).
