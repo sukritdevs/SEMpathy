@@ -464,8 +464,12 @@ dsem_job_spec <- function(df, id, time, vars, preset = "means", run = "quick", s
   data <- data[order(data$id, data$time), ]
   c(list(data = data, vars = vars, preset = dsem_preset_of(length(vars), structure), structure = structure,
          # mlts 2.0.1 samples outcomes of random effects only when every parameter is random; otherwise
-         # they are estimated afterwards from plausible values of the person parameters.
-         model_args = c(dsem_model_args(length(vars), structure, covariates,
+         # they are estimated afterwards from plausible values of the person parameters. The outcome then
+         # enters the model as a predictor of the random effects, so that the plausible values are drawn
+         # given the outcome: plausible values drawn without a variable bias its later regression toward
+         # zero (Asparouhov & Muthen, 2010). Those helper rows are left out of the reported results.
+         model_args = c(dsem_model_args(length(vars), structure,
+                                        unique(c(covariates, if (!dsem_all_random(length(vars), structure)) outcomes)),
                                         if (dsem_all_random(length(vars), structure)) outcomes),
                         list(censor_left = if (isTRUE(censor_floor)) min(vapply(vars, function(v) min(df[[v]], na.rm = TRUE), 0)))),
          outcomes_pv = if (length(outcomes) && !dsem_all_random(length(vars), structure)) outcomes,
@@ -535,6 +539,9 @@ run_dsem_job <- function(spec, r2 = NULL, pv = NULL) {
   keep <- unique(round(seq(1, dim(draws)[1], length.out = min(500, dim(draws)[1]))))
   # The Stan object is large and only needed for diagnostics already taken.
   summary <- fit$pop.pars.summary
+  # Outcomes used only to condition the plausible values are not predictors the user asked for.
+  helper <- setdiff(spec$outcomes_pv, spec$covariates)
+  if (length(helper)) summary <- summary[!grepl(sprintf("\\.ON\\.(%s)$", paste(helper, collapse = "|")), summary$Param), , drop = FALSE]
   if (!is.null(outcome_rows)) summary <- rbind(summary[, intersect(names(summary), names(outcome_rows)), drop = FALSE],
                                                outcome_rows[, intersect(names(summary), names(outcome_rows)), drop = FALSE])
   list(summary = summary, divergent = divergent, outcomes_method = if (!is.null(outcome_rows)) "plausible values",
@@ -880,7 +887,8 @@ longitudinal_script <- function(rv) {
     r <- rv$dsem_result
     st <- r$structure %||% dsem_structure(length(r$vars), r$preset %||% "means")
     pv_outcomes <- identical(r$outcomes_method, "plausible values")
-    args <- Filter(Negate(is.null), c(dsem_model_args(length(r$vars), st, r$covariates, if (!pv_outcomes) r$outcomes),
+    args <- Filter(Negate(is.null), c(dsem_model_args(length(r$vars), st, unique(c(r$covariates, if (pv_outcomes) r$outcomes)),
+                                                      if (!pv_outcomes) r$outcomes),
                                       list(censor_left = r$censor_left)))
     id_col <- rv$lon$id %||% "id"; beep_col <- rv$lon$time %||% "beep"; day_col <- rv$lon$day %||% "day"
     restarts <- !is.null(r$beeps_per_day)

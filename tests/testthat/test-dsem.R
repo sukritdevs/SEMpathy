@@ -74,6 +74,7 @@ test_that("outcomes with a mixed structure come from plausible values; floor cen
   spec <- dsem_job_spec(d, "person", "day", c("distress", "help_seeking"), "custom", list(chains = 2, iter = 600),
                         dsem_structure_clean(2, "phi(1)_11"), outcomes = "neuroticism", censor_floor = TRUE)
   expect_null(spec$model_args$out_pred)                           # mlts cannot sample it with fixed parameters
+  expect_true("neuroticism" %in% spec$model_args$ranef_pred)       # but the plausible values are drawn given it
   expect_equal(spec$outcomes_pv, "neuroticism")
   expect_equal(spec$model_args$censor_left, 0)
   r <- run_dsem_job(spec, r2 = dsem_within_r2, pv = dsem_outcomes_pv)
@@ -81,6 +82,7 @@ test_that("outcomes with a mixed structure come from plausible values; floor cen
   b <- e[e$Param == "b_neuroticism.ON.mu_1", ]
   expect_gt(b$Lower, 0)                                           # neuroticism goes with usual distress (planted)
   expect_equal(r$outcomes_method, "plausible values")
+  expect_false(any(grepl("\\.ON\\.neuroticism$", r$summary$Param)))   # helper rows not reported
   expect_gt(length(r$ppc_png), 1000)
   titles <- vapply(explain_dsem(r), `[[`, "", "title")
   expect_false(any(grepl("^\u03c6\u2081\u2081 \u2192 neuroticism", titles)))   # an outcome row is not a lagged effect

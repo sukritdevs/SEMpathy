@@ -188,7 +188,7 @@ methods_sections <- function(rv) {
       if (!is.null(r$censor_left)) sprintf("Scores of %s, the lowest possible value, were treated as left-censored.", format(r$censor_left)),
       if (length(r$covariates)) sprintf("%s predicted every person-specific parameter (grand-mean centred).", .and_list(r$covariates)),
       if (length(r$outcomes) && identical(r$outcomes_method, "plausible values"))
-        sprintf("%s was regressed on the person-specific parameters in a second step: in each of 50 posterior draws, and the estimates were pooled with Rubin's rules (plausible values), because the software could not include the outcome in a model with fixed parameters.", .and_list(r$outcomes))
+        sprintf("%s was regressed on the person-specific parameters in a second step: in each of 50 posterior draws, and the estimates were pooled with Rubin's rules (plausible values), because the software could not include the outcome in a model with fixed parameters. So that the person-specific parameters were drawn given the outcome, the outcome was included in the model as a predictor of the random effects.", .and_list(r$outcomes))
       else if (length(r$outcomes)) sprintf("%s was regressed on all person-specific parameters within the model.", .and_list(r$outcomes)))
   }
   out
