@@ -2579,6 +2579,18 @@ inv_cuts <- function(n_groups, step = c("metric", "scalar")) {
   list(cfi = -.01, rmsea = .015, srmr = if (step == "metric") .030 else .015)
 }
 
+# The decision rule shown above the invariance results.
+inv_criteria_note <- function(inv) {
+  g <- tryCatch(lavaan::lavInspect(inv$fits$Configural %||% inv$fits[[1]], "ngroups"), error = function(e) 2)
+  m <- inv_cuts(g, "metric")
+  finding_list(list(finding("info",
+    sprintf("A step is rejected when CFI drops by more than %s or RMSEA rises by more than %s%s",
+            num0(abs(m$cfi), 2), num0(m$rmsea, 3), if (g >= 10) " at the metric step (ten or more groups); .01 and .015 after it" else ""),
+    paste0("The change in SRMR (.030 for loadings, .015 for intercepts) is shown alongside. The \u0394\u03c7\u00b2 test is reported but not used for the decision: it rejects small differences in large samples.",
+           if (isTRUE(inv$categorical)) " These cut-offs come from simulations with maximum likelihood; how they behave with WLSMV is less well studied." else ""),
+    refs = c("cheung", "chen", if (g >= 10) "rutkowski_svetina", "putnick_bornstein"))))
+}
+
 summarise_invariance <- function(inv_fits) {
   fits_named <- list(Configural = inv_fits$config, Metric = inv_fits$metric,
                      Scalar = inv_fits$scalar, Strict = inv_fits$strict)

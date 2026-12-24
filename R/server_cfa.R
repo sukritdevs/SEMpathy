@@ -809,12 +809,7 @@ server_cfa <- function(id, rv) {
       }))
     }
     level_cards <- make_inv_level_cards(decs)
-    crit_note   <- div(class = "alert alert-warning", style = "font-size:0.85em; padding:6px 10px;",
-      tags$b("Decision criteria:"),
-      " A step is rejected if CFI drops by more than .01 (Cheung & Rensvold, 2002) or ΔRMSEA > .015 (Chen, 2007). ",
-      tags$b("Δχ² p-value is NOT used for the verdict"), " — it is shown for completeness only, ",
-      "as it is sensitive to sample size."
-    )
+    crit_note   <- inv_criteria_note(rv$invariance_result)
     tagList(
       param_note,
       crit_note,
