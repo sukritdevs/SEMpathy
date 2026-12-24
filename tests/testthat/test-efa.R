@@ -111,3 +111,22 @@ test_that("the replication script refits the same EFA", {
   expect_match(script, "efa <- psych::fa(df[efa_rows, efa_items], nfactors = 4, rotate = \"oblimin\", fm = \"minres\", cor = \"poly\")", fixed = TRUE)
   expect_match(script, "set.seed(2026)", fixed = TRUE)
 })
+
+test_that("the empirical Kaiser criterion (Braeken & van Assen, 2017) and a communality-based sample-size note are reported", {
+  set.seed(42); n <- 500
+  f <- matrix(rnorm(n * 3), n)
+  d <- as.data.frame(do.call(cbind, lapply(1:3, function(j) sapply(1:4, function(i) .75 * f[, j] + rnorm(n, sd = .66)))))
+  names(d) <- paste0("i", 1:12)
+  k <- efa_n_factors(d, names(d))
+  expect_equal(k$ekc, 3L)
+  # hand check of the reference values for the first eigenvalue: (1 + sqrt(p/n))^2 * p / p
+  expect_gt(k$eigenvalues[1], (1 + sqrt(12 / k$n))^2)
+  res <- run_efa(d, names(d), 3)
+  f1 <- explain_efa(res, k)
+  expect_match(f1$k$title, "empirical Kaiser criterion 3")
+  expect_true("braeken_vanassen" %in% f1$k$refs)
+  expect_null(f1$sample)                       # h2 about .56, N = 500: enough
+  small <- d[1:120, ]
+  ks <- efa_n_factors(small, names(small)); rs <- run_efa(small, names(small), 3)
+  expect_match(explain_efa(rs, ks)$sample$title, "N = 120 with a mean communality of")
+})

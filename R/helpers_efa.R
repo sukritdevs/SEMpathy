@@ -55,10 +55,17 @@ efa_n_factors <- function(df, items, ordinal_cols = character(0), max_k = 8) {
   map <- tryCatch(suppressWarnings(psych::VSS(r, n = min(max_k, length(items) - 1), n.obs = n, plot = FALSE)$map), error = function(e) NULL)
   map_k <- if (length(map)) which.min(map) else NA_integer_
   eig <- eigen(r, only.values = TRUE)$values
+  # Empirical Kaiser criterion (Braeken & van Assen, 2017): each eigenvalue against a reference
+  # that shrinks with the variance already explained, never below 1; the leading run above it
+  # is retained. Recommended with parallel analysis by Goretzko et al. (2021); same formula as
+  # EFAtools::efa_ekc().
+  p <- length(eig)
+  ekc_ref <- pmax((1 + sqrt(p / n))^2 * c(p, (p - cumsum(eig))[-p]) / (p:1), 1)
+  ekc_k <- as.integer(sum(cumprod(eig > ekc_ref)))
   # Factorability: Bartlett's test of sphericity and the Kaiser-Meyer-Olkin measure (overall and per item).
   kmo <- tryCatch(psych::KMO(r), error = function(e) NULL)
   bart <- tryCatch(suppressWarnings(psych::cortest.bartlett(r, n = n)), error = function(e) NULL)
-  list(parallel = pa_k, map = map_k, kaiser = sum(eig > 1), eigenvalues = eig, n = n, cor_type = cor_type,
+  list(parallel = pa_k, map = map_k, ekc = ekc_k, kaiser = sum(eig > 1), eigenvalues = eig, n = n, cor_type = cor_type,
        kmo = if (!is.null(kmo)) kmo$MSA else NA_real_, kmo_items = if (!is.null(kmo)) kmo$MSAi else NULL,
        bartlett = if (!is.null(bart)) c(chisq = bart$chisq, df = bart$df, p = bart$p.value) else NULL,
        suggested = if (!is.na(pa_k)) pa_k else if (!is.na(map_k)) map_k else 1L)
@@ -142,13 +149,14 @@ explain_efa <- function(res, k) {
              if (length(low_items)) sprintf(" Items with KMO below .50: %s.", paste(low_items, collapse = ", ")) else ""),
       refs = c("kaiser_1974", "watkins_efa"), plain = "Whether the items correlate enough for a factor analysis to make sense.")
   }
-  out$k <- finding("info", sprintf("Number of factors: parallel analysis suggests %s, the MAP test %s",
-      if (is.na(k$parallel)) "none" else k$parallel, if (is.na(k$map)) "none" else k$map),
-    sprintf("%s eigenvalue%s above 1%s. %s factor%s extracted.",
+  ekc <- k$ekc %||% NA_integer_
+  out$k <- finding("info", sprintf("Number of factors: parallel analysis suggests %s, the empirical Kaiser criterion %s, the MAP test %s",
+      if (is.na(k$parallel)) "none" else k$parallel, if (is.na(ekc)) "none" else ekc, if (is.na(k$map)) "none" else k$map),
+    sprintf("%s eigenvalue%s above 1%s. %s factor%s extracted. The MAP test was developed for principal components, so it is a secondary check here.",
             k$kaiser, if (k$kaiser == 1) " is" else "s are",
-            if (isTRUE(k$kaiser > suppressWarnings(max(k$parallel, k$map, na.rm = TRUE)))) " (that rule tends to suggest too many factors)" else "",
+            if (isTRUE(k$kaiser > suppressWarnings(max(k$parallel, ekc, k$map, na.rm = TRUE)))) " (that rule tends to suggest too many factors)" else "",
             res$nfactors, if (res$nfactors == 1) " was" else "s were"),
-    refs = c("horn_1965", "velicer_1976"),
+    refs = c("horn_1965", "braeken_vanassen", "velicer_1976", "goretzko"),
     plain = "Parallel analysis keeps factors that explain more than factors from random data would.")
   if (!is.na(res$rmsea[1])) out$fit <- finding(if (res$rmsea[1] <= .08) "ok" else "info",
     sprintf("RMSEA = %s, 90%% CI %s%s%s", num0(res$rmsea[1], 3), ci(res$rmsea[2], res$rmsea[3], 3, TRUE),
@@ -163,6 +171,19 @@ explain_efa <- function(res, k) {
   if (length(cross)) out$cross <- finding("attention", sprintf("%d item%s load .30 or more on a second factor: %s", length(cross),
     if (length(cross) == 1) "" else "s", paste(cross, collapse = ", ")),
     "A cross-loading item does not belong clearly to one scale. It is left out of the suggested scales.")
+  # Sample size depends on communalities and items per factor, not on a ratio of people to items
+  # (Fabrigar et al., 1999, after MacCallum et al., 1999): about 100 suffice with communalities of
+  # .70 or more and four or more items per factor, 200 or more with moderate (.40 to .70), and with
+  # lower ones even 400 may not be enough.
+  mh <- mean(res$communality); n_obs <- k$n %||% NA
+  if (is.finite(mh) && is.finite(n_obs)) {
+    need <- if (mh >= .70) 100 else if (mh >= .40) 200 else 400
+    if (n_obs < need || mh < .40) out$sample <- finding("attention",
+      sprintf("N = %s with a mean communality of %s", format(n_obs, big.mark = ","), num0(mh, 2)),
+      if (mh < .40) "With communalities this low, loadings can be distorted even in samples of 400; check the solution in a second sample or the held-out half."
+      else sprintf("With communalities between .40 and .70, about %s people or more are advised; treat the loadings as provisional.", need),
+      refs = "fabrigar")
+  }
   lowh <- names(res$communality)[res$communality < EFA_RULES$communality]
   if (length(lowh)) out$communality <- finding("attention", sprintf("Communality below .40: %s", paste(lowh, collapse = ", ")),
     "The factors explain little of these items: they may be unrelated to the others, or point to a factor that is missing.", refs = "costello_osborne")

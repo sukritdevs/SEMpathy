@@ -1400,6 +1400,48 @@
     "publisher": "University of Massachusetts Amherst",
     "source": "DataCite"
   },
+  "braeken_vanassen": {
+    "doi": "10.1037/met0000074",
+    "year": 2017,
+    "authors": [
+      {
+        "family": "Braeken",
+        "given": "Johan"
+      },
+      {
+        "family": "van Assen",
+        "given": "Marcel A. L. M."
+      }
+    ],
+    "title": "An empirical Kaiser criterion.",
+    "journal": "Psychological Methods",
+    "volume": "22",
+    "issue": "3",
+    "pages": "450-466"
+  },
+  "goretzko": {
+    "doi": "10.1007/s12144-019-00300-2",
+    "year": 2021,
+    "authors": [
+      {
+        "family": "Goretzko",
+        "given": "David"
+      },
+      {
+        "family": "Pham",
+        "given": "Trang Thien Huong"
+      },
+      {
+        "family": "Bühner",
+        "given": "Markus"
+      }
+    ],
+    "title": "Exploratory factor analysis: Current use, methodological developments and recommendations for good practice",
+    "journal": "Current Psychology",
+    "volume": "40",
+    "issue": "7",
+    "pages": "3510-3521"
+  },
   "horn_1965": {
     "doi": "10.1007/bf02289447",
     "year": 1965,
