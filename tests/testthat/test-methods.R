@@ -101,3 +101,14 @@ test_that("the Word report carries the same Method section and one merged refere
   expect_false(any(duplicated(tolower(sub(".*https://doi.org/", "", refs)))))     # each work once
   expect_equal(refs, refs[order(tolower(refs))])
 })
+
+test_that("bootstrapped mediation is described as percentile intervals, with the reason cited", {
+  rv <- campus_state()
+  rv$med_result <- list(use_bootstrap = TRUE, n_bootstrap = 5000, table = data.frame(a = 1))
+  text <- methods_text(methods_sections(rv))
+  expect_match(text, "percentile bootstrap confidence intervals based on 5,000 resamples", fixed = TRUE)
+  expect_match(text, "Fritz et al., 2012", fixed = TRUE)
+  expect_false(grepl("\\{|\\}", text))
+  rv$med_result$use_bootstrap <- FALSE
+  expect_match(methods_text(methods_sections(rv)), "delta-method confidence intervals (Preacher", fixed = TRUE)
+})

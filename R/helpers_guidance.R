@@ -418,7 +418,7 @@ explain_mediation <- function(result, med_paths = list()) {
     "Interval limits are unstable at this B.", "Use B \u2265 5,000 for reported results.", "preacher",
     plain = "This is a quick look; the ends of the interval will move if you run it again.")))
   if (isFALSE(result$use_bootstrap)) out <- c(out, list(finding("info", "Delta-method (symmetric) intervals",
-    "Sampling distributions of ab are typically skewed; percentile or BCa bootstrap intervals are preferred.", refs = "preacher")))
+    "Sampling distributions of ab are typically skewed; percentile bootstrap intervals are preferred.", refs = c("preacher", "fritz_2012"))))
   if (length(result$left_out)) out <- c(out, list(finding("info", sprintf("Measurement model reduced to the chain's factors (%s omitted)", paste(result$left_out, collapse = ", ")),
     plain = "Only the constructs in your chains are in this model, so numbers can differ from the Paths tab.")))
   c(out, list(finding("info", "Cross-sectional mediation", "Indirect effects estimated from one occasion can be biased for longitudinal processes.",

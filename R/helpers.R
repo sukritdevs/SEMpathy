@@ -2036,7 +2036,9 @@ run_mediation_sem <- function(cfa_model, df, ordinal_cols, estimator, missing_me
                          missing  = missing_method,
                          se       = "bootstrap", bootstrap = n_bootstrap,
                          parallel = lavaan_parallel(workers), ncpus = workers, iseed = 2026)
-      params <- lavaan::parameterEstimates(fit, boot.ci.type = "bca.simple", level = 0.95)
+      # Percentile intervals: the bias-corrected bootstrap inflates Type I error at N < 500 when one
+      # path is zero and the other medium or large (Fritz, Taylor & MacKinnon, 2012).
+      params <- lavaan::parameterEstimates(fit, boot.ci.type = "perc", level = 0.95)
     } else {
       fit <- lavaan::sem(full, data = df, estimator = estimator,
                          ordered  = med_ordered,
@@ -3477,7 +3479,7 @@ generate_replication_script <- function(rv) {
         sprintf('                       parallel = "%s", ncpus = %dL)  # resamples spread over %d core%s',
                 lavaan_parallel(rv$med_result$workers %||% 1L), as.integer(rv$med_result$workers %||% 1L),
                 as.integer(rv$med_result$workers %||% 1L), if (isTRUE((rv$med_result$workers %||% 1L) > 1L)) "s" else ""),
-        'print(lavaan::parameterEstimates(med_fit, boot.ci.type = "bca.simple", level = 0.95))'
+        'print(lavaan::parameterEstimates(med_fit, boot.ci.type = "perc", level = 0.95))'
       )
     } else {
       add(
@@ -4103,14 +4105,13 @@ generate_apa_report <- function(rv, out_path) {
   if (!is.null(rv$med_result) && is.null(rv$med_result$error) && !is.null(rv$med_result$table)) {
     doc <- heading(doc, "Mediation Analysis", 2)
     mres <- rv$med_result
-    # lavaan's parameterEstimates(boot.ci.type = "bca.simple"): bias-corrected, not accelerated.
     ci_desc <- if (isTRUE(mres$use_bootstrap))
-      sprintf("95%% bias-corrected bootstrap confidence intervals (%s resamples)", format(mres$n_bootstrap %||% NA, big.mark = ","))
+      sprintf("95%% percentile bootstrap confidence intervals (%s resamples)", format(mres$n_bootstrap %||% NA, big.mark = ","))
     else "95% delta-method confidence intervals"
     doc <- body_text(doc, paste0(
       "Indirect and total effects were estimated with ", ci_desc, "; an effect whose interval excludes zero ",
       "is considered statistically significant. The estimates are presented in Table ", tbl_n + 1, "."))
-    params <- tryCatch(lavaan::parameterEstimates(mres$fit, boot.ci.type = if (isTRUE(mres$use_bootstrap)) "bca.simple" else "norm", level = .95),
+    params <- tryCatch(lavaan::parameterEstimates(mres$fit, boot.ci.type = if (isTRUE(mres$use_bootstrap)) "perc" else "norm", level = .95),
                        error = function(e) NULL)
     rows <- if (!is.null(params)) params[params$op == ":=" & grepl("^(ind|tot|total_ind)", params$lhs), ] else NULL
     if (!is.null(rows) && nrow(rows)) {

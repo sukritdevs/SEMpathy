@@ -122,10 +122,9 @@ methods_sections <- function(rv) {
       "Because the structural part is saturated, its fit is equivalent to that of the measurement model.",
     if (flags$has_mediation) {
       boot <- isTRUE(rv$med_result$use_bootstrap)
-      # lavaan's boot.ci.type = "bca.simple": bias-corrected, without the acceleration constant.
-      paste0(sprintf("Indirect effects were estimated as products of coefficients with %s {preacher; shrout_bolger}%s.",
-              if (boot) sprintf("bias-corrected bootstrap confidence intervals based on %s resamples", format(rv$med_result$n_bootstrap %||% NA, big.mark = ","))
-              else "delta-method confidence intervals",
+      paste0(sprintf("Indirect effects were estimated as products of coefficients with %s%s.",
+              if (boot) sprintf("percentile bootstrap confidence intervals based on %s resamples {preacher; shrout_bolger}; percentile rather than bias-corrected intervals were used because the latter inflate Type I error in samples below 500 {fritz_2012}", format(rv$med_result$n_bootstrap %||% NA, big.mark = ","))
+              else "delta-method confidence intervals {preacher; shrout_bolger}",
               if (boot) "" else "; bootstrap intervals are generally preferred because the distribution of the product is asymmetric"),
              if (boot && !is.null(rv$med_result$switched_from)) sprintf(" Because bootstrapping requires maximum likelihood, the mediation model was estimated by ML rather than %s%s.",
                rv$med_result$switched_from, if (length(rv$ordinal_cols)) ", treating the indicators as continuous" else "") else "")

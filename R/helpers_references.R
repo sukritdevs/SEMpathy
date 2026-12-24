@@ -52,6 +52,8 @@ REFS <- list(
               "10.1080/10705510701301834", "Comparing groups"),
   svetina = .ref("Svetina et al., 2020", "Svetina, Rutkowski, & Rutkowski (2020). Multiple-group invariance with categorical outcomes using updated guidelines.",
                  "10.1080/10705511.2019.1602776", "Comparing groups"),
+  fritz_2012 = .ref("Fritz et al., 2012", "Fritz, Taylor, & MacKinnon (2012). Explanation of two anomalous results in statistical mediation analysis.",
+                    "10.1080/00273171.2012.640596", "Mediation and moderation"),
   preacher = .ref("Preacher & Hayes, 2008", "Preacher & Hayes (2008). Asymptotic and resampling strategies for assessing and comparing indirect effects in multiple mediator models.",
                   "10.3758/BRM.40.3.879", "Mediation and moderation"),
   maxwell = .ref("Maxwell & Cole, 2007", "Maxwell & Cole (2007). Bias in cross-sectional analyses of longitudinal mediation.",

@@ -514,7 +514,7 @@ server_sem <- function(id, rv) {
       finding_list(explain_mediation(rv$med_result, rv$med_paths)),
       note_ui,
       h3(if (isTRUE(rv$med_result$use_bootstrap))
-           "Indirect and total effects (bootstrapped 95% BCA CI):"
+           "Indirect and total effects (95% percentile bootstrap CI):"
          else
            "Indirect and total effects (delta-method 95% CI):"),
       tags$p(class = "hint",

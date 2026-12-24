@@ -409,6 +409,29 @@
     "issue": "1",
     "pages": "111-130"
   },
+  "fritz_2012": {
+    "doi": "10.1080/00273171.2012.640596",
+    "year": 2012,
+    "authors": [
+      {
+        "family": "Fritz",
+        "given": "Matthew S."
+      },
+      {
+        "family": "Taylor",
+        "given": "Aaron B."
+      },
+      {
+        "family": "MacKinnon",
+        "given": "David P."
+      }
+    ],
+    "title": "Explanation of Two Anomalous Results in Statistical Mediation Analysis",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "47",
+    "issue": "1",
+    "pages": "61-87"
+  },
   "preacher": {
     "doi": "10.3758/brm.40.3.879",
     "year": 2008,
