@@ -123,6 +123,8 @@ REFS <- list(
                         "10.1177/2515245920918253", "Power and sample size"),
   jak_power = .ref("Jak et al., 2021", "Jak, Jorgensen, Verdam, Oort, & Elffers (2021). Analytical power calculations for structural equation modeling: A tutorial and Shiny app.",
                    "10.3758/s13428-020-01479-0", "Power and sample size"),
+  li_2016 = .ref("Li, 2016", "Li (2016). Confirmatory factor analysis with ordinal data: Comparing robust maximum likelihood and diagonally weighted least squares.",
+                 "10.3758/s13428-015-0619-7", "Data and estimation"),
   xia_yang = .ref("Xia & Yang, 2019", "Xia & Yang (2019). RMSEA, CFI, and TLI in structural equation modeling with ordered categorical data: The story they tell depends on the estimation methods.",
                   "10.3758/s13428-018-1055-2", "Model fit"),
   gao_robust_rmsea = .ref("Gao et al., 2020", "Gao, Shi, & Maydeu-Olivares (2020). Estimating the maximum likelihood root mean square error of approximation (RMSEA) with non-normal data: A Monte-Carlo study.",

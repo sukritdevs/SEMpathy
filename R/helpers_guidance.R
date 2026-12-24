@@ -218,8 +218,11 @@ recommend_settings <- function(df, ordinal_cols, latent_vars) {
     return(list(estimator = "WLSMV", missing = "pairwise",
       reason = sprintf("%d of %d indicators are ordinal: DWLS on polychoric correlations with a mean-and-variance adjusted test.", length(ordinal), length(items)),
       plain = "Answers like 1 to 5 are treated as ordered categories instead of assuming equal gaps between the options.",
-      alternative = if (many) "All have five or more categories, so MLR treating them as continuous is also defensible (set them to Continuous on the Data page).",
-      refs = c("muthen_1984", "flora_curran", if (many) "rhemtulla")))
+      alternative = paste(c(
+        if (many) "All have five or more categories, so MLR treating them as continuous is also defensible (set them to Continuous on the Data page).",
+        if (nrow(df) < 300) sprintf("With N = %d, WLSMV estimates loadings well but can overstate factor correlations and give more variable standard errors than MLR.", nrow(df))),
+        collapse = " ") |> (\(x) if (nzchar(x)) x else NULL)(),
+      refs = c("muthen_1984", "flora_curran", if (many) "rhemtulla", if (nrow(df) < 300) "li_2016")))
   }
   any_missing <- anyNA(df[items])
   list(estimator = "MLR", missing = if (any_missing) "fiml" else "listwise",
