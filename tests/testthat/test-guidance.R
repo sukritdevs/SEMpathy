@@ -110,7 +110,11 @@ test_that("recommend_settings() picks WLSMV for ordinal items and MLR with FIML 
   expect_equal(c(rec$estimator, rec$missing), c("WLSMV", "pairwise"))
   expect_match(rec$alternative, "five or more")
   three <- data.frame(a = sample(1:3, 200, TRUE), b = sample(1:3, 200, TRUE))
-  expect_null(recommend_settings(three, c("a", "b"), list(A = c("a", "b")))$alternative)
+  alt3 <- recommend_settings(three, c("a", "b"), list(A = c("a", "b")))$alternative
+  expect_false(grepl("five or more", alt3))                       # three categories: MLR not offered
+  expect_match(alt3, "N = 200, WLSMV")                           # but the small-sample caveat (Li, 2016)
+  big <- three[rep(seq_len(200), 2), ]
+  expect_null(recommend_settings(big, c("a", "b"), list(A = c("a", "b")))$alternative)
   cont <- sim_items()
   cont$a1[1] <- NA
   rec <- recommend_settings(cont, character(0), list(A = names(cont)))
