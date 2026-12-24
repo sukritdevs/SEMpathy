@@ -263,3 +263,21 @@ test_that("discriminant validity is classed from the upper confidence limit of e
   expect_match(ov$detail, "A\u2013B r = ")
   expect_null(discriminant_cicfa(lavaan::cfa("A =~ a1 + a2 + a3", d)))
 })
+
+test_that("the ordinal fit note depends on whether the robust indices (Savalei, 2021) were available", {
+  d <- lavaan::HolzingerSwineford1939[, paste0("x", 1:9)]
+  for (v in names(d)) d[[v]] <- cut(d[[v]], 4, labels = FALSE)
+  f <- lavaan::cfa("a =~ x1+x2+x3\nb =~ x4+x5+x6\nc =~ x7+x8+x9", d, ordered = names(d), estimator = "WLSMV")
+  fi <- get_fit_indices(f)
+  expect_true(fi$robust)
+  expect_equal(round(fi$cfi, 3), .920); expect_equal(round(fi$cfi_scaled, 3), .969)
+  pts <- explain_fit(fi, 301)$points
+  expect_true(any(grepl("robust RMSEA, CFI and TLI.*Savalei, 2021", pts)))
+  expect_true(any(grepl("scaled CFI that software often prints is .969", pts, fixed = TRUE)))
+  fi$robust <- FALSE
+  expect_true(any(grepl("lenient here (Xia & Yang, 2019)", explain_fit(fi, 301)$points, fixed = TRUE)))
+  # continuous MLM: Savalei (2018) worked example
+  m <- lavaan::cfa("visual =~ x1+x2+x3\ntextual =~ x4+x5+x6\nspeed =~ x7+x8+x9", lavaan::HolzingerSwineford1939, estimator = "MLM")
+  fm <- get_fit_indices(m)
+  expect_equal(round(c(fm$cfi, fm$rmsea, fm$rmsea_lower, fm$rmsea_upper), 3), c(.932, .091, .070, .113))
+})

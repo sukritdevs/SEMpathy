@@ -103,6 +103,9 @@ methods_sections <- function(rv) {
       sprintf("A confirmatory factor analysis with %s correlated factors was estimated %s.", .count_word(length(rv$latent_vars)), estimation),
       missing_text,
       "Model fit was evaluated with the chi-square test, CFI, TLI, RMSEA with its 90% confidence interval and SRMR, using conventional guidelines {hu_bentler} while treating cutoffs as heuristics {marsh; mcneish_dfi}.",
+      if (isTRUE(fi$robust)) if (isTRUE(fi$categorical))
+        "CFI, TLI and RMSEA are the robust versions, which estimate the values maximum likelihood would give had the indicators been continuous {savalei_2021}."
+        else "CFI, TLI and RMSEA are the robust versions, which correct for non-normality without changing the population values the cutoffs refer to {gao_robust_rmsea}.",
       paste0("The measurement model fit as follows: ", apa_fit(fi), "."),
       if (flags$has_reliability) paste0("Internal consistency was estimated with coefficient omega {raykov_1997} alongside coefficient alpha {cronbach}; alpha assumes tau-equivalence {mcneish}.",
         if (flags$has_cfa) sprintf(" Omega was computed from the fitted measurement model with the observed variance of each composite in the denominator, so that it does not assume perfect fit {kelley_pornprasertmanit; flora_2020}%s.",

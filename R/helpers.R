@@ -1234,6 +1234,7 @@ get_fit_indices <- function(fit_obj) {
     chisq       = pick("chisq.scaled", "chisq"),
     df          = pick("df.scaled",    "df"),
     pvalue      = pick("pvalue.scaled","pvalue"),
+    cfi_scaled  = pick("cfi.scaled"),
     aic         = pick("aic"),
     bic         = pick("bic"),
     robust      = !is.na(pick("cfi.robust")),

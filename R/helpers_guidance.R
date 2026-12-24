@@ -277,10 +277,18 @@ explain_fit <- function(fi, n = NA) {
   if (known(fi$srmr) && identical(fi$srmr_label %||% "SRMR", "SRMR")) points <- c(points, sprintf("SRMR %s: average standardised residual correlation; .08 or below is the usual target.", num0(fi$srmr)))
   if (known(fi$pvalue) && fi$pvalue < .05) points <- c(points, paste(
     "The chi-square test rejects exact fit.", if (isTRUE(n >= 200)) "At this N it is sensitive to trivial misspecification." else ""))
-  if (isTRUE(fi$categorical)) points <- c(points, paste(
-    "With ordinal items (WLSMV and similar), RMSEA, CFI and TLI look better than they would under maximum likelihood for the same misfit,",
-    "and CFI and TLI cluster above .95 even for clearly wrong models: the cutoffs come from ML with continuous data and are lenient here (Xia & Yang, 2019).",
-    "Read the indices as diagnostics, together with SRMR and the residual correlations."))
+  # Ordinal items. lavaan's robust indices for DWLS/ULS (Savalei, 2021) estimate what the ML indices
+  # would have been for the continuous data, so the ML cutoffs apply roughly; the scaled indices look
+  # better than ML for the same misfit (Xia & Yang, 2019). Robust ones need a positive definite
+  # polychoric matrix; without it get_fit_indices() falls back to the scaled ones.
+  if (isTRUE(fi$categorical)) points <- c(points, if (isTRUE(fi$robust)) paste0(
+    "With ordinal items these are the robust RMSEA, CFI and TLI, which estimate the values maximum likelihood would give had the items been continuous, so the usual cutoffs apply roughly (Savalei, 2021)",
+    if (known(fi$cfi_scaled)) sprintf("; the scaled CFI that software often prints is %s and looks better than it is (Xia & Yang, 2019)", num0(fi$cfi_scaled)) else "",
+    ". With binary items and about 200 people, no fit index is trustworthy.")
+  else paste(
+    "With ordinal items, these are the scaled RMSEA, CFI and TLI (the robust versions could not be computed, often because the polychoric correlation matrix is not positive definite).",
+    "They look better than maximum likelihood would for the same misfit, and CFI and TLI cluster above .95 even for clearly wrong models, so the usual cutoffs are lenient here (Xia & Yang, 2019).",
+    "Read them as diagnostics, together with SRMR and the residual correlations."))
   if (known(fi$df) && fi$df <= 5 && known(fi$rmsea) && known(fi$cfi) && fi$rmsea > FIT_THRESHOLDS$rmsea_acceptable && fi$cfi >= FIT_THRESHOLDS$cfi_good)
     points <- c(points, sprintf("RMSEA and CFI disagree; with df = %d RMSEA is imprecise, so read its interval.", as.integer(fi$df)))
   list(status = status,
