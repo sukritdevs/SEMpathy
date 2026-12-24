@@ -175,7 +175,7 @@ methods_sections <- function(rv) {
   }
   if (!is.null(rv$panel_net)) add("Panel Network",
     sprintf("Temporal, contemporaneous and between-person networks were estimated with the panel graphical vector-autoregressive model {epskamp_panel} by full-information maximum likelihood%s.",
-            if (isTRUE(rv$panel_net$pruned)) ", pruning edges at alpha = .01" else ""))
+            if (isTRUE(rv$panel_net$pruned)) ", pruning edges at alpha = .01 and then adding edges back while the BIC improved (step-up search)" else ""))
   if (!is.null(rv$dsem_result)) {
     r <- rv$dsem_result
     conv <- dsem_convergence(r)

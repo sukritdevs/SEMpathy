@@ -223,7 +223,12 @@ fit_panel_network <- function(df, series, prune_alpha = NULL) {
   rownames(design) <- names(series)
   mod <- psychonetrics::panelgvar(df[unlist(series)], vars = design, estimator = "FIML", verbose = FALSE)
   mod <- psychonetrics::runmodel(mod, verbose = FALSE)
-  if (!is.null(prune_alpha)) mod <- psychonetrics::runmodel(psychonetrics::prune(mod, alpha = prune_alpha, verbose = FALSE), verbose = FALSE)
+  # Epskamp (2020): prune at alpha = .01, then add edges back while BIC improves (pruning alone finds
+  # too few true edges in his simulations).
+  if (!is.null(prune_alpha)) {
+    mod <- psychonetrics::runmodel(psychonetrics::prune(mod, alpha = prune_alpha, verbose = FALSE), verbose = FALSE)
+    mod <- tryCatch(psychonetrics::stepup(mod, criterion = "bic", verbose = FALSE), error = function(e) mod)
+  }
   named <- function(m) { dimnames(m) <- list(names(series), names(series)); m }
   utils::capture.output(fm <- psychonetrics::fit(mod))   # fit() also prints the table
   list(temporal = named(psychonetrics::getmatrix(mod, "PDC")),
@@ -878,7 +883,8 @@ longitudinal_script <- function(rv) {
     out <- c(out, "# Panel networks (Epskamp, 2020)",
       sprintf("design <- rbind(%s)", paste(sprintf("%s = c(%s)", names(series), vapply(series, function(s) paste0('"', s, '"', collapse = ", "), "")), collapse = ", ")),
       "net <- psychonetrics::runmodel(psychonetrics::panelgvar(df, vars = design, estimator = \"FIML\"))",
-      if (isTRUE(rv$panel_net$pruned)) "net <- psychonetrics::runmodel(psychonetrics::prune(net, alpha = 0.01))",
+      if (isTRUE(rv$panel_net$pruned)) c("net <- psychonetrics::runmodel(psychonetrics::prune(net, alpha = 0.01))",
+                                          "net <- psychonetrics::stepup(net, criterion = \"bic\")   # add edges back while BIC improves"),
       "psychonetrics::getmatrix(net, \"PDC\")                  # temporal",
       "psychonetrics::getmatrix(net, \"omega_zeta_within\")    # contemporaneous",
       "psychonetrics::getmatrix(net, \"omega_zeta_between\")   # between people", "")
