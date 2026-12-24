@@ -251,3 +251,13 @@ test_that("an ordinal CFA writes its polychoric correlations and thresholds to t
   th <- utils::read.csv(file.path(dir, "cfa_thresholds.csv"))
   expect_true(all(grepl("\\|t", th$threshold)))
 })
+
+test_that("a continuous CFA writes its sample covariances and means to the bundle (Jackson et al., 2009)", {
+  fit <- lavaan::cfa("visual =~ x1 + x2 + x3", lavaan::HolzingerSwineford1939, meanstructure = TRUE)
+  dir <- withr::local_tempdir()
+  write_polychoric_files(fit, dir, "cfa")
+  cv <- utils::read.csv(file.path(dir, "cfa_sample_covariances.csv"), row.names = 1)
+  expect_equal(dim(cv), c(3L, 3L))
+  expect_true(file.exists(file.path(dir, "cfa_sample_means.csv")))
+  expect_false(file.exists(file.path(dir, "cfa_polychoric_correlations.csv")))
+})

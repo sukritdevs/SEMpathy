@@ -112,3 +112,13 @@ test_that("bootstrapped mediation is described as percentile intervals, with the
   rv$med_result$use_bootstrap <- FALSE
   expect_match(methods_text(methods_sections(rv)), "delta-method confidence intervals (Preacher", fixed = TRUE)
 })
+
+test_that("the Method text says how factors were scaled and reports the screened distributions (Jackson et al., 2009)", {
+  rv <- campus_state()
+  rv$normality_result <- run_normality_tests(rv$df, names(rv$df)[1:16])
+  text <- methods_text(methods_sections(rv))
+  expect_match(text, "Each factor was scaled by fixing its first loading to 1.", fixed = TRUE)
+  expect_match(text, "Univariate skewness of the 16 screened variables ranged from")
+  skew <- regmatches(text, regexpr("Univariate skewness[^.]*\\.[^.]*\\.[^.]*\\.", text))
+  expect_false(grepl("-[0-9.]", skew))   # minus signs, not hyphens
+})

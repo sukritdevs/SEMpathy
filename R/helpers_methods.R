@@ -63,7 +63,13 @@ methods_sections <- function(rv) {
       if (identical(rv$lon$shape, "diary")) sprintf("The data comprised %s observations from %d participants (median %s occasions per participant).",
           format(nrow(rv$df), big.mark = ","), n_people, format(stats::median(table(rv$df[[rv$lon$id]]))))
       else sprintf("The analytic sample comprised N = %s participants.", format(n_people, big.mark = ",")),
-      sprintf("Of all values, %.1f%% were missing.", miss))
+      sprintf("Of all values, %.1f%% were missing.", miss),
+      # Jackson, Gillaspy & Purc-Stephenson (2009): report the univariate distributions screened.
+      { nr <- rv$normality_result
+        if (is.data.frame(nr) && nrow(nr) && any(is.finite(nr$Skewness)))
+          sprintf("Univariate skewness of the %s screened variables ranged from %s to %s and excess kurtosis from %s to %s.",
+                  .count_word(nrow(nr)), num(min(nr$Skewness, na.rm = TRUE), 2), num(max(nr$Skewness, na.rm = TRUE), 2),
+                  num(min(nr$Kurtosis, na.rm = TRUE), 2), num(max(nr$Kurtosis, na.rm = TRUE), 2)) })
   }
 
   # Exploratory factor analysis
@@ -106,6 +112,10 @@ methods_sections <- function(rv) {
       if (isTRUE(fi$robust)) if (isTRUE(fi$categorical))
         "CFI, TLI and RMSEA are the robust versions, which estimate the values maximum likelihood would give had the indicators been continuous {savalei_2021}."
         else "CFI, TLI and RMSEA are the robust versions, which correct for non-normality without changing the population values the cutoffs refer to {gao_robust_rmsea}.",
+      # Jackson et al. (2009): say how the latent variables were scaled.
+      if (isTRUE(tryCatch(lavaan::lavInspect(rv$cfa_fit, "options")$std.lv, error = function(e) FALSE)))
+        "Each factor was scaled by fixing its variance to 1."
+      else "Each factor was scaled by fixing its first loading to 1.",
       paste0("The measurement model fit as follows: ", apa_fit(fi), "."),
       if (flags$has_reliability) paste0("Internal consistency was estimated with coefficient omega {raykov_1997} alongside coefficient alpha {cronbach}; alpha assumes tau-equivalence {mcneish}.",
         if (flags$has_cfa) sprintf(" Omega was computed from the fitted measurement model with the observed variance of each composite in the denominator, so that it does not assume perfect fit {kelley_pornprasertmanit; flora_2020}%s.",

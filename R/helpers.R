@@ -1079,7 +1079,8 @@ run_normality_tests <- function(df, vars) {
 
       # KS test
       tryCatch({
-        ks <- ks.test(x_c, "pnorm", mean(x_c), sd(x_c))
+        # Likert items always have ties; ks.test warns about them on every call.
+        ks <- suppressWarnings(ks.test(x_c, "pnorm", mean(x_c), sd(x_c)))
         ks_stat <- ks$statistic; ks_p <- ks$p.value
       }, error = function(e) NULL)
 
@@ -2361,10 +2362,18 @@ diagram_settings_from_input <- function(input, prefix) {
 
 # With ordinal items, the polychoric correlations and thresholds the model was fitted to, so that
 # others can reproduce the analysis (Xia & Yang, 2019, found that published studies rarely report them).
+# For continuous items, the sample covariance matrix and means, which Jackson, Gillaspy and
+# Purc-Stephenson (2009) ask to be made available.
 write_polychoric_files <- function(fit, dir, prefix) {
-  if (!inherits(fit, "lavaan") || !length(lavaan::lavNames(fit, "ov.ord"))) return(invisible(NULL))
+  if (!inherits(fit, "lavaan") || lavaan::lavInspect(fit, "ngroups") != 1L) return(invisible(NULL))
   ss <- tryCatch(lavaan::lavInspect(fit, "sampstat"), error = function(e) NULL)
   if (is.null(ss)) return(invisible(NULL))
+  if (!length(lavaan::lavNames(fit, "ov.ord"))) {
+    if (!is.null(ss$cov)) utils::write.csv(round(unclass(ss$cov), 4), file.path(dir, paste0(prefix, "_sample_covariances.csv")))
+    if (!is.null(ss$mean)) utils::write.csv(data.frame(variable = names(ss$mean), mean = round(unclass(ss$mean), 4)),
+                                             file.path(dir, paste0(prefix, "_sample_means.csv")), row.names = FALSE)
+    return(invisible(NULL))
+  }
   if (!is.null(ss$cov)) utils::write.csv(round(unclass(ss$cov), 4), file.path(dir, paste0(prefix, "_polychoric_correlations.csv")))
   if (!is.null(ss$th)) utils::write.csv(data.frame(threshold = names(ss$th), value = round(unclass(ss$th), 4)),
                                          file.path(dir, paste0(prefix, "_thresholds.csv")), row.names = FALSE)
