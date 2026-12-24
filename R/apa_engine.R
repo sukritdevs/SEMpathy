@@ -1,5 +1,5 @@
 # ── APA 7 typesetting engine, shared by SEMpathy and Cleome ───────────────────
-# apa_engine version: 1
+# apa_engine version: 2
 #
 # This file is identical in both repositories. After editing it in one, run
 #   Rscript dev/sync_apa_engine.R <path to the other repository>
@@ -91,7 +91,7 @@ apaw_page_number_header <- function() {
 APAW_TITLE_PROPER <- c("Bayesian", "Gaussian", "Ising", "Markov", "Gibbs", "Monte", "Carlo", "Pearson", "Fisher", "Wald",
   "Wishart", "Likert", "Mplus", "Stan", "Hu", "Bentler", "Bentler's", "Cronbach's", "McDonald's", "Johnson-Neyman", "Neyman",
   "Satorra-Bentler", "Erdos", "Renyi", "Spanish", "English", "Walktrap", "Louvain", "R", "PTSD", "DSM", "COVID-19",
-  "COGITO", "APA", "Publications", "Communications", "Board", "LMS", "QML", "CFA", "SEM", "VAR")
+  "COGITO", "Beckers", "APA", "Publications", "Communications", "Board", "LMS", "QML", "CFA", "SEM", "VAR")
 # Package names keep their own spelling, even at the start of a title.
 APAW_TITLE_LOWER <- c("lavaan", "modsem", "semTools", "lavaan/semTools", "mlts", "psychonetrics", "qgraph", "bootnet",
   "networktools", "mgm", "EGAnet", "bnlearn", "glasso", "mlVAR")
