@@ -67,6 +67,30 @@ test_that("the RI-CLPM recovers the planted within-person effects, and the CLPM 
   expect_match(text, "reflects stable between-person differences")
   expect_match(text, "\u0394\u03c7\u00b2\\(3\\)")
   expect_true(any(grepl("would have reported", vapply(explain_panel(res), function(f) f$plain %||% "", ""))))
+  # The practice data were simulated with the same lagged effects at every wave, so equal effects hold
+  # (Mulder & Hamaker, 2021), and both measures have a clear stable part.
+  expect_gt(utils::tail(res$time_invariance[["Pr(>Chisq)"]], 1), .05)
+  expect_match(text, "Equal lagged effects across waves")
+  expect_length(panel_flat_intercepts(res$riclpm, SERIES), 0)
+  method <- methods_text(methods_sections(list(df = panel(), latent_vars = list(), specs = list(), decision_log = list(), panel_result = res)))
+  expect_match(method, "Equality of the lagged effects across waves was tested")
+  expect_false(grepl("\\{|\\}", method))
+})
+
+test_that("changing lagged effects fail the equal-effects test, and a measure without a stable part is named", {
+  set.seed(11); n <- 600; waves <- 4
+  a <- matrix(0, n, waves); b <- matrix(0, n, waves)
+  ri <- rnorm(n, 0, 1)
+  a[, 1] <- rnorm(n); b[, 1] <- rnorm(n)
+  for (t in 2:waves) {
+    a[, t] <- .1 * t * a[, t - 1] + rnorm(n)                # carry-over grows from wave to wave
+    b[, t] <- .3 * b[, t - 1] + .2 * a[, t - 1] + rnorm(n)
+  }
+  d <- data.frame(a + 0, b + ri); names(d) <- c(paste0("A", 1:waves), paste0("B", 1:waves))
+  series <- list(A = paste0("A", 1:waves), B = paste0("B", 1:waves))
+  res <- suppressWarnings(fit_panel_models(d, series))
+  expect_lt(utils::tail(res$time_invariance[["Pr(>Chisq)"]], 1), .05)
+  expect_equal(panel_flat_intercepts(res$riclpm, series), "A")
 })
 
 test_that("a panel model that cannot be fitted says so", {

@@ -138,7 +138,29 @@ fit_panel_models <- function(df, series, stationary = TRUE, estimator = "MLR", m
               n = nrow(df), waves = length(series[[1]]))
   if (is_lav(out$riclpm) && is_lav(out$clpm))
     out$comparison <- tryCatch(lavaan::lavTestLRT(out$riclpm, out$clpm), error = function(e) NULL)
+  # Equal lagged effects over waves is a hypothesis: test it against the model with free effects
+  # (Mulder & Hamaker, 2021). Needs at least three waves, so that there are two intervals.
+  if (stationary && out$waves >= 3 && is_lav(out$riclpm)) {
+    free <- suppressWarnings(tryCatch(
+      lavaan::lavaan(build_panel_model(series, "riclpm", FALSE), data = df, estimator = estimator,
+                     missing = missing, meanstructure = TRUE, int.ov.free = TRUE),
+      error = function(e) NULL))
+    if (is_lav(free) && isTRUE(lavaan::lavInspect(free, "converged")))
+      out$time_invariance <- tryCatch(lavaan::lavTestLRT(free, out$riclpm), error = function(e) NULL)
+  }
   out
+}
+
+# Random intercepts whose variance does not differ from zero (one-sided z test): the measure has
+# no stable between-person part, and its random intercept is redundant (Mulder & Hamaker, 2021).
+panel_flat_intercepts <- function(fit, series) {
+  if (!is_lav(fit)) return(character(0))
+  p <- safe_estimates(fit)
+  hit <- vapply(names(series), function(v) {
+    r <- p[p$op == "~~" & p$lhs == paste0("RI_", v) & p$rhs == paste0("RI_", v), ]
+    nrow(r) == 1 && !is.na(r$z) && stats::pnorm(r$z, lower.tail = FALSE) >= .05
+  }, logical(1))
+  names(series)[hit]
 }
 
 # One row per lagged effect, averaged over intervals when they were estimated separately.
@@ -209,6 +231,20 @@ explain_panel <- function(res) {
       "Scaled difference test; conservative because the random-intercept variances lie on the boundary under H0.", refs = "satorra_bentler",
       plain = if (pv < .05) "Separating stable differences between people fits clearly better." else "The two models fit about equally well.")
   }
+  if (!is.null(res$time_invariance)) {
+    ti <- res$time_invariance
+    d <- utils::tail(ti[["Chisq diff"]], 1); ddf <- utils::tail(ti[["Df diff"]], 1); pv <- utils::tail(ti[["Pr(>Chisq)"]], 1)
+    if (!is.na(pv)) out$invariance <- finding(if (pv < .05) "attention" else "ok",
+      sprintf("Equal lagged effects across waves: \u0394\u03c7\u00b2(%d) = %s, %s", as.integer(ddf), num(d), pval(pv)),
+      if (pv < .05) "Constraining the lagged effects to be equal fits significantly worse: the within-person dynamics change over the study."
+      else "The constraint holds. It only makes sense if the waves are about equally far apart.",
+      if (pv < .05) "Untick the equal-effects option and report the effects per interval." else NULL, refs = "mulder_hamaker",
+      plain = if (pv < .05) "The effects are not the same from one wave to the next." else "The effects can be treated as the same from one wave to the next.")
+  }
+  flat <- panel_flat_intercepts(res$riclpm, res$series)
+  if (length(flat)) out$flat <- finding("info", sprintf("No clear stable between-person differences in %s", paste(flat, collapse = ", ")),
+    "The random-intercept variance does not differ from zero, so the random intercept is redundant for this measure; fixing it to zero gives the same lagged effects.",
+    refs = "mulder_hamaker", plain = "People fluctuate around the same average on this measure, so the RI-CLPM and CLPM tell a similar story for it.")
   c(out, list(finding("info", "Effects are specific to the measurement interval",
     plain = "These effects describe change over the time between your waves; a different interval can give different effects.")))
 }

@@ -178,7 +178,12 @@ methods_sections <- function(rv) {
               paste(names(res$series), collapse = " and "), .count_word(res$waves), if (isTRUE(res$stationary)) "time-invariant" else "time-varying",
               res$estimator, if (identical(res$missing, "fiml")) "full-information maximum likelihood {enders}" else "listwise deletion"),
       paste0("RI-CLPM fit: ", apa_fit(get_fit_indices(res$riclpm)), "."),
-      "It was compared with the traditional cross-lagged panel model using the scaled chi-square difference test {satorra_bentler}.")
+      "It was compared with the traditional cross-lagged panel model using the scaled chi-square difference test {satorra_bentler}.",
+      if (!is.null(res$time_invariance)) {
+        ti <- res$time_invariance
+        sprintf("Equality of the lagged effects across waves was tested against a model in which they were free, \u0394\u03c7\u00b2(%d) = %s, %s.",
+                as.integer(utils::tail(ti[["Df diff"]], 1)), num(utils::tail(ti[["Chisq diff"]], 1)), pval(utils::tail(ti[["Pr(>Chisq)"]], 1)))
+      })
   }
   if (!is.null(rv$panel_net)) add("Panel Network",
     sprintf("Temporal, contemporaneous and between-person networks were estimated with the panel graphical vector-autoregressive model {epskamp_panel} by full-information maximum likelihood%s.",
