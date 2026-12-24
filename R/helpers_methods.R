@@ -142,7 +142,12 @@ methods_sections <- function(rv) {
               .count_word(length(g$times)), tolower(GROWTH_SHAPES[[g$shape]]$label),
               if (length(g$series) > 1) sprintf("for %s, estimated jointly so that their growth factors could correlate (a parallel-process model)", .and_list(names(g$series))) else sprintf("for %s", names(g$series)),
               paste(g$times, collapse = ", "), g$estimator, if (g$missing == "fiml") "full information maximum likelihood for missing waves" else "listwise deletion"),
-      if (!is.null(g$comparison)) "The curve was compared with a linear growth curve by a scaled chi-square difference test {satorra_bentler}.")
+      if (!is.null(g$shape_table)) sprintf("The shape of change was chosen by comparing nested models from no growth (intercept only) upward with %s chi-square difference tests and the BIC {ghisletta_mcardle}.",
+              if (g$estimator == "MLR") "scaled {satorra_bentler}" else "likelihood-ratio")
+      else if (!is.null(g$comparison)) "The curve was compared with a linear growth curve by a scaled chi-square difference test {satorra_bentler}.",
+      if (!is.null(g$lrt_residuals)) "Equal residual variances across waves were tested against freely estimated ones.",
+      if (length(g$covariates)) sprintf("%s predicted the growth factors (a conditional growth model).", .and_list(display_variable_labels(g$covariates, rv$variable_labels))) |>
+        (\(x) paste0(toupper(substr(x, 1, 1)), substring(x, 2)))())
   }
 
   # Invariance

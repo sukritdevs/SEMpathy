@@ -85,6 +85,7 @@ longitudinalUI <- function(id) {
               uiOutput(ns("growth_measures_ui")),
               described_radio(ns("growth_shape"), "Shape of change", lapply(GROWTH_SHAPES, function(g) list(g$label, g$text)), "linear"),
               uiOutput(ns("growth_times_ui")),
+              uiOutput(ns("growth_covariates_ui")),
               selectInput(ns("growth_estimator"), "Estimator", c("MLR" = "MLR", "ML" = "ML"), "MLR"),
               selectInput(ns("growth_missing"), "Missing data", c("FIML" = "fiml", "Listwise" = "listwise"), "fiml"),
               actionButton(ns("fit_growth_btn"), "Estimate growth curve", class = "btn-primary btn-block")),
@@ -100,6 +101,7 @@ longitudinalUI <- function(id) {
               div(class = "sem-card", h2("Trajectories"), plotOutput(ns("growth_plot"), height = "300px"),
                 p(class = "hint", "Grey: a sample of people's observed scores. Blue: the model's average trajectory.")),
               div(class = "sem-card", h2("Growth factors"), DTOutput(ns("growth_table"))),
+              tags$details(class = "sem-card", tags$summary("Shapes compared"), tableOutput(ns("growth_shape_table"))),
               tags$details(class = "sem-card", tags$summary("lavaan syntax"), verbatimTextOutput(ns("growth_syntax")))))
         )
       ),

@@ -1039,6 +1039,25 @@
     "issue": "3",
     "pages": "272-299"
   },
+  "ghisletta_mcardle": {
+    "doi": "10.1080/10705511.2012.713275",
+    "year": 2012,
+    "authors": [
+      {
+        "family": "Ghisletta",
+        "given": "Paolo"
+      },
+      {
+        "family": "McArdle",
+        "given": "John J."
+      }
+    ],
+    "title": "Latent Curve Models and Latent Change Score Models Estimated in R",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "19",
+    "issue": "4",
+    "pages": "651-682"
+  },
   "wang_rhemtulla": {
     "doi": "10.1177/2515245920918253",
     "year": 2021,

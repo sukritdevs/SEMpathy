@@ -344,6 +344,29 @@ test_that("a linear growth curve recovers a planted mean slope and slope varianc
   expect_match(explain_growth(res)$slope_mood$title, "^mood: mean slope = 0\\.[45][0-9]{2} \\(SE")
 })
 
+test_that("growth shapes are compared from no growth up, residual variances tested, and predictors of growth recovered", {
+  set.seed(4)
+  n <- 500; x <- rnorm(n); i <- rnorm(n, 3, 1) + .4 * x; s <- rnorm(n, .5, .3) + .2 * x
+  d <- as.data.frame(sapply(0:3, function(t) i + s * t + rnorm(n, 0, .4)))
+  names(d) <- paste0("mood_t", 1:4); d$x <- x
+  res <- fit_growth(d, list(mood = paste0("mood_t", 1:4)), "free")
+  expect_equal(res$shape_table$Shape, c("No growth (intercept only)", "Linear", "Free (latent basis)"))
+  expect_lt(res$lrt_growth[["Pr(>Chisq)"]], .001)                 # there is growth
+  expect_gt(utils::tail(as.data.frame(res$comparison), 1)[["Pr(>Chisq)"]], .01)   # and it is linear
+  expect_gt(res$lrt_residuals[["Pr(>Chisq)"]], .01)              # equal residual variances planted
+  f <- explain_growth(res)
+  expect_match(f$shapes$title, "^Shape of change: No growth")
+  cond <- fit_growth(d, list(mood = paste0("mood_t", 1:4)), "linear", covariates = "x")
+  gp <- growth_parameters(cond)
+  expect_lt(abs(gp$Estimate[gp$Parameter == "Slope on x"] - .2), .05)
+  expect_lt(abs(gp$Estimate[gp$Parameter == "Intercept on x"] - .4), .1)
+  expect_true("Intercept of the slope" %in% gp$Parameter)
+  expect_match(build_growth_model(list(mood = paste0("mood_t", 1:4)), "linear", covariates = "x"), "s_mood ~ x", fixed = TRUE)
+  expect_match(build_growth_model(list(mood = paste0("mood_t", 1:4)), "none"), "^i_mood =~ 1\\*mood_t1")
+  pp <- build_growth_model(list(a = paste0("a", 1:3), b = paste0("b", 1:3)), "linear")
+  expect_match(pp, "a2 ~~ b2", fixed = TRUE)                      # same-wave residual covariances
+})
+
 test_that("growth syntax follows the shape and time scores, and impossible models are refused", {
   s <- list(x = paste0("x", 1:4))
   expect_match(build_growth_model(s, "linear", c(0, 1, 2, 4)), "s_x =~ 0*x1 + 1*x2 + 2*x3 + 4*x4", fixed = TRUE)

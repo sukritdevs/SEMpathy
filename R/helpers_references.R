@@ -113,6 +113,8 @@ REFS <- list(
                       "10.1214/20-BA1221", "Bayesian estimation"),
   fabrigar = .ref("Fabrigar et al., 1999", "Fabrigar, Wegener, MacCallum, & Strahan (1999). Evaluating the use of exploratory factor analysis in psychological research.",
                   "10.1037/1082-989X.4.3.272", "Data and estimation"),
+  ghisletta_mcardle = .ref("Ghisletta & McArdle, 2012", "Ghisletta & McArdle (2012). Latent curve models and latent change score models estimated in R.",
+                           "10.1080/10705511.2012.713275", "Longitudinal"),
   wang_rhemtulla = .ref("Wang & Rhemtulla, 2021", "Wang & Rhemtulla (2021). Power analysis for parameter estimation in structural equation modeling: A discussion and tutorial.",
                         "10.1177/2515245920918253", "Data and estimation"),
   jak_power = .ref("Jak et al., 2021", "Jak, Jorgensen, Verdam, Oort, & Elffers (2021). Analytical power calculations for structural equation modeling: A tutorial and Shiny app.",

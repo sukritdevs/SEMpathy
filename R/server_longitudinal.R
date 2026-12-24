@@ -198,6 +198,21 @@ server_longitudinal <- function(id, rv) {
     waves <- length(rv$lon$series[[1]])
     textInput(session$ns("growth_times"), "Time scores (one per wave)", paste(seq_len(waves) - 1, collapse = ", "))
   })
+  output$growth_covariates_ui <- renderUI({
+    req(rv$df, rv$lon$series)
+    waves <- unlist(rv$lon$series, use.names = FALSE)
+    cols <- setdiff(names(rv$df)[vapply(rv$df, is.numeric, logical(1))], waves)
+    if (!length(cols)) return(NULL)
+    selectizeInput(session$ns("growth_covariates"), "Predictors of the growth factors (optional)", cols, multiple = TRUE,
+                   options = list(placeholder = "None"))
+  })
+  output$growth_shape_table <- renderTable({
+    st <- rv$growth_result$shape_table; req(st)
+    out <- data.frame(Shape = st$Shape, ChiSq = num(st$ChiSq, 2), df = as.integer(st$df), CFI = num0(st$CFI, 3), RMSEA = num0(st$RMSEA, 3),
+                      AIC = num(st$AIC, 1), BIC = num(st$BIC, 1), check.names = FALSE)
+    names(out)[2] <- "\u03c7\u00b2"
+    out
+  }, align = "lrrrrrr")
   observeEvent(input$fit_growth_btn, {
     req(rv$df, rv$lon$series)
     chosen <- input$growth_measures %||% character(0)
@@ -207,11 +222,12 @@ server_longitudinal <- function(id, rv) {
       showNotification("Give one numeric time score per wave, separated by commas.", type = "warning"); return() }
     res <- withProgress(message = "Fitting the growth curve", value = .4,
       fit_growth(rv$df, rv$lon$series[chosen], input$growth_shape %||% "linear", times,
-                 input$growth_estimator %||% "MLR", input$growth_missing %||% "fiml"))
+                 input$growth_estimator %||% "MLR", input$growth_missing %||% "fiml", covariates = input$growth_covariates %||% character(0)))
     if (!is_lav(res$fit)) { showNotification(paste("The growth curve could not be fitted:", res$fit$error), type = "error", duration = 20); return() }
     rv$growth_result <- res
     log_decision(rv, "Over time", "Growth curve", sprintf("%s; %s; time scores %s; %s with %s", paste(chosen, collapse = ", "),
-      tolower(GROWTH_SHAPES[[res$shape]]$label), paste(res$times, collapse = ", "), res$estimator, toupper(res$missing)))
+      tolower(GROWTH_SHAPES[[res$shape]]$label), paste(res$times, collapse = ", "), res$estimator, toupper(res$missing))
+      |> paste0(if (length(res$covariates)) paste0("; predictors ", paste(res$covariates, collapse = ", ")) else ""))
   })
   output$growth_findings_ui <- renderUI({ req(rv$growth_result); finding_list(explain_growth(rv$growth_result)) })
   output$growth_apa_ui <- renderUI({
@@ -229,7 +245,7 @@ server_longitudinal <- function(id, rv) {
                       p = vapply(gp$p, apa_p, ""), r = ifelse(is.na(gp$r), "", num0(gp$r, 2)), check.names = FALSE)
     datatable(tab, options = list(dom = "t", ordering = FALSE, pageLength = 100, columnDefs = list(list(className = "dt-right", targets = 2:5))), rownames = FALSE)
   })
-  output$growth_syntax <- renderText({ r <- rv$growth_result; req(r); build_growth_model(r$series, r$shape, r$times) })
+  output$growth_syntax <- renderText({ r <- rv$growth_result; req(r); build_growth_model(r$series, r$shape, r$times, covariates = r$covariates %||% character(0)) })
 
   # ── Panel networks ───────────────────────────────────────────────────────────
   output$network_missing_ui <- renderUI({

@@ -857,9 +857,14 @@ longitudinal_script <- function(rv) {
   if (!is.null(rv$growth_result) && is_lav(rv$growth_result$fit)) {
     g <- rv$growth_result
     out <- c(out, sprintf("# Latent growth curve (%s), lavaan::growth()", tolower(GROWTH_SHAPES[[g$shape]]$label)),
-      paste0("growth_model <- '\n", build_growth_model(g$series, g$shape, g$times), "\n'"),
+      paste0("growth_model <- '\n", build_growth_model(g$series, g$shape, g$times, covariates = g$covariates %||% character(0)), "\n'"),
       sprintf("growth_fit <- lavaan::growth(growth_model, data = df, estimator = \"%s\", missing = \"%s\")", g$estimator, g$missing),
-      "summary(growth_fit, standardized = TRUE, fit.measures = TRUE)", "")
+      "summary(growth_fit, standardized = TRUE, fit.measures = TRUE)",
+      "# Shapes compared from no growth upward (unconditional models)",
+      sprintf("shape_fits <- lapply(c(none = '%s', linear = '%s'), function(m) lavaan::growth(m, data = df, estimator = \"%s\", missing = \"%s\"))",
+              gsub("\n", "\\n", build_growth_model(g$series, "none")), gsub("\n", "\\n", build_growth_model(g$series, "linear", g$times)), g$estimator, g$missing),
+      "lavaan::lavTestLRT(shape_fits$linear, shape_fits$none)",
+      "sapply(shape_fits, lavaan::fitMeasures, fit.measures = c(\"cfi\", \"rmsea\", \"bic\"))", "")
   }
   if (!is.null(rv$panel_net)) {
     series <- rv$lon$series %||% rv$panel_result$series
@@ -966,7 +971,11 @@ GROWTH_SHAPES <- list(
 )
 
 # Growth-factor names that cannot clash with data columns: i_stress, s_stress, q_stress.
-build_growth_model <- function(series, shape = c("linear", "quadratic", "free"), times = NULL) {
+# shape "none" is the no-growth baseline (intercept only); equal_residuals constrains each measure's
+# residual variance to be the same at every wave; covariates predict every growth factor
+# (a conditional growth model; Curran et al., 2010).
+build_growth_model <- function(series, shape = c("linear", "quadratic", "free", "none"), times = NULL,
+                               equal_residuals = FALSE, covariates = character(0)) {
   shape <- match.arg(shape)
   waves <- unique(lengths(series))
   if (length(waves) != 1) stop("Every measure needs the same number of waves.")
@@ -978,28 +987,53 @@ build_growth_model <- function(series, shape = c("linear", "quadratic", "free"),
   for (v in names(series)) {
     cols <- series[[v]]
     lines <- c(lines, sprintf("i_%s =~ %s", v, paste0("1*", cols, collapse = " + ")))
+    if (equal_residuals) lines <- c(lines, sprintf("%s ~~ e_%s*%s", cols, v, cols))
+    if (length(covariates)) lines <- c(lines, sprintf("%s ~ %s", c(paste0("i_", v), if (shape != "none") paste0("s_", v),
+                                                                   if (shape == "quadratic") paste0("q_", v)), paste(covariates, collapse = " + ")))
+    if (shape == "none") next
     slope <- if (shape == "free") c(paste0("0*", cols[1]), cols[-c(1, waves)], paste0("1*", cols[waves]))
              else paste0(format(times, trim = TRUE), "*", cols)
     lines <- c(lines, sprintf("s_%s =~ %s", v, paste(slope, collapse = " + ")))
     if (shape == "quadratic") lines <- c(lines, sprintf("q_%s =~ %s", v, paste0(format(times^2, trim = TRUE), "*", cols, collapse = " + ")))
   }
+  # Parallel process: the measures' residuals at the same wave covary (occasion-specific influences
+  # shared by both), as is usual in multivariate growth models.
+  if (length(series) > 1) for (t in seq_len(waves)) {
+    at_t <- vapply(series, `[`, "", t)
+    pairs <- utils::combn(at_t, 2)
+    lines <- c(lines, sprintf("%s ~~ %s", pairs[1, ], pairs[2, ]))
+  }
   paste(lines, collapse = "\n")
 }
 
-fit_growth <- function(df, series, shape = "linear", times = NULL, estimator = "MLR", missing = "fiml") {
-  fit_one <- function(sh) tryCatch(suppressWarnings(lavaan::growth(build_growth_model(series, sh, times), data = df,
-                                                                   estimator = estimator, missing = missing)),
-                                   error = function(e) list(error = conditionMessage(e)))
+fit_growth <- function(df, series, shape = "linear", times = NULL, estimator = "MLR", missing = "fiml", covariates = character(0)) {
+  fit_one <- function(sh, eq = FALSE, cov = covariates) tryCatch(suppressWarnings(lavaan::growth(
+      build_growth_model(series, sh, times, equal_residuals = eq, covariates = cov), data = df, estimator = estimator, missing = missing)),
+    error = function(e) list(error = conditionMessage(e)))
   main <- fit_one(shape)
   out <- list(fit = main, shape = shape, series = series, times = times %||% (seq_len(length(series[[1]])) - 1),
-              estimator = estimator, missing = missing, n = nrow(df))
+              estimator = estimator, missing = missing, n = nrow(df), covariates = covariates)
+  if (!is_lav(main)) return(out)
+  # The shape of change is chosen by comparing nested models, starting from no growth (Curran et al.,
+  # 2010; Ghisletta & McArdle, 2012). The comparison uses the unconditional models.
+  shapes <- unique(c("none", "linear", shape))
+  fits <- lapply(stats::setNames(shapes, shapes), function(sh) if (sh == shape && !length(covariates)) main else fit_one(sh, cov = character(0)))
+  fits <- Filter(is_lav, fits)
+  out$shape_table <- do.call(rbind, lapply(names(fits), function(sh) {
+    fi <- lavaan::fitMeasures(fits[[sh]], c("chisq", "df", "cfi", "rmsea", "aic", "bic"))
+    data.frame(Shape = c(none = "No growth (intercept only)", GROWTH_LABELS)[[sh]], ChiSq = fi[["chisq"]], df = fi[["df"]],
+               CFI = fi[["cfi"]], RMSEA = fi[["rmsea"]], AIC = fi[["aic"]], BIC = fi[["bic"]], stringsAsFactors = FALSE)
+  }))
+  lrt <- function(a, b) tryCatch(utils::tail(as.data.frame(lavaan::lavTestLRT(fits[[a]], fits[[b]])), 1), error = function(e) NULL)
+  if (all(c("none", "linear") %in% names(fits))) out$lrt_growth <- lrt("linear", "none")
   # A non-linear shape is compared with the straight line it extends.
-  if (shape != "linear" && is_lav(main)) {
-    lin <- fit_one("linear")
-    if (is_lav(lin)) out$comparison <- tryCatch(lavaan::lavTestLRT(main, lin), error = function(e) NULL)
-  }
+  if (shape != "linear" && all(c(shape, "linear") %in% names(fits))) out$comparison <- lavaan::lavTestLRT(fits[[shape]], fits[["linear"]])
+  # Equal residual variances across waves, tested against free ones.
+  eq <- fit_one(shape, eq = TRUE, cov = character(0))
+  if (is_lav(eq) && shape %in% names(fits)) out$lrt_residuals <- tryCatch(utils::tail(as.data.frame(lavaan::lavTestLRT(fits[[shape]], eq)), 1), error = function(e) NULL)
   out
 }
+GROWTH_LABELS <- c(linear = "Linear", quadratic = "Quadratic", free = "Free (latent basis)")
 
 # Means, variances and correlations of the growth factors.
 growth_parameters <- function(res) {
@@ -1011,14 +1045,20 @@ growth_parameters <- function(res) {
   means <- p[p$op == "~1" & p$lhs %in% gf, ]
   vars <- p[p$op == "~~" & p$lhs %in% gf & p$lhs == p$rhs, ]
   covs <- p[p$op == "~~" & p$lhs %in% gf & p$rhs %in% gf & p$lhs != p$rhs, ]
-  rbind(
+  regs <- p[p$op == "~" & p$lhs %in% gf, ]
+  cond <- length(res$covariates %||% character(0)) > 0   # with predictors, means are intercepts, variances residual
+  out <- rbind(
     data.frame(Measure = measure(means$lhs), Parameter = paste("Mean", tolower(kind(means$lhs))), Estimate = means$est, SE = means$se,
                p = means$pvalue, r = NA_real_, stringsAsFactors = FALSE),
     data.frame(Measure = measure(vars$lhs), Parameter = paste("Variance", tolower(kind(vars$lhs))), Estimate = vars$est, SE = vars$se,
                p = vars$pvalue, r = NA_real_, stringsAsFactors = FALSE),
     if (nrow(covs)) data.frame(Measure = ifelse(measure(covs$lhs) == measure(covs$rhs), measure(covs$lhs), paste(measure(covs$lhs), measure(covs$rhs), sep = " \u2013 ")),
                Parameter = sprintf("Covariance %s \u2013 %s", tolower(kind(covs$lhs)), tolower(kind(covs$rhs))),
-               Estimate = covs$est, SE = covs$se, p = covs$pvalue, r = covs$std.all, stringsAsFactors = FALSE))
+               Estimate = covs$est, SE = covs$se, p = covs$pvalue, r = covs$std.all, stringsAsFactors = FALSE),
+    if (nrow(regs)) data.frame(Measure = measure(regs$lhs), Parameter = sprintf("%s on %s", kind(regs$lhs), regs$rhs),
+               Estimate = regs$est, SE = regs$se, p = regs$pvalue, r = regs$std.all, stringsAsFactors = FALSE))
+  if (cond) out$Parameter <- sub("^Mean ", "Intercept of the ", sub("^Variance ", "Residual variance of the ", sub("^Covariance ", "Residual covariance ", out$Parameter)))
+  out
 }
 
 explain_growth <- function(res) {
@@ -1033,17 +1073,34 @@ explain_growth <- function(res) {
     "Fit of the growth shape to the means and covariances of the waves.", refs = "curran_growth",
     action = if (poor) { if (identical(res$shape, "linear")) "The change may not be a straight line: compare the free (latent basis) or quadratic shape." else "Read the growth factors with caution; the shape does not describe the waves well." } else NULL))
   gp <- growth_parameters(res)
-  neg <- gp[grepl("^Variance", gp$Parameter) & gp$Estimate < 0, ]
+  if (!is.null(res$shape_table) && nrow(res$shape_table) > 1) {
+    lg <- res$lrt_growth
+    out$shapes <- finding("info", paste0("Shape of change: ", paste(sprintf("%s BIC = %s", res$shape_table$Shape, num(res$shape_table$BIC, 1)), collapse = "; ")),
+      paste0(if (!is.null(lg)) sprintf("Linear growth against no growth: \u0394\u03c7\u00b2(%d) = %s, %s. ", as.integer(lg[["Df diff"]]), num(lg[["Chisq diff"]], 2), pval(lg[["Pr(>Chisq)"]])) else "",
+             if (!is.null(res$comparison)) { cm <- utils::tail(as.data.frame(res$comparison), 1)
+               sprintf("%s against linear: \u0394\u03c7\u00b2(%d) = %s, %s. ", GROWTH_LABELS[[res$shape]], as.integer(cm[["Df diff"]]), num(cm[["Chisq diff"]], 2), pval(cm[["Pr(>Chisq)"]])) } else "",
+             "Lower BIC is better; nested shapes are compared with likelihood-ratio tests."),
+      refs = c("curran_growth", "ghisletta_mcardle"))
+  }
+  if (!is.null(res$lrt_residuals)) { lr <- res$lrt_residuals
+    out$residuals <- finding("info", sprintf("Equal residual variances across waves: \u0394\u03c7\u00b2(%d) = %s, %s", as.integer(lr[["Df diff"]]), num(lr[["Chisq diff"]], 2), pval(lr[["Pr(>Chisq)"]])),
+      if (isTRUE(lr[["Pr(>Chisq)"]] < .05)) "The residual variances differ between waves; the model keeps them free, as it does by default." else "Equal residual variances fit as well as free ones; either can be reported.",
+      refs = "ghisletta_mcardle") }
+  regs <- gp[grepl(" on ", gp$Parameter), ]
+  if (nrow(regs)) out$predictors <- finding(if (any(regs$p < .05, na.rm = TRUE)) "ok" else "info",
+    paste0("Predictors of the growth factors: ", paste(sprintf("%s (%s) %s, \u03b2 = %s, %s", regs$Parameter, regs$Measure, num(regs$Estimate, 3), num0(regs$r, 2), vapply(regs$p, pval, "")), collapse = "; ")),
+    "With predictors, the growth-factor means become intercepts (expected values when the predictors are 0).", refs = "curran_growth")
+  neg <- gp[grepl("^Variance|^Residual variance", gp$Parameter) & gp$Estimate < 0, ]
   if (nrow(neg)) out$negative <- finding("attention",
     sprintf("Negative variance estimate: %s", paste(sprintf("%s (%s) = %s", tolower(neg$Parameter), neg$Measure, num(neg$Estimate, 3)), collapse = "; ")),
     "A variance cannot be negative: the model is misspecified for these data, or that variance is close to zero.",
     "Use the linear shape, or fix that variance to 0 if people do not differ in it.")
   for (v in names(res$series)) {
-    m <- gp[gp$Measure == v & gp$Parameter == "Mean slope", ]
-    sv <- gp[gp$Measure == v & gp$Parameter == "Variance slope", ]
+    m <- gp[gp$Measure == v & gp$Parameter %in% c("Mean slope", "Intercept of the slope"), ]
+    sv <- gp[gp$Measure == v & gp$Parameter %in% c("Variance slope", "Residual variance of the slope"), ]
     if (!nrow(m)) next
     sig <- !is.na(m$p) && m$p < .05
-    unit <- if (res$shape == "free") "from the first to the last wave" else "per unit of time"
+    unit <- if (res$shape == "free") "from the first to the last wave (each free loading is the share of that total change reached by its wave)" else "per unit of time"
     out[[paste0("slope_", v)]] <- finding(if (sig) "ok" else "info",
       sprintf("%s: mean slope = %s (SE = %s), %s; slope variance = %s, %s", v, num(m$Estimate, 3), num(m$SE, 3), pval(m$p),
               num(sv$Estimate, 3), pval(sv$p)),
