@@ -137,3 +137,10 @@ test_that("score tests locate the planted non-invariant items, and the headline 
   expect_true("byrne_partial" %in% f$refs)
   expect_null(partial_invariance_candidates(list(error = "no fit")))
 })
+
+test_that("invariance cut-offs follow Chen (2007) and, for many groups, Rutkowski and Svetina (2014)", {
+  expect_equal(inv_cuts(2, "metric"), list(cfi = -.01, rmsea = .015, srmr = .030))
+  expect_equal(inv_cuts(2, "scalar")$srmr, .015)
+  expect_equal(inv_cuts(12, "metric")[c("cfi", "rmsea")], list(cfi = -.02, rmsea = .03))
+  expect_equal(inv_cuts(12, "scalar")$cfi, -.01)
+})

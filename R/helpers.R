@@ -2569,6 +2569,16 @@ inv_display_table <- function(tbl) {
   tbl
 }
 
+# Cut-offs for a change in fit between invariance steps. Cheung & Rensvold (2002): CFI may drop by .01;
+# Chen (2007): RMSEA may rise by .015, SRMR by .030 for loadings and .015 for intercepts and residuals.
+# With 10 or more groups Rutkowski & Svetina (2014) find -.02 and .03 suit the metric step (as
+# summarised by Putnick & Bornstein, 2016); the usual values stay for the later steps.
+inv_cuts <- function(n_groups, step = c("metric", "scalar")) {
+  step <- match.arg(step)
+  if (isTRUE(n_groups >= 10) && step == "metric") return(list(cfi = -.02, rmsea = .03, srmr = .030))
+  list(cfi = -.01, rmsea = .015, srmr = if (step == "metric") .030 else .015)
+}
+
 summarise_invariance <- function(inv_fits) {
   fits_named <- list(Configural = inv_fits$config, Metric = inv_fits$metric,
                      Scalar = inv_fits$scalar, Strict = inv_fits$strict)
@@ -2581,18 +2591,19 @@ summarise_invariance <- function(inv_fits) {
     if (!inherits(f, "lavaan")) {
       err_msg <- if (is.list(f) && !is.null(f$error)) f$error else "Unknown error"
       step_errors[[nm]] <<- err_msg
-      return(data.frame(Model = nm, CFI = NA_real_, TLI = NA_real_, RMSEA = NA_real_,
+      return(data.frame(Model = nm, CFI = NA_real_, TLI = NA_real_, RMSEA = NA_real_, `RMSEA 90% CI` = "\u2014",
                         SRMR = NA_real_, ChiSq = NA_real_, df = NA_real_, p = "—",
                         Status = "FAILED", Error = substr(err_msg, 1, 80),
-                        stringsAsFactors = FALSE))
+                        stringsAsFactors = FALSE, check.names = FALSE))
     }
     fi <- get_fit_indices(f)
     data.frame(
       Model  = nm, CFI = round(fi$cfi, 3), TLI = round(fi$tli, 3),
-      RMSEA  = round(fi$rmsea, 3), SRMR = round(fi$srmr, 3),
+      RMSEA  = round(fi$rmsea, 3), `RMSEA 90% CI` = if (!is.na(fi$rmsea_lower %||% NA)) ci(fi$rmsea_lower, fi$rmsea_upper, 3, TRUE) else "\u2014",
+      SRMR = round(fi$srmr, 3),
       ChiSq  = round(fi$chisq, 3), df   = as.integer(fi$df),
       p      = apa_p(fi$pvalue), Status = evaluate_fit(fi), Error = "",
-      stringsAsFactors = FALSE
+      stringsAsFactors = FALSE, check.names = FALSE
     )
   })
   fit_table <- do.call(rbind, fit_rows)
@@ -2611,6 +2622,7 @@ summarise_invariance <- function(inv_fits) {
         "p(Δχ²)" = reason, "χ² verdict" = "—",
         "ΔCFI" = NA_real_,   "CFI verdict" = "—",
         "ΔRMSEA" = NA_real_, "RMSEA verdict" = "—",
+        "ΔSRMR" = NA_real_, "SRMR" = "—",
         "Overall" = "Cannot compute", check.names = FALSE,
         stringsAsFactors = FALSE
       ))
@@ -2626,12 +2638,15 @@ summarise_invariance <- function(inv_fits) {
         "p(Δχ²)" = reason, "χ² verdict" = "—",
         "ΔCFI" = NA_real_,   "CFI verdict" = "—",
         "ΔRMSEA" = NA_real_, "RMSEA verdict" = "—",
+        "ΔSRMR" = NA_real_, "SRMR" = "—",
         "Overall" = "Cannot compute", check.names = FALSE,
         stringsAsFactors = FALSE
       ))
     }
     dcfi   <- round(fi2$cfi   - fi1$cfi,   3)
     drmsea <- round(fi2$rmsea - fi1$rmsea, 3)
+    dsrmr  <- if (!is.null(fi1$srmr) && !is.null(fi2$srmr)) round(fi2$srmr - fi1$srmr, 3) else NA_real_
+    cuts   <- inv_cuts(tryCatch(lavaan::lavInspect(f2, "ngroups"), error = function(e) 2), if (pr[2] == "Metric") "metric" else "scalar")
 
     if (!is.null(lrt) && nrow(lrt) >= 2) {
       dchisq <- round(lrt[["Chisq diff"]][2], 3)
@@ -2645,15 +2660,18 @@ summarise_invariance <- function(inv_fits) {
     # ΔCFI: reject if CFI drops by more than .01 (Cheung & Rensvold 2002). A rise is
     # not evidence against invariance.
     cfi_verdict  <- if (is.na(dcfi))   "—"
-                    else if (dcfi < -.01) sprintf("FAIL ΔCFI = %s (below −.01)", num0(dcfi, 3))
-                    else sprintf("PASS ΔCFI = %s (not below −.01)", num0(dcfi, 3))
+                    else if (dcfi < cuts$cfi) sprintf("FAIL ΔCFI = %s (below %s)", num0(dcfi, 3), num0(cuts$cfi, 2))
+                    else sprintf("PASS ΔCFI = %s (not below %s)", num0(dcfi, 3), num0(cuts$cfi, 2))
     # ΔRMSEA: reject if ΔRMSEA > .015 (Chen 2007)
     rmsea_verdict <- if (is.na(drmsea)) "—"
-                     else if (drmsea > .015) sprintf("FAIL ΔRMSEA = %s (>.015)", num0(drmsea, 3))
-                     else sprintf("PASS ΔRMSEA = %s (≤.015)", num0(drmsea, 3))
+                     else if (drmsea > cuts$rmsea) sprintf("FAIL ΔRMSEA = %s (>%s)", num0(drmsea, 3), num0(cuts$rmsea, 3))
+                     else sprintf("PASS ΔRMSEA = %s (≤%s)", num0(drmsea, 3), num0(cuts$rmsea, 3))
+    # ΔSRMR (Chen, 2007): reported alongside; the decision rests on CFI and RMSEA as before.
+    srmr_verdict <- if (is.na(dsrmr)) "—"
+                    else if (dsrmr > cuts$srmr) sprintf("Above %s", num0(cuts$srmr, 3)) else sprintf("Within %s", num0(cuts$srmr, 3))
 
-    cfi_fail   <- !is.na(dcfi)   && dcfi        < -.01
-    rmsea_fail <- !is.na(drmsea) && drmsea      > .015
+    cfi_fail   <- !is.na(dcfi)   && dcfi        < cuts$cfi
+    rmsea_fail <- !is.na(drmsea) && drmsea      > cuts$rmsea
     overall    <- if (cfi_fail || rmsea_fail) "Constraints NOT supported" else "Constraints supported"
 
     data.frame(
@@ -2662,6 +2680,7 @@ summarise_invariance <- function(inv_fits) {
       "p(Δχ²)" = apa_p(p_val), "χ² verdict" = chi_verdict,
       "ΔCFI" = dcfi,     "CFI verdict" = cfi_verdict,
       "ΔRMSEA" = drmsea, "RMSEA verdict" = rmsea_verdict,
+      "ΔSRMR" = dsrmr, "SRMR" = srmr_verdict,
       "Overall" = overall, check.names = FALSE,
       stringsAsFactors = FALSE
     )
@@ -2711,18 +2730,20 @@ interpret_invariance <- function(diff_table) {
     # Primary criterion: ΔCFI < -.01 (Cheung & Rensvold, 2002)
     # Secondary criterion: ΔRMSEA > .015 (Chen, 2007)
     # Verdict is NOT based on Δχ² p-value — shown informational only
-    cfi_fail   <- !is.na(dcfi)   && dcfi        < -.01
-    rmsea_fail <- !is.na(drmsea) && drmsea      > .015
+    # The verdict columns carry the cut-offs used (which depend on the number of groups and the step).
+    cfi_v <- if ("CFI verdict" %in% names(row)) row[["CFI verdict"]] else ""
+    rmsea_v <- if ("RMSEA verdict" %in% names(row)) row[["RMSEA verdict"]] else ""
+    cfi_fail   <- grepl("^FAIL", cfi_v %||% "") || (!nzchar(cfi_v %||% "") && !is.na(dcfi) && dcfi < -.01)
+    rmsea_fail <- grepl("^FAIL", rmsea_v %||% "") || (!nzchar(rmsea_v %||% "") && !is.na(drmsea) && drmsea > .015)
+    cut_of <- function(v, default) { m <- regmatches(v, regexpr("(below|>|≤|not below) [−-]?\\.[0-9]+", v)); if (length(m)) sub("^(not below|below|>|≤) ", "", m) else default }
 
     reason_parts <- character(0)
     if (!is.na(dcfi))
       reason_parts <- c(reason_parts,
-        if (cfi_fail) sprintf("ΔCFI = %s (−.01 threshold) → REJECT", num0(dcfi, 3))
-        else          sprintf("ΔCFI = %s (−.01 threshold) → PASS",   num0(dcfi, 3)))
+        sprintf("ΔCFI = %s (%s threshold) → %s", num0(dcfi, 3), cut_of(cfi_v, "−.01"), if (cfi_fail) "REJECT" else "PASS"))
     if (!is.na(drmsea))
       reason_parts <- c(reason_parts,
-        if (rmsea_fail) sprintf("ΔRMSEA = %s (.015 threshold) → REJECT", num0(drmsea, 3))
-        else            sprintf("ΔRMSEA = %s (.015 threshold) → PASS",   num0(drmsea, 3)))
+        sprintf("ΔRMSEA = %s (%s threshold) → %s", num0(drmsea, 3), cut_of(rmsea_v, ".015"), if (rmsea_fail) "REJECT" else "PASS"))
 
     p_col <- if ("p(Δχ²)" %in% names(row)) row[["p(Δχ²)"]] else row[["p_dChiSq"]]
     p_text <- trimws(p_col %||% "")

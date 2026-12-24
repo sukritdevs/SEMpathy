@@ -140,16 +140,16 @@ server_power <- function(id, rv) {
           if (is.na(r$required)) sprintf("None of the simulated sample sizes reaches power %s for every chosen parameter", num0(r$target, 2))
           else sprintf("N = %s is the smallest simulated sample size with power %s or more for every chosen parameter", format(r$required, big.mark = ","), num0(r$target, 2)),
           sprintf("%d replications per sample size, \u03b1 = %s, ML estimation of complete, normal data. Missing data raise the required N (by about half with 20%% missing on every indicator in one simulation study).", r$reps, num0(r$alpha, 2)),
-          refs = c("muthen_mc", "wolf_sample_size"),
+          refs = c("muthen_mc", "wolf"),
           plain = if (is.na(r$required)) "Try larger sample sizes." else NULL),
         if (conv < .95) finding("attention", sprintf("Only %.0f%% of the fits converged at the smallest sample size", 100 * conv),
           "Non-convergence is itself a reason for a larger sample."),
         { pr <- mc_problems(r$mc, r$ids)
           if (nrow(pr)) finding("attention", sprintf("Bias or coverage outside the usual criteria at N = %s", paste(sort(unique(pr$n)), collapse = ", ")),
             "Estimates within 5% of the population value, standard errors within 5% of the spread of the estimates, and 95% intervals covering the population value at least 90% of the time; a sample where these fail is too small even if power is high.",
-            refs = c("muthen_mc", "wolf_sample_size"))
+            refs = c("muthen_mc", "wolf"))
           else finding("ok", "Bias and coverage meet the usual criteria at every simulated size",
-            "Estimates within 5%, standard errors within 5%, 95% interval coverage of .90 or more.", refs = "wolf_sample_size") }))
+            "Estimates within 5%, standard errors within 5%, 95% interval coverage of .90 or more.", refs = "wolf") }))
     }
   })
   output$param_table <- renderDT({
