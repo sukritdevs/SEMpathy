@@ -240,3 +240,14 @@ test_that("generate_dimensionality_output_dir() writes per-model syntax/diagram/
   expect_true(file.exists(file.path(dir, "diagram_Unidimensional.png")))
   expect_true(file.exists(file.path(dir, "lavaan_summary_Unidimensional.txt")))
 })
+
+test_that("an ordinal CFA writes its polychoric correlations and thresholds to the bundle", {
+  d <- load_example("campus")$df
+  items <- names(d)[1:8]
+  fit <- lavaan::cfa("A =~ SUP1 + SUP2 + SUP3 + SUP4\nB =~ EFF1 + EFF2 + EFF3 + EFF4", data = d, ordered = items)
+  dir <- withr::local_tempdir()
+  write_polychoric_files(fit, dir, "cfa")
+  expect_true(file.exists(file.path(dir, "cfa_polychoric_correlations.csv")))
+  th <- utils::read.csv(file.path(dir, "cfa_thresholds.csv"))
+  expect_true(all(grepl("\\|t", th$threshold)))
+})

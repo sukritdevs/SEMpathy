@@ -2233,6 +2233,18 @@ diagram_settings_from_input <- function(input, prefix) {
 
 # ── CFA-only export ───────────────────────────────────────────────────────────
 
+# With ordinal items, the polychoric correlations and thresholds the model was fitted to, so that
+# others can reproduce the analysis (Xia & Yang, 2019, found that published studies rarely report them).
+write_polychoric_files <- function(fit, dir, prefix) {
+  if (!inherits(fit, "lavaan") || !length(lavaan::lavNames(fit, "ov.ord"))) return(invisible(NULL))
+  ss <- tryCatch(lavaan::lavInspect(fit, "sampstat"), error = function(e) NULL)
+  if (is.null(ss)) return(invisible(NULL))
+  if (!is.null(ss$cov)) utils::write.csv(round(unclass(ss$cov), 4), file.path(dir, paste0(prefix, "_polychoric_correlations.csv")))
+  if (!is.null(ss$th)) utils::write.csv(data.frame(threshold = names(ss$th), value = round(unclass(ss$th), 4)),
+                                         file.path(dir, paste0(prefix, "_thresholds.csv")), row.names = FALSE)
+  invisible(NULL)
+}
+
 generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
                                      estimator = "WLSMV", missing_method = "pairwise",
                                      diagram_settings = list(), variable_labels = NULL) {
@@ -2257,6 +2269,7 @@ generate_cfa_output_dir <- function(cfa_fit, latent_vars, cfa_extra,
   params <- tryCatch(lavaan::parameterEstimates(cfa_fit, standardized = TRUE),
                      error = function(e) lavaan::parameterEstimates(cfa_fit))
   write.csv(params, file.path(tmp, "cfa_parameter_estimates.csv"), row.names = FALSE)
+  write_polychoric_files(cfa_fit, tmp, "cfa")
 
   ld <- get_factor_loadings(cfa_fit)
   if (!is.null(ld)) write.csv(ld, file.path(tmp, "cfa_loadings.csv"), row.names = FALSE)
