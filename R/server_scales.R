@@ -949,7 +949,9 @@ server_scales <- function(id, rv) {
       k <- efa_n_factors(d, items, ord)
       nf <- if (identical(input$efa_nfactors, "auto")) k$suggested else as.integer(input$efa_nfactors)
       nf <- max(1L, min(nf, length(items) - 1L))
-      list(fit = run_efa(d, items, nf, ord, input$efa_rotation %||% "oblimin", input$efa_fm %||% "minres"), k = k)
+      fit <- run_efa(d, items, nf, ord, input$efa_rotation %||% "oblimin", input$efa_fm %||% "minres")
+      list(fit = fit, k = k, omega = tryCatch(efa_omega(fit), error = function(e) NULL),
+           neighbours = tryCatch(efa_neighbours(d, items, nf, ord, input$efa_rotation %||% "oblimin", input$efa_fm %||% "minres"), error = function(e) NULL))
     }), error = function(e) { showNotification(paste("The EFA could not be run:", conditionMessage(e)), type = "error", duration = 20); NULL })
     req(res)
     rv$efa_result <- c(res, list(split = split, half = isTRUE(input$efa_half), n_total = nrow(rv$df)))
@@ -963,8 +965,17 @@ server_scales <- function(id, rv) {
     r <- rv$efa_result; req(r)
     finding_list(c(explain_efa(r$fit, r$k),
       if (r$half) list(finding("info", sprintf("Run on a random half: %d of %d rows", length(r$split$efa), r$n_total),
-        "The other half is kept for the CFA, so the CFA tests the structure on people the EFA did not see."))))
+        "The other half is kept for the CFA, so the CFA tests the structure on people the EFA did not see."))),
+      if (!is.null(r$neighbours) && nrow(r$neighbours) > 1) tags$details(class = "sem-inline-details",
+        tags$summary("Solutions with one factor fewer and one more"),
+        p(class = "hint", "Compare neighbouring solutions before settling on one: the cleanest has salient loadings, few cross-loadings and no factor with fewer than three items."),
+        tableOutput(session$ns("efa_neighbours_table"))))
   })
+  output$efa_neighbours_table <- renderTable({
+    nb <- rv$efa_result$neighbours; req(nb)
+    nb$RMSEA <- num0(nb$RMSEA, 3); nb$RMSR <- num0(nb$RMSR, 3)
+    nb
+  }, digits = 0, align = "r")
   output$efa_loadings_table <- renderDT({
     r <- rv$efa_result; req(r)
     L <- r$fit$loadings; a <- efa_assignment(r$fit)
@@ -997,14 +1008,20 @@ server_scales <- function(id, rv) {
       stem <- unique(sub("_?[0-9]+[A-Za-z]?$", "", sc[[f]]))
       if (length(stem) == 1 && nzchar(stem) && !identical(stem, sc[[f]][1])) lavaan_safe_name(stem) else paste0("Factor", sub("^F", "", f))
     }, "")
-    stats::setNames(sc, make.unique(nm, sep = "_"))
+    out <- stats::setNames(sc, make.unique(nm, sep = "_"))
+    attr(out, "factor") <- stats::setNames(as.list(names(sc)), names(out))   # F1, F2 ... for the omega lookup
+    out
   })
   output$efa_use_ui <- renderUI({
     sc <- efa_named_scales()
     if (!length(sc)) return(p(class = "hint", "No factor has two or more items that load on it alone, so there is nothing to turn into scales."))
     tagList(p(class = "hint", "Scales from the items that load on one factor only (salient, no cross-loading). Items left out stay in the data."),
-      tags$ul(class = "sem-path-readback", lapply(names(sc), function(n) tags$li(HTML(sprintf("<b>%s</b>: %s", htmltools::htmlEscape(n),
-        htmltools::htmlEscape(paste(display_variable_labels(sc[[n]], rv$variable_labels), collapse = ", "))))))))
+      tags$ul(class = "sem-path-readback", lapply(names(sc), function(n) {
+        om <- rv$efa_result$omega[attr(sc, "factor")[[n]] %||% ""]
+        tags$li(HTML(sprintf("<b>%s</b>: %s%s", htmltools::htmlEscape(n),
+          htmltools::htmlEscape(paste(display_variable_labels(sc[[n]], rv$variable_labels), collapse = ", ")),
+          if (length(om) && !is.na(om)) sprintf(" (\u03c9 = %s)", num0(om, 2)) else "")))
+      })))
   })
   observeEvent(input$efa_use_btn, {
     sc <- efa_named_scales()

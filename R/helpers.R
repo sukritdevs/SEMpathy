@@ -3298,11 +3298,16 @@ generate_replication_script <- function(rv) {
       sprintf("efa_items <- %s", r_vec(f$items)),
       if (isTRUE(rv$efa_result$half)) c("set.seed(2026)   # the same random half SEMpathy used",
         "efa_rows <- sort(sample.int(nrow(df), floor(nrow(df) / 2)))") else "efa_rows <- seq_len(nrow(df))",
-      sprintf("psych::fa.parallel(df[efa_rows, efa_items], fa = \"fa\"%s)   # number of factors (Horn, 1965)", cor_arg),
+      if (f$cor_type == "poly") "r_efa <- psych::polychoric(df[efa_rows, efa_items], correct = 0)$rho"
+      else "r_efa <- cor(df[efa_rows, efa_items], use = \"pairwise.complete.obs\")",
+      "psych::KMO(r_efa)                                         # factorability (Kaiser, 1974)",
+      "psych::cortest.bartlett(r_efa, n = length(efa_rows))",
+      sprintf("psych::fa.parallel(df[efa_rows, efa_items], fa = \"fa\", n.iter = 100%s)   # number of factors (Horn, 1965)", cor_arg),
       sprintf("psych::VSS(df[efa_rows, efa_items], n = 8%s)$map            # minimum average partial (Velicer, 1976)", cor_arg),
       sprintf("efa <- psych::fa(df[efa_rows, efa_items], nfactors = %d, rotate = \"%s\", fm = \"%s\"%s)",
               f$nfactors, f$rotation, f$fm, cor_arg),
-      "print(efa$loadings, cutoff = .30)")
+      "print(efa$loadings, cutoff = 0)   # the full pattern matrix (Watkins, 2018)",
+      "efa$rms                            # root mean square of the residual correlations")
     blank()
   }
 

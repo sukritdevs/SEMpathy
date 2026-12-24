@@ -1039,6 +1039,36 @@
     "issue": "3",
     "pages": "272-299"
   },
+  "kaiser_1974": {
+    "doi": "10.1007/bf02291575",
+    "year": 1974,
+    "authors": [
+      {
+        "family": "Kaiser",
+        "given": "Henry F."
+      }
+    ],
+    "title": "An Index of Factorial Simplicity",
+    "journal": "Psychometrika",
+    "volume": "39",
+    "issue": "1",
+    "pages": "31-36"
+  },
+  "watkins_efa": {
+    "doi": "10.1177/0095798418771807",
+    "year": 2018,
+    "authors": [
+      {
+        "family": "Watkins",
+        "given": "Marley W."
+      }
+    ],
+    "title": "Exploratory Factor Analysis: A Guide to Best Practice",
+    "journal": "Journal of Black Psychology",
+    "volume": "44",
+    "issue": "3",
+    "pages": "219-246"
+  },
   "horn_1965": {
     "doi": "10.1007/bf02289447",
     "year": 1965,
@@ -1251,5 +1281,27 @@
     "volume": "65",
     "issue": "4",
     "pages": "457-474"
+  },
+  "costello_osborne": {
+    "doi": "10.7275/jyj1-4868",
+    "year": 2005,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Costello",
+        "given": "Anna B."
+      },
+      {
+        "family": "Osborne",
+        "given": "Jason"
+      }
+    ],
+    "title": "Best practices in exploratory factor analysis: Four recommendations for getting the most from your analysis",
+    "journal": "Practical Assessment, Research, and Evaluation",
+    "volume": "10",
+    "issue": "7",
+    "pages": "",
+    "publisher": "University of Massachusetts Amherst",
+    "source": "DataCite"
   }
 }

@@ -21,7 +21,32 @@ test_that("parallel analysis finds the four planted factors, and the EFA puts ev
   expect_true(all(efa_assignment(res)$Flag == ""))
   expect_true(is.matrix(res$phi) && all(dim(res$phi) == 4))
   titles <- vapply(explain_efa(res, k), `[[`, "", "title")
-  expect_match(titles[1], "parallel analysis suggests 4")
+  expect_true(any(grepl("parallel analysis suggests 4", titles)))
+  # Factorability, residuals, variance explained and reliability (Watkins, 2018).
+  expect_gt(k$kmo, .70); expect_lt(k$bartlett[["p"]], .001)
+  expect_match(titles[1], "^Factorability: KMO = \\.[0-9]{2}, Bartlett")
+  expect_lt(res$rmsr, .05)
+  expect_gt(res$common_variance, .3); expect_lt(res$common_variance, 1)
+  om <- efa_omega(res)
+  expect_length(om, 4); expect_true(all(om > .7 & om < 1))
+  nb <- efa_neighbours(d, items, 4, ordinal_cols = items)
+  expect_equal(nb$Factors, 3:5)
+  expect_equal(nb$`Cross-loading`[nb$Factors == 4], 0)
+  expect_gt(nb$`Factors with < 3 items`[nb$Factors == 5] + nb$`Without a salient loading`[nb$Factors == 5], 0)   # one too many
+})
+
+test_that("low communalities, thin factors and highly correlated factors are flagged", {
+  L <- matrix(c(.70, .05,  .65, .10,  .62, .00,  .30, .10,  .05, .72,  .02, .66), ncol = 2, byrow = TRUE,
+              dimnames = list(c("a", "b", "c", "d", "e", "f"), c("F1", "F2")))
+  res <- list(loadings = L, nfactors = 2, rmsea = c(NA, NA, NA), tli = NA, rmsr = NA, common_variance = .4,
+              communality = stats::setNames(c(.5, .45, .41, .1, .52, .44), rownames(L)),
+              phi = matrix(c(1, .86, .86, 1), 2, dimnames = list(c("F1", "F2"), c("F1", "F2"))))
+  k <- list(parallel = 2, map = 2, kaiser = 2, kmo = NA)
+  f <- explain_efa(res, k)
+  titles <- vapply(f, `[[`, "", "title")
+  expect_true(any(grepl("Communality below .40: d", titles, fixed = TRUE)))
+  expect_true(any(grepl("^F2: fewer than three items", titles)))
+  expect_true(any(grepl("Factors correlate above .80: F2 and F1", titles, fixed = TRUE)))
 })
 
 test_that("cross-loadings and weak items are flagged and left out of the suggested scales", {
@@ -68,7 +93,9 @@ test_that("the EFA is described in the Method section and tabled in the Word rep
              efa_result = list(fit = run_efa(d, items, 4, items), k = k, split = efa_split(nrow(d)), half = FALSE, n_total = nrow(d)))
   text <- methods_text(methods_sections(rv))
   expect_match(text, "An exploratory factor analysis of 16 items was run on the full sample (N = 420)", fixed = TRUE)
-  expect_match(text, "parallel analysis (Horn, 1965)", fixed = TRUE)
+  expect_match(text, "parallel analysis on 100 random data sets (Horn, 1965)", fixed = TRUE)
+  expect_match(text, "Kaiser-Meyer-Olkin measure of sampling adequacy (Kaiser, 1974) was .", fixed = TRUE)
+  expect_false(grepl(")\\s*\\(", text))   # no back-to-back parentheses (APA)
   expect_match(text, "four factors were retained", fixed = TRUE)
   skip_if_not_installed("officer")
   path <- withr::local_tempfile(fileext = ".docx")

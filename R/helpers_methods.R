@@ -75,9 +75,13 @@ methods_sections <- function(rv) {
               c(minres = "minimum residual", ml = "maximum likelihood")[[f$fm]] %||% f$fm,
               if (f$rotation == "none") "no" else sub("Q$", "", f$rotation),
               if (f$cor_type == "poly") "polychoric" else "Pearson"),
-      sprintf("The number of factors was chosen with parallel analysis {horn_1965} and checked with the minimum average partial test {velicer_1976}; %s %s retained.",
-              .count_word(f$nfactors), if (f$nfactors == 1) "factor was" else "factors were"),
-      "An item was assigned to a factor when it loaded .40 or more on it and below .30 on every other factor {fabrigar}.")
+      if (!is.na(e$k$kmo %||% NA)) sprintf("The Kaiser-Meyer-Olkin measure of sampling adequacy {kaiser_1974} was %s%s.",
+              num0(e$k$kmo, 2), if (!is.null(e$k$bartlett)) sprintf(", and Bartlett's test of sphericity was %s, \u03c7\u00b2(%d) = %s, %s",
+              if (e$k$bartlett[["p"]] < .05) "significant" else "not significant", as.integer(e$k$bartlett[["df"]]),
+              num(e$k$bartlett[["chisq"]], 2), pval(e$k$bartlett[["p"]])) else ""),
+      sprintf("The number of factors was chosen with parallel analysis on 100 random data sets {horn_1965} and checked with the minimum average partial test {velicer_1976}; %s %s retained, explaining %.0f%% of the items' variance.",
+              .count_word(f$nfactors), if (f$nfactors == 1) "factor was" else "factors were", 100 * (f$common_variance %||% NA)),
+      "An item was assigned to a factor when it loaded .40 or more on it and below .30 on every other factor {fabrigar; watkins_efa}.")
   }
 
   # Measurement
