@@ -22,15 +22,15 @@ test_that("ordinal and higher-order reliability is computed, not blank", {
   fits <- fit_dimensionality_set(sim)
 
   corr <- get_model_implied_reliability(fits$Correlated)
-  expect_false(anyNA(corr[["ω_t (total)"]]))
+  expect_false(anyNA(corr[["ω (observed variance)"]]))
   # agrees with semTools on the latent-response scale, where semTools does work
   ref <- suppressWarnings(semTools::compRelSEM(fits$Correlated, obs.var = FALSE, ord.scale = FALSE, simplify = TRUE))
-  expect_equal(corr[["ω_h (hierarchical)"]], unname(round(unlist(ref)[corr$Factor], 3)), tolerance = .002)
+  expect_equal(corr[["ω (model-implied variance)"]], unname(round(unlist(ref)[corr$Factor], 3)), tolerance = .002)
 
   so <- get_model_implied_reliability(fits$SecondOrder)
   sub <- so$Factor %in% names(sim$items)
   # a subscale's own reliability, the same as in the correlated model (semTools gave .38-.51)
-  expect_equal(so[["ω_h (hierarchical)"]][sub], corr[["ω_h (hierarchical)"]], tolerance = .005)
+  expect_equal(so[["ω_h (hierarchical)"]][sub], corr[["ω (model-implied variance)"]], tolerance = .005)
   expect_true(all(so[["ω from higher-order factor"]][sub] < so[["ω_h (hierarchical)"]][sub]))
   expect_false(is.na(so[["ω_h (hierarchical)"]][so$Factor == "Higher"]))
 })
@@ -41,7 +41,7 @@ test_that("reliability handles mixed ordinal and continuous items", {
   d$x1 <- as.integer(cut(d$x1, c(-Inf, -.5, .5, Inf)))
   fit <- suppressWarnings(fit_cfa(build_model_string(sim$items), d, "x1", "WLSMV", "listwise"))
   out <- get_model_implied_reliability(fit)
-  expect_false(anyNA(out[["ω_t (total)"]]))
+  expect_false(anyNA(out[["ω (observed variance)"]]))
   expect_match(out$Scale[1], "Mixed")
 })
 

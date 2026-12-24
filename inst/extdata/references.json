@@ -219,6 +219,44 @@
     "issue": "3",
     "pages": "430-457"
   },
+  "kelley_pornprasertmanit": {
+    "doi": "10.1037/a0040086",
+    "year": 2016,
+    "authors": [
+      {
+        "family": "Kelley",
+        "given": "Ken"
+      },
+      {
+        "family": "Pornprasertmanit",
+        "given": "Sunthud"
+      }
+    ],
+    "title": "Confidence intervals for population reliability coefficients: Evaluation of methods, recommendations, and software for composite measures.",
+    "journal": "Psychological Methods",
+    "volume": "21",
+    "issue": "1",
+    "pages": "69-92"
+  },
+  "green_yang": {
+    "doi": "10.1007/s11336-008-9099-3",
+    "year": 2009,
+    "authors": [
+      {
+        "family": "Green",
+        "given": "Samuel B."
+      },
+      {
+        "family": "Yang",
+        "given": "Yanyun"
+      }
+    ],
+    "title": "Reliability of Summed Item Scores Using Structural Equation Modeling: An Alternative to Coefficient Alpha",
+    "journal": "Psychometrika",
+    "volume": "74",
+    "issue": "1",
+    "pages": "155-167"
+  },
   "mcneish": {
     "doi": "10.1037/met0000144",
     "year": 2018,

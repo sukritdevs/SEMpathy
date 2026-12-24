@@ -21,6 +21,7 @@ Imports:
     modsem,
     nortest,
     officer,
+    pbivnorm,
     pkgload,
     psych,
     readr,

@@ -352,6 +352,9 @@ get_prefix_groups <- function(df) {
 
 # ── Reliability ───────────────────────────────────────────────────────────────
 
+# Spread of one-factor standardised loadings above which alpha is flagged as a lower bound.
+TAU_SPREAD <- .20
+
 # Percentile bootstrap for omega's interval (Kelley & Pornprasertmanit, 2016; Flora, 2020). About
 # 10 ms a resample with psych::omega, so 1,000 cost some 10 s per scale, spread over cores.
 OMEGA_BOOT <- 1000L
@@ -429,6 +432,14 @@ run_reliability <- function(df, latent_vars, method = "both") {
           omega <- suppressWarnings(as.numeric(omega_result$omega.tot[1]))
           if (length(omega) && is.finite(omega)) {
             row$Omega <- omega
+            # Tau-equivalence: alpha equals reliability only when the items load equally; with
+            # unequal loadings it is a lower bound (McNeish, 2018: loadings .21 to .76 clearly
+            # unequal, .55 to .67 roughly equal). A spread of .20 or more is flagged (our cut-off).
+            lam <- tryCatch(abs(omega_result$schmid$sl[, "g"]), error = function(e) NULL)
+            if (length(lam) >= 3 && all(is.finite(lam)) && diff(range(lam)) >= TAU_SPREAD)
+              row$Note <- trimws(paste(row$Note, sprintf(
+                "Standardised loadings range from %s to %s: the items are not equally related to the construct, so alpha understates reliability; report omega.",
+                sub("^0", "", sprintf("%.2f", min(lam))), sub("^0", "", sprintf("%.2f", max(lam))))))
             # Percentile bootstrap interval; the estimate itself remains available
             # even when the sample is too small or unstable to support an interval.
             if (complete_n >= 20L) {
@@ -463,7 +474,7 @@ run_reliability <- function(df, latent_vars, method = "both") {
   # function is detached from the package namespace: workers only need base R and psych.
   workers <- if (method %in% c("omega", "both")) min(length(latent_vars), boot_workers(OMEGA_BOOT * length(latent_vars), min_jobs = 2L * OMEGA_BOOT)) else 1L
   rows <- if (workers > 1L) {
-    environment(one_scale) <- list2env(list(df = df, latent_vars = latent_vars, method = method, OMEGA_BOOT = OMEGA_BOOT), parent = globalenv())
+    environment(one_scale) <- list2env(list(df = df, latent_vars = latent_vars, method = method, OMEGA_BOOT = OMEGA_BOOT, TAU_SPREAD = TAU_SPREAD), parent = globalenv())
     cl <- parallel::makePSOCKcluster(workers)
     on.exit(parallel::stopCluster(cl), add = TRUE)
     parallel::clusterSetRNGStream(cl, 2026)
@@ -604,6 +615,77 @@ bifactor_reliability <- function(cfa_fit, bf) {
   rel_df
 }
 
+# Categorical omega (Green & Yang, 2009): reliability of the sum of the observed category scores of
+# ordinal items, from a one-group lavaan fit (delta parameterization). The numerator holds the
+# covariances of the item scores implied by the factor (latent correlation lambda_j * lambda_k), the
+# denominator those implied by the sample polychoric correlations, so the model need not fit
+# perfectly (Kelley & Pornprasertmanit, 2016, who recommend it for categorical items). Matches
+# MBESS::ci.reliability(type = "categorical"). semTools 0.5.8 stops with an error for ord.scale = TRUE.
+# Uses only lavaan, pbivnorm (a lavaan dependency) and base R: the replication script embeds it.
+categorical_omega <- function(fit, factor) {
+  std <- lavaan::lavInspect(fit, "std")
+  lam <- std$lambda[, factor]
+  items <- names(lam)[abs(lam) > 0]
+  if (!all(items %in% lavaan::lavNames(fit, "ov.ord"))) return(NA_real_)
+  if (any(rowSums(abs(std$lambda[items, , drop = FALSE]) > 0) > 1)) return(NA_real_)
+  lam <- lam[items]
+  th  <- lavaan::lavInspect(fit, "th")
+  taus <- lapply(items, function(i) unname(th[startsWith(names(th), paste0(i, "|"))]))
+  R <- stats::cov2cor(lavaan::lavInspect(fit, "sampstat")$cov[items, items])
+  score_cov <- function(t1, t2, rho) {
+    g <- expand.grid(a = t1, b = t2)
+    p2 <- if (rho >= 1 - 1e-12) stats::pnorm(pmin(g$a, g$b)) else pbivnorm::pbivnorm(g$a, g$b, rho)
+    sum(p2 - stats::pnorm(g$a) * stats::pnorm(g$b))
+  }
+  num <- 0; den <- 0
+  for (j in seq_along(items)) for (k in seq_along(items)) {
+    num <- num + score_cov(taus[[j]], taus[[k]], lam[j] * lam[k])
+    den <- den + score_cov(taus[[j]], taus[[k]], if (j == k) 1 else R[j, k])
+  }
+  num / den
+}
+
+# In models without a general or higher-order factor, the two omegas share the numerator and differ
+# only in the denominator: model-implied variance (coefficient omega) or observed variance
+# ("hierarchical omega" in Kelley & Pornprasertmanit's terms, which does not assume the model fits
+# perfectly). They are labelled by that, not as omega-h / omega-t, which name a different contrast.
+OMEGA_MODEL <- "\u03c9 (model-implied variance)"
+OMEGA_OBS   <- "\u03c9 (observed variance)"
+OMEGA_CAT   <- "Categorical \u03c9"
+relabel_simple_omegas <- function(rel_df, cfa_fit) {
+  names(rel_df)[names(rel_df) == "\u03c9_h (hierarchical)"] <- OMEGA_MODEL
+  names(rel_df)[names(rel_df) == "\u03c9_t (total)"]        <- OMEGA_OBS
+  ord <- intersect(lavaan::lavNames(cfa_fit, "ov.ord"), lavaan::lavNames(cfa_fit, "ov.ind"))
+  cat_note <- NULL
+  if (length(ord) && lavaan::lavInspect(cfa_fit, "ngroups") == 1L) {
+    vals <- vapply(rel_df$Factor, function(f) tryCatch(categorical_omega(cfa_fit, f), error = function(e) NA_real_), numeric(1))
+    if (any(is.finite(vals))) {
+      pos <- match(OMEGA_OBS, names(rel_df))
+      rel_df <- cbind(rel_df[seq_len(pos)], stats::setNames(data.frame(round(vals, 3), check.names = FALSE), OMEGA_CAT),
+                      rel_df[-seq_len(pos)])
+      cat_note <- paste("Categorical \u03c9 is the reliability of the sum of the observed category scores (Green & Yang, 2009);",
+                        "for ordinal items it is the one to report (Kelley & Pornprasertmanit, 2016).",
+                        if (anyNA(vals)) "It is blank for factors with non-ordinal or cross-loading items.")
+    }
+  }
+  note <- attr(rel_df, "note") %||% ""
+  note <- gsub("\u03c9_h uses the model-implied total variance, \u03c9_t the sample correlation matrix.",
+               "The two \u03c9 columns differ only in the denominator: the model-implied variance assumes the model fits perfectly, the observed variance does not and is preferred (Kelley & Pornprasertmanit, 2016).",
+               note, fixed = TRUE)
+  if (!grepl("differ only in the denominator", note, fixed = TRUE))
+    note <- trimws(paste(note, "The two \u03c9 columns differ only in the denominator: the model-implied variance assumes the model fits perfectly, the observed variance does not and is preferred (Kelley & Pornprasertmanit, 2016)."))
+  note <- gsub("\u03c9_h", "\u03c9", gsub("\u03c9_t", "\u03c9", note, fixed = TRUE), fixed = TRUE)
+  attr(rel_df, "note") <- trimws(paste(note, cat_note %||% ""))
+  rel_df
+}
+
+# The omega to report from a reliability table: categorical for ordinal items, else observed variance.
+preferred_omega <- function(rel_df) {
+  for (nm in c(OMEGA_CAT, OMEGA_OBS, "\u03c9_t (total)"))
+    if (nm %in% names(rel_df) && any(is.finite(rel_df[[nm]]))) return(rel_df[[nm]])
+  NULL
+}
+
 # Composite reliability from lavaan's standardized solution, for the cases semTools 0.5.8
 # cannot handle: it stops with an error for ordinal or mixed items on the observed scale,
 # and in higher-order models it reports each subscale's share due to the higher-order
@@ -720,7 +802,9 @@ get_model_implied_reliability <- function(cfa_fit) {
         length(intersect(lavaan::lavInspect(cfa_fit, "ordered"), load_rows$rhs)) > 0) {
       if (lavaan::lavInspect(cfa_fit, "ngroups") != 1L)
         return(list(error = "Reliability is not available for multi-group models."))
-      return(reliability_from_std(cfa_fit))
+      rel <- reliability_from_std(cfa_fit)
+      higher <- unique(load_rows$lhs[load_rows$rhs %in% load_rows$lhs])
+      return(if (length(higher)) rel else relabel_simple_omegas(rel, cfa_fit))
     }
 
     item_map     <- split(load_rows$rhs, load_rows$lhs)
@@ -786,6 +870,7 @@ get_model_implied_reliability <- function(cfa_fit) {
                " (for example higher-order factors, or items loading on more than one factor).")
     )
     if (length(note) > 0) attr(rel_df, "note") <- paste(note, collapse = " ")
+    if (length(general_candidates) == 0) rel_df <- relabel_simple_omegas(rel_df, cfa_fit)
     rel_df
   }, error = function(e) list(error = e$message))
 }
@@ -3501,7 +3586,11 @@ generate_replication_script <- function(rv) {
       add("# semTools 0.5.8 cannot compute these for ordinal items or higher-order models,",
           "# so this is the function SEMpathy used:",
           paste("reliability_from_std <-", paste(deparse(reliability_from_std), collapse = "\n")),
-          "print(reliability_from_std(cfa_fit))", "")
+          "print(reliability_from_std(cfa_fit))", "",
+          if (length(intersect(ordinal_cols, load_rows$rhs)) > 0 && !any(load_rows$rhs %in% load_rows$lhs))
+            c("# Categorical omega (Green & Yang, 2009) for each factor, as in MBESS::ci.reliability(type = \"categorical\"):",
+              paste("categorical_omega <-", paste(deparse(categorical_omega), collapse = "\n")),
+              "print(sapply(unique(lavaan::parTable(cfa_fit)$lhs[lavaan::parTable(cfa_fit)$op == \"=~\"]), function(f) categorical_omega(cfa_fit, f)))", ""))
     } else {
       add("# semTools::reliability() is deprecated (2022); use compRelSEM() + AVE() instead:",
           'print(semTools::compRelSEM(cfa_fit, tau.eq = TRUE))   # alpha',
@@ -4122,7 +4211,8 @@ generate_apa_report <- function(rv, out_path) {
       doc <- body_text(doc, paste0(
         "Model-implied reliability and convergent validity indices are presented in Table ", tbl_n + 1, "."))
       mrel_note <- attr(mrel, "note")
-      rename <- c("\u03b1 (Cronbach)" = "\u03b1", "\u03c9_h (hierarchical)" = "\u03c9 (hierarchical)", "\u03c9_t (total)" = "\u03c9 (total)")
+      rename <- c("\u03b1 (Cronbach)" = "\u03b1", "\u03c9_h (hierarchical)" = "\u03c9 (hierarchical)", "\u03c9_t (total)" = "\u03c9 (total)",
+                  "\u03c9 (model-implied variance)" = "\u03c9 (model-implied)", "\u03c9 (observed variance)" = "\u03c9 (observed)")
       names(mrel) <- ifelse(names(mrel) %in% names(rename), rename[names(mrel)], names(mrel))
       if (!is.null(mrel_note)) mrel_note <- gsub("\u03c9_h", "Hierarchical \u03c9", gsub("\u03c9_t", "total \u03c9", mrel_note))
       doc <- apa_table(doc, fmt_num_cols(mrel, 3), "Model-Implied Reliability and Convergent Validity",

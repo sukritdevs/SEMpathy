@@ -152,3 +152,20 @@ test_that("diagram_settings_from_input() correctly namespaces by prefix so 'cfa'
   expect_equal(out_cfa$layout, "circle")
   expect_equal(out_sem$layout, "tree")
 })
+
+test_that("the script computes categorical omega for ordinal items with the function SEMpathy used", {
+  d <- lavaan::HolzingerSwineford1939[, paste0("x", 1:6)]
+  for (v in names(d)) d[[v]] <- cut(d[[v]], 4, labels = FALSE)
+  m <- "a =~ x1 + x2 + x3\nb =~ x4 + x5 + x6"
+  fit <- lavaan::cfa(m, d, ordered = names(d), estimator = "WLSMV")
+  s <- generate_replication_script(list(df = d, ordinal_cols = names(d), cfa_model = m, cfa_fit = fit,
+                                        latent_vars = list(a = paste0("x", 1:3), b = paste0("x", 4:6)),
+                                        estimator = "WLSMV", missing_choice = "pairwise"))
+  expect_match(s, "categorical_omega <- function", fixed = TRUE)
+  expect_silent(parse(text = s))
+  blk <- regmatches(s, regexpr("categorical_omega <- function[\\s\\S]*?\nprint\\(sapply[^\n]*", s, perl = TRUE))
+  env <- new.env(); env$cfa_fit <- fit
+  out <- utils::capture.output(eval(parse(text = blk), env))
+  expect_equal(unname(sapply(c("a", "b"), function(f) env$categorical_omega(fit, f))),
+               unname(sapply(c("a", "b"), function(f) categorical_omega(fit, f))))
+})

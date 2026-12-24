@@ -25,7 +25,9 @@ test_that("get_model_implied_reliability() returns the expected 4-column table f
   mrel <- get_model_implied_reliability(fit)
   expect_true(is.data.frame(mrel))
   expect_equal(nrow(mrel), 1)
-  expect_true(all(c("Factor", "α (Cronbach)", "ω_h (hierarchical)", "ω_t (total)", "AVE") %in% names(mrel)))
+  # no general or higher-order factor: the omegas are named by their denominator
+  expect_true(all(c("Factor", "α (Cronbach)", "ω (model-implied variance)", "ω (observed variance)", "AVE") %in% names(mrel)))
+  expect_false(any(c("ω_h (hierarchical)", "ω_t (total)") %in% names(mrel)))
   expect_false(is.na(mrel[["α (Cronbach)"]][1]))
 })
 
@@ -123,10 +125,10 @@ test_that("get_model_implied_reliability() leaves ordinary continuous CFA result
 
   direct <- function(...) round(as.numeric(semTools::compRelSEM(fit, ..., simplify = TRUE)), 3)
   expect_equal(mrel[["α (Cronbach)"]], direct(tau.eq = TRUE))
-  expect_equal(mrel[["ω_t (total)"]], direct(obs.var = TRUE))
-  expect_equal(mrel[["ω_h (hierarchical)"]], direct(obs.var = FALSE))
+  expect_equal(mrel[["ω (observed variance)"]], direct(obs.var = TRUE))
+  expect_equal(mrel[["ω (model-implied variance)"]], direct(obs.var = FALSE))
   expect_false("Level" %in% names(mrel))
-  expect_null(attr(mrel, "note"))
+  expect_match(attr(mrel, "note"), "differ only in the denominator")
 })
 
 test_that("[regression] get_model_implied_reliability() explains blank cells instead of returning them silently", {
@@ -135,6 +137,39 @@ test_that("[regression] get_model_implied_reliability() explains blank cells ins
   mrel <- get_model_implied_reliability(fit)
 
   # Holds whether or not the installed semTools can compute these: a blank needs a reason.
-  if (anyNA(mrel[["ω_t (total)"]])) expect_match(attr(mrel, "note"), "could not be computed")
+  if (anyNA(mrel[["ω (observed variance)"]])) expect_match(attr(mrel, "note"), "could not be computed")
   else expect_false(grepl("could not be computed", paste(attr(mrel, "note"), collapse = "")))
+})
+
+test_that("unequal loadings are flagged: alpha is then a lower bound (McNeish, 2018, agreeableness example)", {
+  d <- psych::bfi[, 1:5]; d$A1 <- 7 - d$A1
+  r <- run_reliability(d, list(Agree = names(d)), "omega")
+  expect_match(r$Note, "Standardised loadings range from \\.3[0-9] to \\.7[0-9]")
+  expect_match(r$Note, "alpha understates reliability")
+  # roughly equal loadings (simulated): no flag
+  set.seed(1); f <- rnorm(400)
+  eq <- as.data.frame(sapply(1:5, function(i) .7 * f + rnorm(400, sd = .71)))
+  expect_false(grepl("understates", run_reliability(eq, list(E = names(eq)), "omega")$Note %||% ""))
+})
+
+test_that("categorical omega (Green & Yang, 2009) matches MBESS and is shown for ordinal items", {
+  d <- lavaan::HolzingerSwineford1939[, paste0("x", c(1:3, 7:9))]
+  for (v in names(d)) d[[v]] <- cut(d[[v]], 4, labels = FALSE)
+  fit <- lavaan::cfa("g =~ x1 + x2 + x3 + x7 + x8 + x9", d, ordered = names(d), estimator = "WLSMV")
+  # MBESS::ci.reliability(d, type = "categorical") gives .659311 for these data (checked 2026-12-24)
+  expect_equal(categorical_omega(fit, "g"), .659311, tolerance = 1e-5)
+  if (requireNamespace("MBESS", quietly = TRUE)) {
+    suppressMessages(library(lavaan))   # MBESS calls lavaan() unqualified
+    m <- suppressWarnings(MBESS::ci.reliability(d, type = "categorical", interval.type = "none"))$est
+    expect_equal(categorical_omega(fit, "g"), m, tolerance = 1e-6)
+  }
+  mrel <- get_model_implied_reliability(fit)
+  expect_equal(mrel[["Categorical ω"]], round(.659311, 3))
+  expect_match(attr(mrel, "note"), "Categorical ω is the reliability of the sum of the observed category scores")
+  expect_equal(preferred_omega(mrel), mrel[["Categorical ω"]])
+  # continuous items: no categorical column, the observed-variance omega is preferred
+  cont <- lavaan::cfa("g =~ x1 + x2 + x3", lavaan::HolzingerSwineford1939)
+  r2 <- get_model_implied_reliability(cont)
+  expect_false("Categorical ω" %in% names(r2))
+  expect_equal(preferred_omega(r2), r2[["ω (observed variance)"]])
 })

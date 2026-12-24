@@ -105,8 +105,8 @@ methods_sections <- function(rv) {
       "Model fit was evaluated with the chi-square test, CFI, TLI, RMSEA with its 90% confidence interval and SRMR, using conventional guidelines {hu_bentler} while treating cutoffs as heuristics {marsh; mcneish_dfi}.",
       paste0("The measurement model fit as follows: ", apa_fit(fi), "."),
       if (flags$has_reliability) paste0("Internal consistency was estimated with coefficient omega {raykov_1997} alongside coefficient alpha {cronbach}; alpha assumes tau-equivalence {mcneish}.",
-        if (flags$has_cfa) sprintf(" Omega was computed from the fitted measurement model%s {flora_2020}.",
-          if (length(rv$ordinal_cols)) ", rescaled to the observed item scores for the ordinal items, that is, categorical omega" else "") else ""),
+        if (flags$has_cfa) sprintf(" Omega was computed from the fitted measurement model with the observed variance of each composite in the denominator, so that it does not assume perfect fit {kelley_pornprasertmanit; flora_2020}%s.",
+          if (length(rv$ordinal_cols)) "; for the ordinal items it was computed as categorical omega, the reliability of the summed observed scores {green_yang}" else "") else ""),
       if (!is.null(rv$latent_network)) "Unique associations among the latent variables were examined with a latent network model, pruning edges at alpha = .01 {epskamp_lnm}.")
   }
 
@@ -281,7 +281,7 @@ results_sections <- function(rv) {
     load <- lavaan::standardizedSolution(rv$cfa_fit)
     load <- load[load$op == "=~", ]
     rel <- tryCatch(get_model_implied_reliability(rv$cfa_fit), error = function(e) NULL)
-    omega <- if (is.data.frame(rel) && "\u03c9_t (total)" %in% names(rel)) rel[["\u03c9_t (total)"]] else NULL
+    omega <- if (is.data.frame(rel)) preferred_omega(rel) else NULL
     htmt <- tryCatch(htmt_matrix(rv$df, rv$latent_vars, rv$ordinal_cols), error = function(e) NULL)
     add("Measurement Model",
       sprintf("The %s-factor measurement model fit the data %s, %s.", .count_word(length(rv$latent_vars)),

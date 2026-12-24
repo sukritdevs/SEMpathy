@@ -23,7 +23,7 @@ test_that("single-factor ordinal reliability stays within 0-1 (omega was 1.37)",
   fit <- fit_cfa(build_model_string(sim$items[1]), sim$df, names(sim$df), "WLSMV", "pairwise")
   out <- get_model_implied_reliability(fit)
   ref <- suppressWarnings(semTools::compRelSEM(fit, obs.var = FALSE, ord.scale = FALSE, simplify = TRUE))
-  expect_equal(out[["ω_h (hierarchical)"]], round(as.numeric(unlist(ref)), 3), tolerance = .002)
+  expect_equal(out[["ω (model-implied variance)"]], round(as.numeric(unlist(ref)), 3), tolerance = .002)
 })
 
 test_that("an unidentified second-order model shows no fit indices", {
